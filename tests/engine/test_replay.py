@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import gzip
+import os
+import pathlib
 
 import pytest
 
@@ -234,3 +236,90 @@ def test_verify_rejects_malformed_notes(replay, notes):
 def test_verify_allows_schema_permitted_note_extensions(replay):
     replay["turns"][0]["notes"] = {"A": {"status": "ok", "elapsed_ms": 7}}
     verify_replay(replay)
+
+
+@pytest.mark.parametrize(
+    ("meta", "error"),
+    [
+        ({"bot": object()}, TypeError),
+        ({"path": pathlib.Path("x")}, TypeError),
+        ({"pair": (1, 2)}, TypeError),
+        ({"nested": {1: "x"}}, TypeError),
+        ({"score": float("nan")}, ValueError),
+        ({"score": float("inf")}, ValueError),
+    ],
+)
+def test_writer_rejects_meta_json_cannot_hold_unchanged(meta, error):
+    with pytest.raises(error):
+        ReplayWriter(meta)
+
+
+def test_writer_accepts_plain_json_meta():
+    meta = {"bots": ["a", "b"], "elo": 1.5, "ok": True, "note": None}
+    writer = ReplayWriter(meta)
+    writer.start(new_match(loadout("gladius+parma"), loadout("axe"), 1))
+    assert writer.to_json()["meta"] == meta
+
+
+def _started_writer():
+    state = new_match(loadout("gladius+parma"), loadout("axe"), 1)
+    writer = ReplayWriter()
+    writer.start(state)
+    return writer, step(state, WAIT, WAIT)
+
+
+@pytest.mark.parametrize(
+    ("notes", "error"),
+    [
+        ({0: {"status": "crash"}}, TypeError),
+        ({Side.A: {"status": "crash", "error": object()}}, TypeError),
+        ({Side.A: {"status": "exploded"}}, InvalidStateError),
+        ({Side.A: {"error": "no status"}}, InvalidStateError),
+    ],
+)
+def test_writer_rejects_notes_verify_would_reject(notes, error):
+    writer, stepped = _started_writer()
+    with pytest.raises(error):
+        writer.record_turn((WAIT, WAIT), stepped, notes)
+    assert writer.to_json()["turns"] == []
+
+
+def test_writer_copies_notes():
+    writer, stepped = _started_writer()
+    note = {"status": "timeout", "extra": ["x"]}
+    writer.record_turn((WAIT, WAIT), stepped, {Side.B: note})
+    note["extra"].append("y")
+    assert writer.to_json()["turns"][0]["notes"] == {"B": {"status": "timeout", "extra": ["x"]}}
+
+
+def test_save_is_atomic_and_leaves_no_temp_files(tmp_path, replay, monkeypatch):
+    target = tmp_path / "r.json.gz"
+    save_replay(replay, target)
+    before = target.read_bytes()
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gladaitor_engine.replay.os.fsync", fail)
+    with pytest.raises(OSError, match="disk full"):
+        save_replay({**replay, "meta": {"changed": True}}, target)
+    assert target.read_bytes() == before  # the old replay is intact
+    assert [p.name for p in tmp_path.iterdir()] == ["r.json.gz"]  # no temp file left
+
+
+def test_save_overwrites_and_reports_a_missing_folder(tmp_path, replay):
+    target = tmp_path / "r.json"
+    target.write_text("old", encoding="utf-8")
+    save_replay(replay, target)
+    assert load_replay(target) == replay
+    with pytest.raises(FileNotFoundError):
+        save_replay(replay, tmp_path / "missing" / "r.json")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file permissions")
+def test_saved_replays_get_normal_permissions(tmp_path, replay):
+    umask = os.umask(0o022)
+    os.umask(umask)
+    target = tmp_path / "r.json"
+    save_replay(replay, target)
+    assert target.stat().st_mode & 0o777 == 0o666 & ~umask

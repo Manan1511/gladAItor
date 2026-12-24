@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -21,6 +22,36 @@ def decode_document(data: bytes, source: str) -> JSONValue:
         raise InvalidStateError(f"{source} is not valid JSON: {exc}") from exc
     except RecursionError as exc:
         raise InvalidStateError(f"{source} nests JSON too deeply") from exc
+
+
+def check_value(value: object, what: str) -> None:
+    """Raise unless ``value`` survives a JSON round trip unchanged.
+
+    That means ``None``, ``bool``, ``int``, ``str``, finite ``float``, and lists and
+    string-keyed dicts of those. ``json.dumps`` alone is not enough: it silently turns
+    tuples into lists and int keys into strings.
+
+    Raises:
+        TypeError: For a value or key of a type JSON cannot hold.
+        ValueError: For ``nan`` or ``inf``.
+    """
+    if value is None or isinstance(value, bool | int | str):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"{what} holds a non-finite float {value!r}")
+        return
+    if isinstance(value, list):
+        for i, item in enumerate(value):
+            check_value(item, f"{what}[{i}]")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"{what} has a non-string key {key!r}")
+            check_value(item, f"{what}.{key}")
+        return
+    raise TypeError(f"{what} holds {type(value).__name__}, which is not a JSON value")
 
 
 def copy_value(value: JSONValue) -> JSONValue:

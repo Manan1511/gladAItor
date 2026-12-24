@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
+import secrets
 import zlib
 from collections.abc import Collection, Mapping
 from pathlib import Path
@@ -27,7 +29,7 @@ from .match import new_match
 from .result import MatchResult, forfeit
 from .state import MatchState
 from .step import StepResult, step
-from .types import JSONObject, JSONValue, Side, parse_loadout
+from .types import JSONObject, JSONValue, Side, parse_loadout, require_side
 from .version import ENGINE_VERSION, SCHEMA_VERSION
 
 _GZIP_SUFFIX: Final = ".gz"
@@ -41,8 +43,16 @@ class ReplayWriter:
     """
 
     def __init__(self, meta: Mapping[str, JSONValue] | None = None) -> None:
-        """Start an empty replay. ``meta`` is free-form (bot names, timestamps)."""
-        self._meta: JSONObject = {k: _json.copy_value(v) for k, v in (meta or {}).items()}
+        """Start an empty replay. ``meta`` is free-form (bot names, timestamps).
+
+        Raises:
+            TypeError: If ``meta`` holds something JSON cannot store unchanged.
+            ValueError: If ``meta`` holds ``nan`` or ``inf``.
+        """
+        raw_meta = dict(meta or {})
+        # Checked now, not at save time after a whole match has been played.
+        _json.check_value(raw_meta, "meta")
+        self._meta: JSONObject = {k: _json.copy_value(v) for k, v in raw_meta.items()}
         self._doc: JSONObject | None = None
         self._turns: list[JSONValue] = []
 
@@ -77,6 +87,8 @@ class ReplayWriter:
 
         Raises:
             RuntimeError: Before :meth:`start`, or after a forfeit or :meth:`finish`.
+            TypeError: If ``notes`` is not keyed by :class:`Side` or holds non-JSON values.
+            InvalidStateError: If a note does not have the shape ``verify_replay`` accepts.
         """
         if "forfeit" in self._require_open("record_turn"):
             raise RuntimeError("ReplayWriter.record_turn called after record_forfeit")
@@ -85,7 +97,7 @@ class ReplayWriter:
             "moves": {"A": moves[0].to_json(), "B": moves[1].to_json()},
         }
         if notes:
-            entry["notes"] = {side.name: dict(note) for side, note in notes.items()}
+            entry["notes"] = self._encode_notes(notes, stepped.state.turn)
         entry["events"] = [e.to_json() for e in stepped.events]
         entry["state"] = stepped.state.to_json()
         self._turns.append(entry)
@@ -126,6 +138,14 @@ class ReplayWriter:
         """Write the replay to ``path`` (gzipped if it ends in ``.gz``)."""
         save_replay(self._require_doc(), path)
 
+    @staticmethod
+    def _encode_notes(notes: Mapping[Side, JSONObject], turn: int) -> JSONObject:
+        encoded: JSONObject = {require_side(side).name: dict(note) for side, note in notes.items()}
+        _json.check_value(encoded, f"turn {turn} notes")
+        # The writer must never produce a replay that verify_replay rejects.
+        _validate_notes(encoded, turn)
+        return {name: _json.copy_value(note) for name, note in encoded.items()}
+
     def _require_doc(self) -> JSONObject:
         if self._doc is None:
             raise RuntimeError("ReplayWriter.start has not been called")
@@ -144,12 +164,34 @@ def dumps(doc: JSONValue) -> str:
 
 
 def save_replay(doc: JSONObject, path: str | Path) -> None:
-    """Write ``doc`` to ``path``. Gzip output uses ``mtime=0`` so it is byte-reproducible."""
+    """Write ``doc`` to ``path``. Gzip output uses ``mtime=0`` so it is byte-reproducible.
+
+    The write is atomic: the bytes go to a temporary file in the same folder, which then
+    replaces ``path``. An interrupted save leaves the old file (or none), never a
+    truncated replay.
+
+    Raises:
+        OSError: If the folder does not exist or cannot be written.
+    """
     data = dumps(doc).encode("utf-8")
     target = Path(path)
     if target.suffix == _GZIP_SUFFIX:
         data = gzip.compress(data, mtime=0)
-    target.write_bytes(data)
+    temp = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
+    # os.open rather than mkstemp: mode 0o666 lets the umask decide permissions as a normal
+    # write would (mkstemp forces 0o600). O_EXCL never reuses a file; O_BINARY stops
+    # Windows from translating newlines.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(temp, flags, 0o666)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temp.replace(target)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def load_replay(path: str | Path) -> JSONObject:

@@ -150,3 +150,22 @@ def test_json_integer_limit_is_a_clean_input_error(tmp_path, capsys):
     assert main(["verify", str(bad), str(good)]) == EXIT_USAGE
     assert "ok   " in capsys.readouterr().out
     assert main(["play", "idle", "idle", "--rules", str(bad)]) == EXIT_USAGE
+
+
+def test_play_checks_the_output_path_before_playing(tmp_path, capsys, monkeypatch):
+    def never(*args, **kwargs):
+        raise AssertionError("the match must not be played")
+
+    monkeypatch.setattr("gladaitor_engine.cli.play_match", never)
+    missing = tmp_path / "missing" / "r.json"
+    assert main(["play", "idle", "idle", "--out", str(missing)]) == EXIT_USAGE
+    assert "does not exist" in capsys.readouterr().err
+    assert main(["play", "idle", "idle", "--out", str(tmp_path)]) == EXIT_USAGE
+    assert "is a folder" in capsys.readouterr().err
+
+
+def test_play_rejects_rules_beyond_the_limits(tmp_path, capsys):
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps({"max_turns": 10**9}), encoding="utf-8")
+    assert main(["play", "idle", "idle", "--rules", str(rules), "--quiet"]) == EXIT_USAGE
+    assert "max_turns" in capsys.readouterr().err

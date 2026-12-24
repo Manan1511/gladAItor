@@ -147,9 +147,23 @@ def _load_rules(path: Path) -> Rules:
     return Rules.from_json(_json.decode_document(path.read_bytes(), str(path)))
 
 
+def _check_output_path(path: Path) -> None:
+    """Fail before a match if ``path`` clearly cannot be written.
+
+    Permission problems still surface at save time; this catches the common typos.
+    """
+    if path.is_dir():
+        raise IsADirectoryError(f"--out {path} is a folder; give a file name")
+    if not path.parent.is_dir():
+        raise FileNotFoundError(f"--out folder {path.parent} does not exist")
+
+
 def _cmd_play(args: argparse.Namespace) -> int:
     print(_SANDBOX_WARNING, file=sys.stderr)
-    # Rules first: a typo there should not wait for bot code to be imported.
+    # Cheap checks first: a typo should not wait for bot code to be imported or a match
+    # to be played.
+    if args.out is not None:
+        _check_output_path(args.out)
     rules = _load_rules(args.rules) if args.rules else DEFAULT_RULES
     try:
         bot_a = resolve_bot(args.bot_a, args.seed)
