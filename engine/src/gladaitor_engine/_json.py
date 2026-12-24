@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -9,6 +10,17 @@ from .errors import InvalidStateError
 from .types import JSONObject, JSONValue, Pos
 
 T = TypeVar("T")
+
+
+def decode_document(data: bytes, source: str) -> JSONValue:
+    """Decode UTF-8 JSON, including errors from the interpreter's integer digit limit."""
+    try:
+        value: JSONValue = json.loads(data.decode("utf-8"))
+        return value
+    except ValueError as exc:
+        raise InvalidStateError(f"{source} is not valid JSON: {exc}") from exc
+    except RecursionError as exc:
+        raise InvalidStateError(f"{source} nests JSON too deeply") from exc
 
 
 def copy_value(value: JSONValue) -> JSONValue:

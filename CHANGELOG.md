@@ -8,6 +8,13 @@ tags named `engine-vX.Y.Z`.
 
 ### Fixed
 
+- Require enum members for actions and integer coordinates for starting tiles.
+- Reject inconsistent terminal states and observations while preserving early forfeits.
+- Handle bot import exits and failures in bot-defined type checks and formatting.
+- Validate replay notes and forfeit sides. Report oversized JSON integers as input
+  errors and continue batch verification.
+- Hash nested event payloads consistently with Python mapping equality.
+
 - Isolate bot helper imports and support dataclasses with postponed annotations.
 - Start new and refreshed helmets after pickup-turn fire. Reject overlapping gift schedules.
 - Reject explicit null shields, missing replay headers and missing or extra null state fields.

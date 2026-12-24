@@ -74,7 +74,8 @@ def act(observation):
 - `Side.A` / `Side.B` (an `IntEnum`, 0 and 1, so `Side.A` is falsy: compare with `is None`),
   with `.other()`.
 - `Dir.N/E/S/W`, `Pos(x, y)`, `Weapon`, `Shield`, `GiftKind`, `Loadout(weapon, shield)`.
-- `Action(type, dir)`, plus the constants in `ALL_ACTIONS`. `action.to_json()` gives the
+- `Action(type, dir)` requires an `ActionType` and, for moves, a `Dir`. Raw strings raise
+  `TypeError`. Use `parse_action` for JSON or the constants in `ALL_ACTIONS`. `action.to_json()` gives the
   agreed JSON.
 - `Rules`: a frozen dataclass with every number, validated on construction. Change numbers
   with `dataclasses.replace(DEFAULT_RULES, axe_damage=22)`. `rules_hash(rules)` is the
@@ -137,11 +138,17 @@ A runner drives the writer itself:
 Calls out of this order raise `RuntimeError`: nothing can be recorded before `start`,
 no turn after a forfeit, and nothing after `finish`. `to_json()` returns a copy.
 
-`moves` are the normalised actions actually fed to `step`. `meta` and `notes` are ignored by
-`verify_replay`. It accepts only the keys the replay schema allows, and raises
+`moves` are the normalised actions actually fed to `step`. `verify_replay` checks the shape
+of `meta` and `notes` without comparing them to simulated events. Each note needs a valid
+status. Optional `raw` and `error` fields must be strings. Runner-specific fields inside
+each note are allowed. The verifier raises
 `InvalidStateError` for a malformed document, invalid embedded rules, or turns or a
 forfeit recorded after the match ended. `load_replay` raises `InvalidStateError` for
 files that are not valid gzip or JSON. Saved files are byte-reproducible, including `.gz`.
+
+A decoded state needs an outcome at zero HP or the turn limit. An early forfeit is
+valid while both gladiators are alive. A snapshot lacks the HP from the start of a
+double knockout turn, so use full replay verification to establish who led then.
 
 ## Command line
 

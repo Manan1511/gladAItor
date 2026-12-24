@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 
 import pytest
 
+from gladaitor_engine import load_replay
 from gladaitor_engine.cli import EXIT_BOT_LOAD, EXIT_MISMATCH, EXIT_OK, EXIT_USAGE, main
 
 
@@ -125,3 +128,25 @@ def test_show_reports_malformed_replays(tmp_path, capsys, text):
     assert main(["show", str(path)]) == EXIT_USAGE
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err.startswith("error:")
+
+
+def test_verify_continues_after_invalid_forfeit_side(tmp_path, capsys):
+    good = Path(__file__).parent / "golden" / "forfeit.json.gz"
+    doc = load_replay(good)
+    doc["forfeit"]["sides"] = [{}]
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(doc), encoding="utf-8")
+    assert main(["verify", str(bad), str(good)]) == EXIT_MISMATCH
+    assert "ok   " in capsys.readouterr().out
+
+
+def test_json_integer_limit_is_a_clean_input_error(tmp_path, capsys):
+    limit = sys.get_int_max_str_digits()
+    if not limit:
+        pytest.skip("interpreter integer digit limit disabled")
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"seed":' + "9" * (limit + 1) + "}", encoding="utf-8")
+    good = Path(__file__).parent / "golden" / "forfeit.json.gz"
+    assert main(["verify", str(bad), str(good)]) == EXIT_USAGE
+    assert "ok   " in capsys.readouterr().out
+    assert main(["play", "idle", "idle", "--rules", str(bad)]) == EXIT_USAGE

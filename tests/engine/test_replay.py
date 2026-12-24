@@ -210,3 +210,27 @@ def test_load_replay_reports_unreadable_files_as_invalid(tmp_path, name, data):
     path.write_bytes(data)
     with pytest.raises(InvalidStateError):
         load_replay(path)
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        42,
+        {"C": {"status": "ok"}},
+        {"A": []},
+        {"A": {}},
+        {"A": {"status": []}},
+        {"B": {"status": "unknown"}},
+        {"A": {"status": "invalid", "raw": 42}},
+        {"B": {"status": "crash", "error": None}},
+    ],
+)
+def test_verify_rejects_malformed_notes(replay, notes):
+    replay["turns"][0]["notes"] = notes
+    with pytest.raises(InvalidStateError):
+        verify_replay(replay)
+
+
+def test_verify_allows_schema_permitted_note_extensions(replay):
+    replay["turns"][0]["notes"] = {"A": {"status": "ok", "elapsed_ms": 7}}
+    verify_replay(replay)

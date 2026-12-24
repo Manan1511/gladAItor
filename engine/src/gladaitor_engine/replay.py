@@ -2,7 +2,7 @@
 
 A replay is one UTF-8 JSON document, optionally gzipped (``.json.gz``). ``moves`` are the
 normalised actions fed to ``step``, which is all the engine needs to reproduce a match.
-``meta`` and per-turn ``notes`` are informational and ignored by :func:`verify_replay`.
+``meta`` and per-turn ``notes`` are checked for shape but not re-simulated by :func:`verify_replay`.
 """
 
 from __future__ import annotations
@@ -166,12 +166,7 @@ def load_replay(path: str | Path) -> JSONObject:
         # BadGzipFile for a bad header, EOFError when truncated, zlib.error when corrupt.
         except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
             raise InvalidStateError(f"{source} is not valid gzip: {exc}") from exc
-    try:
-        doc = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise InvalidStateError(f"{source} is not valid JSON: {exc}") from exc
-    except RecursionError as exc:  # absurdly deep nesting: no replay looks like this
-        raise InvalidStateError(f"{source} nests JSON too deeply to be a replay") from exc
+    doc = _json.decode_document(data, str(source))
     obj = _json.as_object(doc, "replay")
     if obj.get("schema_version") != SCHEMA_VERSION:
         raise InvalidStateError(f"unsupported replay schema_version {obj.get('schema_version')}")
@@ -230,6 +225,20 @@ _SIDES: Final = frozenset({"A", "B"})
 _FORFEIT_KEYS: Final = frozenset({"sides", "after_turn", "reason"})
 
 
+def _validate_notes(raw: object, turn: int) -> None:
+    """Validate the note envelope without interpreting runner-specific extensions."""
+    notes = _json.as_object(raw, f"turn {turn} notes")
+    _json.check_keys(notes, f"turn {turn} notes", frozenset(), _SIDES)
+    for side, value in notes.items():
+        note = _json.as_object(value, f"turn {turn} note for {side}")
+        status = _json.get_str(note, "status")
+        if status not in ("ok", "timeout", "crash", "invalid"):
+            raise InvalidStateError(f"turn {turn} note for {side} has invalid status {status!r}")
+        for key in ("raw", "error"):
+            if key in note:
+                _json.get_str(note, key)
+
+
 def _decode_moves(turn: int, raw: object) -> tuple[Action, Action]:
     moves = _json.as_object(raw, f"turn {turn} moves")
     _json.check_keys(moves, f"turn {turn} moves", _SIDES)
@@ -259,7 +268,7 @@ def _replay_forfeit(state: MatchState, raw: object) -> MatchState:
     if (
         not isinstance(sides, list)
         or not sides
-        or any(side not in _SIDES for side in sides)
+        or any(not isinstance(side, str) or side not in _SIDES for side in sides)
         or len(set(sides)) != len(sides)
     ):
         raise InvalidStateError(f"invalid forfeit sides {sides!r}")
@@ -308,6 +317,8 @@ def verify_replay(doc: Mapping[str, JSONValue]) -> MatchResult:
         entry = _json.as_object(raw_turn, "turn")
         _json.check_keys(entry, "turn entry", _TURN_REQUIRED, frozenset({"notes"}))
         turn = _json.get_int(entry, "turn")
+        if "notes" in entry:
+            _validate_notes(entry["notes"], turn)
         if state.outcome is not None:
             raise InvalidStateError(
                 f"turn {turn} is recorded after the match ended on turn {state.turn}"

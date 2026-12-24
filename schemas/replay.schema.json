@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://gladaitor.dev/schemas/replay.schema.json",
   "title": "Replay",
-  "description": "One match. 'moves' are the normalised actions fed to step; 'meta' and 'notes' are informational and ignored by verify.",
+  "description": "One match. 'moves' are the normalised actions fed to step; 'meta' and 'notes' are checked for structure only by verify.",
   "type": "object",
   "properties": {
     "schema_version": {"const": 1},

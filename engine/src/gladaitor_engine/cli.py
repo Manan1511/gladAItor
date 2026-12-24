@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import argparse
 import io
-import json
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, TextIO, cast
 
+from . import _json
 from .builtin_bots import RandomBot
 from .config import DEFAULT_RULES, Rules
 from .errors import (
@@ -144,11 +144,7 @@ def _positive(text: str) -> int:
 
 def _load_rules(path: Path) -> Rules:
     """Read a rules file. Every way it can be wrong is a ``GladaitorError`` or ``OSError``."""
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise InvalidStateError(f"{path} is not valid JSON: {exc}") from exc
-    return Rules.from_json(raw)
+    return Rules.from_json(_json.decode_document(path.read_bytes(), str(path)))
 
 
 def _cmd_play(args: argparse.Namespace) -> int:
