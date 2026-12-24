@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gladaitor.dev/schemas/action.schema.json",
+  "title": "Action",
+  "description": "A bot's action for one turn. Anything else is malformed and becomes wait.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {"const": "move"},
+        "dir": {"enum": ["N", "E", "S", "W"]}
+      },
+      "required": ["type", "dir"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {"type": {"enum": ["attack", "guard", "special", "wait"]}},
+      "required": ["type"],
+      "additionalProperties": false
+    }
+  ]
+}

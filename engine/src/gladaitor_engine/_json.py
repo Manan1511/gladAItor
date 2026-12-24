@@ -1,0 +1,78 @@
+"""Strict, typed readers for decoding engine JSON. Every failure is an InvalidStateError."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TypeVar
+
+from .errors import InvalidStateError
+from .types import JSONObject, Pos
+
+T = TypeVar("T")
+
+
+def as_object(raw: object, what: str) -> JSONObject:
+    """Return ``raw`` as a JSON object, or raise."""
+    if not isinstance(raw, dict):
+        raise InvalidStateError(f"{what} must be a JSON object, got {type(raw).__name__}")
+    return raw
+
+
+def get_int(obj: JSONObject, key: str) -> int:
+    """Read a required int (bools are rejected)."""
+    value = obj.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InvalidStateError(f"{key!r} must be an int, got {value!r}")
+    return value
+
+
+def get_bool(obj: JSONObject, key: str) -> bool:
+    """Read a required bool."""
+    value = obj.get(key)
+    if not isinstance(value, bool):
+        raise InvalidStateError(f"{key!r} must be a bool, got {value!r}")
+    return value
+
+
+def get_str(obj: JSONObject, key: str) -> str:
+    """Read a required string."""
+    value = obj.get(key)
+    if not isinstance(value, str):
+        raise InvalidStateError(f"{key!r} must be a string, got {value!r}")
+    return value
+
+
+def get_int_pair(obj: JSONObject, key: str) -> tuple[int, int]:
+    """Read a two-element list of ints."""
+    value = obj.get(key)
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not all(isinstance(c, int) and not isinstance(c, bool) for c in value)
+    ):
+        raise InvalidStateError(f"{key!r} must be a pair of ints, got {value!r}")
+    x, y = value
+    assert isinstance(x, int) and isinstance(y, int)  # checked above; narrows for mypy
+    return x, y
+
+
+def get_pos(obj: JSONObject, key: str) -> Pos:
+    """Read an ``[x, y]`` tile."""
+    return Pos(*get_int_pair(obj, key))
+
+
+def get_enum(obj: JSONObject, key: str, parse: Callable[[str], T]) -> T:
+    """Read a string and convert it with ``parse`` (an enum constructor or lookup)."""
+    text = get_str(obj, key)
+    try:
+        return parse(text)
+    except (KeyError, ValueError) as exc:
+        raise InvalidStateError(f"{key!r} has unknown value {text!r}") from exc
+
+
+def get_optional(obj: JSONObject, key: str, decode: Callable[[object], T]) -> T | None:
+    """Read a key that may be ``null``, decoding it with ``decode`` otherwise."""
+    if key not in obj:
+        raise InvalidStateError(f"missing key {key!r}")
+    value = obj[key]
+    return None if value is None else decode(value)

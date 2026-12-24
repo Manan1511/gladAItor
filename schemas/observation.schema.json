@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gladaitor.dev/schemas/observation.schema.json",
+  "title": "Observation",
+  "description": "What a bot receives each turn. 'turn' is the turn being decided. The runner may add one extra key, 'clock'.",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "rules_hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "turn": {"type": "integer", "minimum": 1},
+    "max_turns": {"type": "integer", "minimum": 1},
+    "board": {
+      "type": "object",
+      "properties": {
+        "size": {"type": "integer", "minimum": 5},
+        "burning_rings": {"type": "integer", "minimum": 0},
+        "safe_min": {"type": "integer", "minimum": 0},
+        "safe_max": {"type": "integer", "minimum": 0}
+      },
+      "required": ["size", "burning_rings", "safe_min", "safe_max"],
+      "additionalProperties": false
+    },
+    "you": {"$ref": "#/$defs/gladiator"},
+    "enemy": {"$ref": "#/$defs/gladiator"},
+    "gift": {
+      "type": "object",
+      "properties": {
+        "floor": {
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/gift"}]
+        },
+        "incoming": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "allOf": [{"$ref": "#/$defs/gift"}],
+              "properties": {"lands_on": {"type": "integer", "minimum": 1}},
+              "required": ["lands_on"],
+              "unevaluatedProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["floor", "incoming"],
+      "additionalProperties": false
+    },
+    "legal_moves": {
+      "type": "array",
+      "items": {"$ref": "action.schema.json"},
+      "uniqueItems": true
+    },
+    "clock": {"description": "Reserved for the runner (time bank). Never set by the engine."}
+  },
+  "required": ["schema_version", "rules_hash", "turn", "max_turns", "board", "you", "enemy", "gift", "legal_moves"],
+  "additionalProperties": false,
+  "$defs": {
+    "pos": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "gift": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["bread", "helmet", "laurel"]},
+        "pos": {"$ref": "#/$defs/pos"}
+      },
+      "required": ["kind", "pos"]
+    },
+    "gladiator": {
+      "type": "object",
+      "properties": {
+        "side": {"enum": ["A", "B"]},
+        "pos": {"$ref": "#/$defs/pos"},
+        "hp": {"type": "integer", "minimum": 0},
+        "max_hp": {"type": "integer", "minimum": 1},
+        "weapon": {"enum": ["gladius", "spear", "axe"]},
+        "shield": {"enum": ["parma", "scutum", null]},
+        "special_ready_in": {"type": "integer", "minimum": 0},
+        "attack_ready_in": {"type": "integer", "minimum": 0},
+        "guard_streak": {"type": "integer", "minimum": 0},
+        "damage_dealt": {"type": "integer", "minimum": 0},
+        "effects": {
+          "type": "object",
+          "properties": {
+            "helmet": {
+              "type": "object",
+              "properties": {
+                "absorb": {"type": "integer", "minimum": 0},
+                "turns_left": {"type": "integer", "minimum": 0}
+              },
+              "required": ["absorb", "turns_left"],
+              "additionalProperties": false
+            },
+            "laurel": {
+              "type": "object",
+              "properties": {"turns_left": {"type": "integer", "minimum": 0}},
+              "required": ["turns_left"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["helmet", "laurel"],
+          "additionalProperties": false
+        },
+        "last_action": {
+          "oneOf": [{"type": "null"}, {"$ref": "action.schema.json"}]
+        }
+      },
+      "required": ["side", "pos", "hp", "max_hp", "weapon", "shield", "special_ready_in", "attack_ready_in", "guard_streak", "damage_dealt", "effects", "last_action"],
+      "additionalProperties": false
+    }
+  }
+}

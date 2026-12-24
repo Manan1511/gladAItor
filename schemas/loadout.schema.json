@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gladaitor.dev/schemas/loadout.schema.json",
+  "title": "Loadout",
+  "description": "Weapon and shield (R23). The two-handed axe carries no shield.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "weapon": {"enum": ["gladius", "spear"]},
+        "shield": {"enum": ["parma", "scutum"]}
+      },
+      "required": ["weapon", "shield"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {"weapon": {"const": "axe"}},
+      "required": ["weapon"],
+      "additionalProperties": false
+    }
+  ]
+}

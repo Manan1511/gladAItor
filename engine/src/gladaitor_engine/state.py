@@ -1,0 +1,240 @@
+"""Game state: plain dataclasses, cheap to copy, exact JSON round-trip, no floats.
+
+Every cooldown and effect is an absolute turn number (R12), so nothing is ever decremented.
+The burning rings are derived from ``turn`` and are not stored.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import _json
+from .actions import Action, parse_action
+from .config import Rules
+from .errors import InvalidStateError
+from .result import MatchResult
+from .rng import Pcg32
+from .types import GiftKind, JSONObject, Loadout, Pos, Side, parse_loadout
+
+
+@dataclass(slots=True)
+class Gladiator:
+    """One fighter.
+
+    Absolute-turn fields follow R12: ready iff ``T >= *_ready_turn``, active iff
+    ``T <= *_until``.
+    """
+
+    side: Side
+    loadout: Loadout
+    pos: Pos
+    hp: int
+    max_hp: int
+    guard_streak: int = 0
+    special_ready_turn: int = 1
+    attack_ready_turn: int = 1
+    helmet_absorb: int = 0
+    helmet_until: int = 0
+    laurel_until: int = 0
+    damage_dealt: int = 0
+    last_action: Action | None = None
+
+    def copy(self) -> Gladiator:
+        """Shallow copy. Every field is immutable, so this is a full copy."""
+        return Gladiator(
+            self.side,
+            self.loadout,
+            self.pos,
+            self.hp,
+            self.max_hp,
+            self.guard_streak,
+            self.special_ready_turn,
+            self.attack_ready_turn,
+            self.helmet_absorb,
+            self.helmet_until,
+            self.laurel_until,
+            self.damage_dealt,
+            self.last_action,
+        )
+
+    @property
+    def alive(self) -> bool:
+        """HP above zero."""
+        return self.hp > 0
+
+    def helmet_active(self, turn: int) -> bool:
+        """Whether the helmet still absorbs damage on ``turn``."""
+        return self.helmet_absorb > 0 and turn <= self.helmet_until
+
+    def laurel_active(self, turn: int) -> bool:
+        """Whether the laurel's damage bonus applies on ``turn``."""
+        return turn <= self.laurel_until
+
+    def to_json(self) -> JSONObject:
+        """Encode every field."""
+        return {
+            "side": self.side.name,
+            "loadout": self.loadout.to_json(),
+            "pos": self.pos.to_json(),
+            "hp": self.hp,
+            "max_hp": self.max_hp,
+            "guard_streak": self.guard_streak,
+            "special_ready_turn": self.special_ready_turn,
+            "attack_ready_turn": self.attack_ready_turn,
+            "helmet_absorb": self.helmet_absorb,
+            "helmet_until": self.helmet_until,
+            "laurel_until": self.laurel_until,
+            "damage_dealt": self.damage_dealt,
+            "last_action": None if self.last_action is None else self.last_action.to_json(),
+        }
+
+    @classmethod
+    def from_json(cls, raw: object) -> Gladiator:
+        """Decode the output of :meth:`to_json`."""
+        obj = _json.as_object(raw, "gladiator")
+        return cls(
+            side=_json.get_enum(obj, "side", Side.__getitem__),
+            loadout=_decode_loadout(obj.get("loadout")),
+            pos=_json.get_pos(obj, "pos"),
+            hp=_json.get_int(obj, "hp"),
+            max_hp=_json.get_int(obj, "max_hp"),
+            guard_streak=_json.get_int(obj, "guard_streak"),
+            special_ready_turn=_json.get_int(obj, "special_ready_turn"),
+            attack_ready_turn=_json.get_int(obj, "attack_ready_turn"),
+            helmet_absorb=_json.get_int(obj, "helmet_absorb"),
+            helmet_until=_json.get_int(obj, "helmet_until"),
+            laurel_until=_json.get_int(obj, "laurel_until"),
+            damage_dealt=_json.get_int(obj, "damage_dealt"),
+            last_action=_json.get_optional(obj, "last_action", _decode_action),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Gift:
+    """A gift lying on the floor."""
+
+    kind: GiftKind
+    pos: Pos
+
+    def to_json(self) -> JSONObject:
+        """Encode as ``{"kind", "pos"}``."""
+        return {"kind": self.kind.value, "pos": self.pos.to_json()}
+
+    @classmethod
+    def from_json(cls, raw: object) -> Gift:
+        """Decode the output of :meth:`to_json`."""
+        obj = _json.as_object(raw, "gift")
+        return cls(_json.get_enum(obj, "kind", GiftKind), _json.get_pos(obj, "pos"))
+
+
+@dataclass(frozen=True, slots=True)
+class IncomingGift:
+    """An announced gift that lands while resolving turn ``lands_on``."""
+
+    kind: GiftKind
+    pos: Pos
+    lands_on: int
+
+    def to_json(self) -> JSONObject:
+        """Encode as ``{"kind", "pos", "lands_on"}``."""
+        return {"kind": self.kind.value, "pos": self.pos.to_json(), "lands_on": self.lands_on}
+
+    @classmethod
+    def from_json(cls, raw: object) -> IncomingGift:
+        """Decode the output of :meth:`to_json`."""
+        obj = _json.as_object(raw, "incoming gift")
+        return cls(
+            _json.get_enum(obj, "kind", GiftKind),
+            _json.get_pos(obj, "pos"),
+            _json.get_int(obj, "lands_on"),
+        )
+
+
+@dataclass(slots=True)
+class MatchState:
+    """Everything needed to continue a match. ``turn`` counts turns already resolved."""
+
+    rules: Rules
+    seed: int
+    turn: int
+    gladiators: tuple[Gladiator, Gladiator]
+    rng: Pcg32
+    floor_gift: Gift | None = None
+    incoming_gift: IncomingGift | None = None
+    outcome: MatchResult | None = None
+
+    def __post_init__(self) -> None:
+        """Check the invariants every state must satisfy."""
+        a, b = self.gladiators
+        if a.side is not Side.A or b.side is not Side.B:
+            raise InvalidStateError("gladiators must be ordered (A, B)")
+        if a.pos == b.pos:
+            raise InvalidStateError("gladiators cannot share a tile")
+        if self.turn < 0:
+            raise InvalidStateError("turn must be >= 0")
+
+    def glad(self, side: Side) -> Gladiator:
+        """The gladiator playing ``side``."""
+        return self.gladiators[side]
+
+    def copy(self) -> MatchState:
+        """Independent copy. ``rules``, gifts and the outcome are immutable and shared."""
+        a, b = self.gladiators
+        return MatchState(
+            self.rules,
+            self.seed,
+            self.turn,
+            (a.copy(), b.copy()),
+            self.rng.copy(),
+            self.floor_gift,
+            self.incoming_gift,
+            self.outcome,
+        )
+
+    def to_json(self) -> JSONObject:
+        """Encode the full state. ``rules`` are stored once per replay, not per state."""
+        return {
+            "seed": self.seed,
+            "turn": self.turn,
+            "gladiators": [g.to_json() for g in self.gladiators],
+            "rng": self.rng.to_json(),
+            "floor_gift": None if self.floor_gift is None else self.floor_gift.to_json(),
+            "incoming_gift": (None if self.incoming_gift is None else self.incoming_gift.to_json()),
+            "outcome": None if self.outcome is None else self.outcome.to_json(),
+        }
+
+    @classmethod
+    def from_json(cls, raw: object, rules: Rules) -> MatchState:
+        """Decode the output of :meth:`to_json` under ``rules``.
+
+        Raises:
+            InvalidStateError: If ``raw`` does not describe a valid state.
+        """
+        obj = _json.as_object(raw, "state")
+        glads = obj.get("gladiators")
+        if not isinstance(glads, list) or len(glads) != 2:
+            raise InvalidStateError("'gladiators' must be a list of two gladiators")
+        return cls(
+            rules=rules,
+            seed=_json.get_int(obj, "seed"),
+            turn=_json.get_int(obj, "turn"),
+            gladiators=(Gladiator.from_json(glads[0]), Gladiator.from_json(glads[1])),
+            rng=Pcg32.from_json(obj.get("rng")),
+            floor_gift=_json.get_optional(obj, "floor_gift", Gift.from_json),
+            incoming_gift=_json.get_optional(obj, "incoming_gift", IncomingGift.from_json),
+            outcome=_json.get_optional(obj, "outcome", MatchResult.from_json),
+        )
+
+
+def _decode_loadout(raw: object) -> Loadout:
+    try:
+        return parse_loadout(raw)
+    except ValueError as exc:
+        raise InvalidStateError(str(exc)) from exc
+
+
+def _decode_action(raw: object) -> Action:
+    action = parse_action(raw)
+    if action is None:
+        raise InvalidStateError(f"invalid action {raw!r}")
+    return action

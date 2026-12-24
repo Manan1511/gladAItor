@@ -1,0 +1,80 @@
+# Workspace root. Members: engine/ (Person 1). bots/, kit/ and runner/ join later.
+[project]
+name = "gladaitor-workspace"
+version = "0.0.0"
+description = "GladAItor monorepo workspace root (not a published package)."
+requires-python = ">=3.11"
+dependencies = ["gladaitor-engine"]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.100",
+    "jsonschema>=4.22",
+    "mypy>=1.10",
+    "pre-commit>=3.7",
+    "pytest>=8.2",
+    "pytest-cov>=5.0",
+    "ruff>=0.5",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["engine"]
+
+[tool.uv.sources]
+gladaitor-engine = { workspace = true }
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["engine/src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "D"]
+ignore = [
+    "PLR2004", # magic numbers: game rules are full of small literals in tests and tables
+    "PLR0913", # explicit keyword-heavy constructors are clearer than config bags here
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "PL"]
+"scripts/**" = ["D", "PL"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "engine/src"
+packages = ["gladaitor_engine"]
+warn_unreachable = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not slow and not bench and not fuzz"]
+filterwarnings = ["error"]
+markers = [
+    "slow: long-running statistical tests (nightly)",
+    "bench: benchmarks (informational, never gate CI)",
+    "fuzz: randomized full-match fuzzing",
+]
+
+# ---------------------------------------------------------------- coverage
+[tool.coverage.run]
+branch = true
+source = ["gladaitor_engine"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+exclude_also = [
+    "assert_never\\(",
+    "if TYPE_CHECKING:",
+    "raise AssertionError",
+]

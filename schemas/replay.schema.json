@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gladaitor.dev/schemas/replay.schema.json",
+  "title": "Replay",
+  "description": "One match. 'moves' are the normalised actions fed to step; 'meta' and 'notes' are informational and ignored by verify.",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "engine_version": {"type": "string"},
+    "rules_hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "rules": {"type": "object"},
+    "seed": {"type": "integer", "minimum": 0},
+    "loadouts": {
+      "type": "object",
+      "properties": {
+        "A": {"$ref": "loadout.schema.json"},
+        "B": {"$ref": "loadout.schema.json"}
+      },
+      "required": ["A", "B"],
+      "additionalProperties": false
+    },
+    "meta": {"type": "object"},
+    "initial_state": {"$ref": "#/$defs/state"},
+    "turns": {"type": "array", "items": {"$ref": "#/$defs/turn"}},
+    "forfeit": {
+      "type": "object",
+      "properties": {
+        "sides": {"type": "array", "items": {"enum": ["A", "B"]}, "minItems": 1, "maxItems": 2, "uniqueItems": true},
+        "after_turn": {"type": "integer", "minimum": 0},
+        "reason": {"type": "string"}
+      },
+      "required": ["sides", "after_turn", "reason"],
+      "additionalProperties": false
+    },
+    "result": {"$ref": "#/$defs/result"}
+  },
+  "required": ["schema_version", "engine_version", "rules_hash", "rules", "seed", "loadouts", "meta", "initial_state", "turns", "result"],
+  "additionalProperties": false,
+  "$defs": {
+    "pos": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "side": {"enum": ["A", "B"]},
+    "note": {
+      "type": "object",
+      "properties": {
+        "status": {"enum": ["ok", "timeout", "crash", "invalid"]},
+        "raw": {"type": "string"},
+        "error": {"type": "string"}
+      },
+      "required": ["status"]
+    },
+    "turn": {
+      "type": "object",
+      "properties": {
+        "turn": {"type": "integer", "minimum": 1},
+        "moves": {
+          "type": "object",
+          "properties": {
+            "A": {"$ref": "action.schema.json"},
+            "B": {"$ref": "action.schema.json"}
+          },
+          "required": ["A", "B"],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "object",
+          "properties": {"A": {"$ref": "#/$defs/note"}, "B": {"$ref": "#/$defs/note"}},
+          "additionalProperties": false
+        },
+        "events": {"type": "array", "items": {"$ref": "#/$defs/event"}},
+        "state": {"$ref": "#/$defs/state"}
+      },
+      "required": ["turn", "moves", "events", "state"],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": ["illegal_action", "moved", "move_blocked", "lunged", "attack_hit", "attack_missed", "blocked", "riposte", "helmet_absorbed", "braced_hit", "pushed", "push_blocked", "gift_announced", "gift_landed", "gift_picked", "gift_burned", "effect_expired", "fire_spread", "fire_damage", "knocked_out", "match_over"]
+        },
+        "turn": {"type": "integer", "minimum": 1},
+        "side": {"$ref": "#/$defs/side"}
+      },
+      "required": ["kind", "turn"]
+    },
+    "gift": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["bread", "helmet", "laurel"]},
+        "pos": {"$ref": "#/$defs/pos"}
+      },
+      "required": ["kind", "pos"],
+      "additionalProperties": false
+    },
+    "incoming_gift": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["bread", "helmet", "laurel"]},
+        "pos": {"$ref": "#/$defs/pos"},
+        "lands_on": {"type": "integer", "minimum": 1}
+      },
+      "required": ["kind", "pos", "lands_on"],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "winner": {"enum": ["A", "B", null]},
+        "reason": {"enum": ["knockout", "double_knockout", "timeout_hp", "tiebreak_damage", "tie", "forfeit", "double_forfeit"]},
+        "turn": {"type": "integer", "minimum": 0},
+        "hp": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2},
+        "detail": {"type": "string"}
+      },
+      "required": ["winner", "reason", "turn", "hp"],
+      "additionalProperties": false
+    },
+    "gladiator": {
+      "type": "object",
+      "properties": {
+        "side": {"$ref": "#/$defs/side"},
+        "loadout": {"$ref": "loadout.schema.json"},
+        "pos": {"$ref": "#/$defs/pos"},
+        "hp": {"type": "integer", "minimum": 0},
+        "max_hp": {"type": "integer", "minimum": 1},
+        "guard_streak": {"type": "integer", "minimum": 0},
+        "special_ready_turn": {"type": "integer", "minimum": 0},
+        "attack_ready_turn": {"type": "integer", "minimum": 0},
+        "helmet_absorb": {"type": "integer", "minimum": 0},
+        "helmet_until": {"type": "integer", "minimum": 0},
+        "laurel_until": {"type": "integer", "minimum": 0},
+        "damage_dealt": {"type": "integer", "minimum": 0},
+        "last_action": {"oneOf": [{"type": "null"}, {"$ref": "action.schema.json"}]}
+      },
+      "required": ["side", "loadout", "pos", "hp", "max_hp", "guard_streak", "special_ready_turn", "attack_ready_turn", "helmet_absorb", "helmet_until", "laurel_until", "damage_dealt", "last_action"],
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "seed": {"type": "integer", "minimum": 0},
+        "turn": {"type": "integer", "minimum": 0},
+        "gladiators": {"type": "array", "items": {"$ref": "#/$defs/gladiator"}, "minItems": 2, "maxItems": 2},
+        "rng": {
+          "type": "object",
+          "properties": {
+            "state": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+            "inc": {"type": "string", "pattern": "^[0-9a-f]{16}$"}
+          },
+          "required": ["state", "inc"],
+          "additionalProperties": false
+        },
+        "floor_gift": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/gift"}]},
+        "incoming_gift": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/incoming_gift"}]},
+        "outcome": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/result"}]}
+      },
+      "required": ["seed", "turn", "gladiators", "rng", "floor_gift", "incoming_gift", "outcome"],
+      "additionalProperties": false
+    }
+  }
+}

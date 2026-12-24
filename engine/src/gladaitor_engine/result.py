@@ -1,0 +1,105 @@
+"""Match outcome: the result type, ``result()`` and ``forfeit()``."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING
+
+from . import _json
+from .errors import MatchOverError
+from .types import JSONObject, Side
+
+if TYPE_CHECKING:  # state.py imports MatchResult from here
+    from .state import MatchState
+
+
+class ResultReason(StrEnum):
+    """Why a match ended (R21, R22)."""
+
+    KNOCKOUT = "knockout"
+    DOUBLE_KNOCKOUT = "double_knockout"
+    TIMEOUT_HP = "timeout_hp"
+    TIEBREAK_DAMAGE = "tiebreak_damage"
+    TIE = "tie"
+    FORFEIT = "forfeit"
+    DOUBLE_FORFEIT = "double_forfeit"
+
+
+@dataclass(frozen=True, slots=True)
+class MatchResult:
+    """Final outcome. ``winner`` is None for a tie or a double forfeit.
+
+    ``detail`` carries the caller's reason for a forfeit (for example ``"3_crashes"``).
+    """
+
+    winner: Side | None
+    reason: ResultReason
+    turn: int
+    hp: tuple[int, int]
+    detail: str | None = None
+
+    def to_json(self) -> JSONObject:
+        """Encode for replays and the CLI."""
+        out: JSONObject = {
+            "winner": None if self.winner is None else self.winner.name,
+            "reason": self.reason.value,
+            "turn": self.turn,
+            "hp": list(self.hp),
+        }
+        if self.detail is not None:
+            out["detail"] = self.detail
+        return out
+
+    @classmethod
+    def from_json(cls, raw: object) -> MatchResult:
+        """Decode the output of :meth:`to_json`."""
+        obj = _json.as_object(raw, "result")
+        winner = _json.get_optional(obj, "winner", lambda v: Side[str(v)])
+        detail = obj.get("detail")
+        return cls(
+            winner=winner,
+            reason=_json.get_enum(obj, "reason", ResultReason),
+            turn=_json.get_int(obj, "turn"),
+            hp=_json.get_int_pair(obj, "hp"),
+            detail=detail if isinstance(detail, str) else None,
+        )
+
+
+def leader(values: tuple[int, int]) -> Side | None:
+    """The side with the larger value, or None on a tie."""
+    if values[0] == values[1]:
+        return None
+    return Side.A if values[0] > values[1] else Side.B
+
+
+def result(state: MatchState) -> MatchResult | None:
+    """The outcome, or None while the match is running."""
+    return state.outcome
+
+
+def forfeit(state: MatchState, sides: Collection[Side], reason: str) -> MatchState:
+    """End the match because ``sides`` forfeited (R22). The runner decides when.
+
+    ``reason`` (for example ``"3_crashes"``) is kept as the result's ``detail``.
+
+    Raises:
+        MatchOverError: If the match has already ended.
+        ValueError: If ``sides`` is empty.
+    """
+    if state.outcome is not None:
+        raise MatchOverError("cannot forfeit a match that has already ended")
+    losers = set(sides)
+    if not losers:
+        raise ValueError("forfeit needs at least one side")
+    a, b = state.gladiators
+    hp = (a.hp, b.hp)
+    if len(losers) == 2:
+        outcome = MatchResult(None, ResultReason.DOUBLE_FORFEIT, state.turn, hp, reason)
+    else:
+        (loser,) = losers
+        outcome = MatchResult(loser.other(), ResultReason.FORFEIT, state.turn, hp, reason)
+    new = state.copy()
+    new.outcome = outcome
+    return new

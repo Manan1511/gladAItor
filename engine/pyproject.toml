@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gladaitor-engine"
+dynamic = ["version"]
+description = "Deterministic, dependency-free game engine for GladAItor."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+dependencies = []  # Zero runtime dependencies, enforced in CI.
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Typing :: Typed",
+]
+
+[project.scripts]
+gladaitor = "gladaitor_engine.cli:main"
+
+[tool.hatch.version]
+path = "src/gladaitor_engine/version.py"
+pattern = "ENGINE_VERSION: Final = \"(?P<version>[^\"]+)\""
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gladaitor_engine"]

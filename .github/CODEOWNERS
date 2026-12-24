@@ -1,0 +1,6 @@
+# Person 1 (engine and rules) must review every change to the engine and its contracts.
+/engine/        @Manan1511
+/schemas/       @Manan1511
+/docs/rules.md  @Manan1511
+/docs/api.md    @Manan1511
+/docs/adr/      @Manan1511

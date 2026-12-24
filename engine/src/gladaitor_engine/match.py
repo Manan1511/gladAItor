@@ -1,0 +1,103 @@
+"""Starting a match and the in-process match loop (trusted local bots and tests only).
+
+Person 3's runner drives ``new_match``, ``step`` and ``observation`` itself, with its own
+process, clock and sandbox.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Final, Protocol
+
+from .actions import WAIT, Action, parse_action
+from .config import DEFAULT_RULES, Rules
+from .observation import observation
+from .result import MatchResult
+from .rng import Pcg32
+from .state import Gladiator, MatchState
+from .step import step
+from .types import JSONObject, JSONValue, Loadout, Pos, Side, parse_loadout
+
+if TYPE_CHECKING:  # replay.py imports this module
+    from .replay import ReplayWriter
+
+_NOTE_CHARS: Final = 200
+
+
+class Bot(Protocol):
+    """What ``play_match`` needs from a bot (R30: a ``LOADOUT`` and an ``act`` function)."""
+
+    @property
+    def loadout(self) -> Mapping[str, JSONValue]:
+        """The bot's loadout JSON, read once at match start."""
+        ...
+
+    def act(self, observation: JSONObject) -> object:
+        """Return this turn's action JSON. Anything malformed becomes ``wait``."""
+        ...
+
+
+def new_match(
+    loadout_a: Loadout, loadout_b: Loadout, seed: int, *, rules: Rules = DEFAULT_RULES
+) -> MatchState:
+    """Create the turn-0 state.
+
+    Raises:
+        ValueError: If ``seed`` is not in ``[0, 2**63)``.
+    """
+    hp_a, hp_b = rules.max_hp(loadout_a), rules.max_hp(loadout_b)
+    a = Gladiator(Side.A, loadout_a, Pos(*rules.start_a), hp=hp_a, max_hp=hp_a)
+    b = Gladiator(Side.B, loadout_b, Pos(*rules.start_b), hp=hp_b, max_hp=hp_b)
+    return MatchState(rules, seed, 0, (a, b), Pcg32.from_seed(seed))
+
+
+def ask_bot(bot: Bot, obs: JSONObject) -> tuple[Action, JSONObject]:
+    """Call ``bot``. Malformed output or an exception becomes ``wait`` plus a note (§1.3 #4).
+
+    Returns:
+        The action to feed to ``step`` and the note for the replay (``status`` is ``ok``,
+        ``invalid`` or ``crash``).
+    """
+    try:
+        raw = bot.act(obs)
+    except Exception as exc:
+        return WAIT, {"status": "crash", "error": f"{type(exc).__name__}: {exc}"[:_NOTE_CHARS]}
+    action = parse_action(raw)
+    if action is None:
+        return WAIT, {"status": "invalid", "raw": repr(raw)[:_NOTE_CHARS]}
+    return action, {"status": "ok"}
+
+
+def play_match(
+    bot_a: Bot,
+    bot_b: Bot,
+    seed: int,
+    *,
+    rules: Rules = DEFAULT_RULES,
+    replay: ReplayWriter | None = None,
+) -> MatchResult:
+    """Play two trusted in-process bots to the end, optionally recording a replay.
+
+    Raises:
+        InvalidLoadoutError: If a bot's ``loadout`` is not valid.
+    """
+    loadout_a = parse_loadout(dict(bot_a.loadout))
+    loadout_b = parse_loadout(dict(bot_b.loadout))
+    state = new_match(loadout_a, loadout_b, seed, rules=rules)
+    if replay is not None:
+        replay.start(state)
+    while state.outcome is None:
+        move_a, note_a = ask_bot(bot_a, observation(state, Side.A))
+        move_b, note_b = ask_bot(bot_b, observation(state, Side.B))
+        stepped = step(state, move_a, move_b)
+        if replay is not None:
+            notes = {
+                side: note
+                for side, note in ((Side.A, note_a), (Side.B, note_b))
+                if note["status"] != "ok"
+            }
+            replay.record_turn((move_a, move_b), stepped, notes)
+        state = stepped.state
+    if replay is not None:
+        replay.finish(state)
+    return state.outcome
