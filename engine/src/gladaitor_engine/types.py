@@ -25,6 +25,20 @@ class Side(IntEnum):
         return Side.B if self is Side.A else Side.A
 
 
+def require_side(side: object) -> Side:
+    """Return ``side`` if it is a :class:`Side`.
+
+    Plain ints are refused even though ``Side`` is an ``IntEnum``: ``0`` would work as an
+    index but fails wherever the code needs ``side.name`` or ``side.other()``.
+
+    Raises:
+        TypeError: If ``side`` is not a :class:`Side`.
+    """
+    if not isinstance(side, Side):
+        raise TypeError(f"side must be Side.A or Side.B, got {side!r}")
+    return side
+
+
 class Dir(Enum):
     """The four orthogonal directions. ``y`` grows downward, so ``N`` is ``dy = -1``."""
 

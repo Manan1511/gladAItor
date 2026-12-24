@@ -43,10 +43,16 @@ def new_match(
     """Create the turn-0 state.
 
     Raises:
-        TypeError: If ``seed`` is not an ``int`` (``bool`` included, since it would not
-            survive a replay round trip).
+        TypeError: If a loadout is not a :class:`Loadout` (use ``parse_loadout`` for JSON),
+            ``rules`` is not a :class:`Rules`, or ``seed`` is not an ``int``. ``bool`` is
+            refused too, since it would not survive a replay round trip.
         ValueError: If ``seed`` is not in ``[0, 2**63)``.
     """
+    for name, gear in (("loadout_a", loadout_a), ("loadout_b", loadout_b)):
+        if not isinstance(gear, Loadout):
+            raise TypeError(f"{name} must be a Loadout (see parse_loadout), got {gear!r}")
+    if not isinstance(rules, Rules):
+        raise TypeError(f"rules must be a Rules object, got {type(rules).__name__}")
     hp_a, hp_b = rules.max_hp(loadout_a), rules.max_hp(loadout_b)
     a = Gladiator(Side.A, loadout_a, Pos(*rules.start_a), hp=hp_a, max_hp=hp_a)
     b = Gladiator(Side.B, loadout_b, Pos(*rules.start_b), hp=hp_b, max_hp=hp_b)

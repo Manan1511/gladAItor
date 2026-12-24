@@ -20,6 +20,7 @@ from gladaitor_engine import (
     Rules,
     Side,
     forfeit,
+    legal_moves,
     new_match,
     observation,
     parse_action,
@@ -331,3 +332,91 @@ def test_timeout_snapshot_checks_tiebreak_and_rejects_late_forfeit():
     doc["outcome"]["reason"] = "forfeit"
     with pytest.raises(InvalidStateError):
         MatchState.from_json(doc, rules)
+
+
+# ---------------------------------------------------------------------------- rules limits
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"board_size": 101}, "board_size"),
+        ({"max_turns": 10_001}, "max_turns"),
+        ({"base_hp": 10**12}, "base_hp"),
+        ({"fire_start_turn": 10**4000}, "fire_start_turn"),
+    ],
+)
+def test_rules_have_upper_limits(change, message):
+    with pytest.raises(InvalidRulesError, match=message):
+        Rules(**change)
+
+
+def test_rules_limits_are_inclusive():
+    from gladaitor_engine import MAX_BOARD_SIZE, MAX_TURNS_LIMIT
+
+    rules = Rules(board_size=MAX_BOARD_SIZE, max_turns=MAX_TURNS_LIMIT)
+    assert (rules.board_size, rules.max_turns) == (MAX_BOARD_SIZE, MAX_TURNS_LIMIT)
+
+
+# ---------------------------------------------------------------------------- argument types
+
+
+@pytest.mark.parametrize("side", [0, 1, 2, "A", None])
+def test_observation_and_legal_moves_require_a_side(side):
+    state = make_state()
+    with pytest.raises(TypeError, match="side must be"):
+        observation(state, side)
+    with pytest.raises(TypeError, match="side must be"):
+        legal_moves(state, side)
+
+
+def test_legal_moves_checks_the_side_even_after_the_match():
+    done = forfeit(make_state(), [Side.A], "x")
+    assert legal_moves(done, Side.B) == ()
+    with pytest.raises(TypeError):
+        legal_moves(done, 1)
+
+
+def test_new_match_requires_loadouts_and_rules_objects():
+    with pytest.raises(TypeError, match="loadout_a must be a Loadout"):
+        new_match({"weapon": "axe"}, AXE, 1)
+    with pytest.raises(TypeError, match="rules must be a Rules"):
+        new_match(GLAD, AXE, 1, rules={"max_turns": 5})
+
+
+def test_step_rejects_a_state_that_is_not_a_match_state():
+    with pytest.raises(TypeError, match="MatchState"):
+        step(make_state().to_json(), WAIT, WAIT)
+
+
+# ---------------------------------------------------------------------------- in-place changes
+
+
+def test_step_rechecks_a_state_changed_in_place():
+    state = new_match(GLAD, AXE, 1)
+    state.turn = 999
+    with pytest.raises(InvalidStateError, match="turn"):
+        step(state, WAIT, WAIT)
+    state = new_match(GLAD, AXE, 1)
+    state.gladiators[0].hp = -50
+    with pytest.raises(InvalidStateError, match="hp -50"):
+        step(state, WAIT, WAIT)
+
+
+def test_validate_is_public_and_replace_checks_at_once():
+    import dataclasses
+
+    state = new_match(GLAD, AXE, 1)
+    state.validate()
+    with pytest.raises(InvalidStateError):
+        dataclasses.replace(state, turn=-1)
+
+
+def test_helmet_with_absorb_left_cannot_have_expired():
+    with pytest.raises(InvalidStateError, match="expired on turn 4"):
+        make_state(glad(at=(0, 6), helmet_absorb=5, helmet_until=4), turn=5)
+    with pytest.raises(InvalidStateError, match="expired"):
+        make_state(glad(at=(0, 6), helmet_absorb=5, helmet_until=5), turn=5)
+    # Still running on the last turn of the helmet, and a spent helmet may keep any timer.
+    make_state(glad(at=(0, 6), helmet_absorb=5, helmet_until=6), turn=5)
+    make_state(glad(at=(0, 6), helmet_absorb=0, helmet_until=4), turn=5)

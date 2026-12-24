@@ -5,7 +5,14 @@ internal and may change without notice.
 """
 
 from .actions import ALL_ACTIONS, Action, ActionType, parse_action
-from .config import DEFAULT_RULES, Rules, rules_hash
+from .config import (
+    DEFAULT_RULES,
+    MAX_BOARD_SIZE,
+    MAX_RULE_VALUE,
+    MAX_TURNS_LIMIT,
+    Rules,
+    rules_hash,
+)
 from .errors import (
     BotLoadError,
     GladaitorError,
@@ -43,6 +50,9 @@ __all__ = [
     "ALL_ACTIONS",
     "DEFAULT_RULES",
     "ENGINE_VERSION",
+    "MAX_BOARD_SIZE",
+    "MAX_RULE_VALUE",
+    "MAX_TURNS_LIMIT",
     "SCHEMA_VERSION",
     "Action",
     "ActionType",

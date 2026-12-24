@@ -165,7 +165,19 @@ class MatchState:
     outcome: MatchResult | None = None
 
     def __post_init__(self) -> None:
-        """Check the invariants every state must satisfy."""
+        """Reject an invalid state at construction."""
+        self.validate()
+
+    def validate(self) -> None:
+        """Check the invariants every state must satisfy.
+
+        Runs on construction and at the start of every ``step``, so a state changed in place
+        (it is a mutable dataclass for speed) cannot be played if the change broke it.
+        Prefer ``dataclasses.replace``, which checks immediately.
+
+        Raises:
+            InvalidStateError: Describing the first broken invariant.
+        """
         a, b = self.gladiators
         if a.side is not Side.A or b.side is not Side.B:
             raise InvalidStateError("gladiators must be ordered (A, B)")
@@ -227,6 +239,13 @@ class MatchState:
             )
         if min(glad.guard_streak, glad.damage_dealt) < 0:
             raise InvalidStateError(f"gladiator {side} counters must be >= 0")
+        # Absorb left means the helmet is still running: it is cleared at the end of
+        # turn ``helmet_until``, so that turn cannot have passed yet.
+        if glad.helmet_absorb > 0 and glad.helmet_until <= self.turn:
+            raise InvalidStateError(
+                f"gladiator {side} helmet has {glad.helmet_absorb} absorb left but expired "
+                f"on turn {glad.helmet_until}"
+            )
 
     def glad(self, side: Side) -> Gladiator:
         """The gladiator playing ``side``."""

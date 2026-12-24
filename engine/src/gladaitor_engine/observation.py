@@ -12,7 +12,7 @@ from .geometry import burning_rings
 from .legal import legal_moves
 from .rng import Pcg32
 from .state import Gift, Gladiator, IncomingGift, MatchState
-from .types import JSONObject, JSONValue, Loadout, Pos, Shield, Side, Weapon
+from .types import JSONObject, JSONValue, Loadout, Pos, Shield, Side, Weapon, require_side
 from .version import SCHEMA_VERSION
 
 LOOKAHEAD_SEED = 0
@@ -47,7 +47,11 @@ def observation(state: MatchState, side: Side) -> JSONObject:
     """Build ``side``'s view of the turn being decided (``turn`` is ``state.turn + 1``).
 
     Fresh dicts and lists every call, so a bot mutating its input cannot touch the engine.
+
+    Raises:
+        TypeError: If ``side`` is not a :class:`Side`.
     """
+    require_side(side)
     rules = state.rules
     turn = state.turn + 1
     rings = burning_rings(turn, rules)
