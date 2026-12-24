@@ -35,7 +35,8 @@ down (R12):
 | Parma | 50% | Ripostes 6 to an adjacent attacker |
 | Scutum | 80% | — |
 
-Any other combination is rejected when the match is created.
+Any other combination is rejected when the match is created. An axe loadout must omit
+the `shield` key entirely. An explicit `null` is invalid.
 
 ## 4. Actions (R11)
 
@@ -142,6 +143,8 @@ gets no laurel bonus. It triggers even if the helmet absorbed the whole blocked 
 
 ## 9. Gifts (R17–R19)
 
+- Custom rules require `gift_interval >= gift_warning_turns + 1`. A gift can land on
+  the same turn that the next gift is announced.
 - A gift **lands** while turn L = 10, 30, 50, … resolves (at most turn 200).
 - It is drawn from the match seed while turn **L − 4** resolves, so bots see it on turns
   L − 3, L − 2 and L − 1. The kind is drawn first (uniform over bread, helmet, laurel), then
@@ -159,7 +162,9 @@ gets no laurel bonus. It triggers even if the helmet absorbed the whole blocked 
 | Helmet | Absorbs the next 12 damage, for 10 turns |
 | Laurel | +25% damage (`laurel_pct` 125) for 4 turns |
 
-Effects collected on turn t are active from turn t + 1. Picking up a gift you already have
+Effects collected on turn t are active from turn t + 1. Fire on the pickup turn uses
+only the remaining protection of a previously active helmet. The new helmet starts with
+its full absorption on the next turn. Picking up a gift you already have
 **refreshes** it and never stacks. Helmet and laurel are independent.
 
 ## 10. Fire (R20)

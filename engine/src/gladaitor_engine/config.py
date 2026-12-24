@@ -92,7 +92,10 @@ class Rules:
                 self.gift_first_landing > self.gift_warning_turns + 1,
                 "gift_first_landing must leave room for the announcement turn",
             ),
-            (self.gift_interval >= 1, "gift_interval must be >= 1"),
+            (
+                self.gift_interval >= self.gift_announce_lead,
+                "gift_interval must be at least gift_warning_turns + 1",
+            ),
             (0 <= self.gift_radius <= self.board_size // 2, "gift_radius out of range"),
             (min(self.bread_heal, self.helmet_absorb) >= 0, "gift values must be >= 0"),
             (self.helmet_turns >= 1 and self.laurel_turns >= 1, "effect durations must be >= 1"),

@@ -117,7 +117,7 @@ def parse_loadout(raw: object) -> Loadout:
         raise InvalidLoadoutError(f"loadout must be an object with weapon and shield: {raw!r}")
     weapon_raw = raw.get("weapon")
     shield_raw = raw.get("shield")
-    if not isinstance(weapon_raw, str) or not isinstance(shield_raw, str | None):
+    if not isinstance(weapon_raw, str) or ("shield" in raw and not isinstance(shield_raw, str)):
         raise InvalidLoadoutError(f"invalid loadout {raw!r}")
     try:
         weapon = Weapon(weapon_raw)

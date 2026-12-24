@@ -20,8 +20,8 @@ def collect(glad: Gladiator, kind: GiftKind, state: MatchState, ctx: TurnContext
         case GiftKind.BREAD:
             glad.hp = min(glad.max_hp, glad.hp + rules.bread_heal)
         case GiftKind.HELMET:
-            glad.helmet_absorb = rules.helmet_absorb
-            glad.helmet_until = ctx.turn + rules.helmet_turns
+            # Fire still uses the previous helmet, if any, on the pickup turn.
+            ctx.helmet_pickups.add(glad.side)
         case GiftKind.LAUREL:
             glad.laurel_until = ctx.turn + rules.laurel_turns
         case _:

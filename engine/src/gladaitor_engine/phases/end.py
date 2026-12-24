@@ -34,7 +34,10 @@ def decide(state: MatchState, ctx: TurnContext) -> MatchResult | None:
 def run(state: MatchState, ctx: TurnContext) -> None:
     """Expire effects whose last turn was this one, then check for the end of the match."""
     for glad in state.gladiators:
-        if glad.helmet_absorb > 0 and glad.helmet_until == ctx.turn:
+        if glad.side in ctx.helmet_pickups:
+            glad.helmet_absorb = state.rules.helmet_absorb
+            glad.helmet_until = ctx.turn + state.rules.helmet_turns
+        elif glad.helmet_absorb > 0 and glad.helmet_until == ctx.turn:
             glad.helmet_absorb = 0
             glad.helmet_until = 0
             ctx.emit(EventKind.EFFECT_EXPIRED, glad.side, effect="helmet", cause="time")

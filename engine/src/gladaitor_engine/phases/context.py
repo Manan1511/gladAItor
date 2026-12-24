@@ -40,6 +40,7 @@ class TurnContext:
     lunging: list[bool] = field(default_factory=lambda: [False, False])
     ledger: list[PendingDamage] = field(default_factory=list)
     spear_hits: list[SpearHit] = field(default_factory=list)
+    helmet_pickups: set[Side] = field(default_factory=set)
     events: list[Event] = field(default_factory=list)
 
     def emit(self, kind: EventKind, side: Side | None = None, **data: JSONValue) -> None:

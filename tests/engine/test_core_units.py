@@ -62,6 +62,7 @@ def test_nearby_seeds_diverge():
         {"parma_block_pct": 100},
         {"gladius_damage": -1},
         {"gift_first_landing": 4},
+        {"gift_interval": 3},
         {"laurel_pct": 99},
         {"start_b": (6, 2)},
         {"start_a": (13, 0)},
@@ -89,6 +90,7 @@ def test_rules_json_round_trip_and_hash():
     "raw",
     [
         {"weapon": "axe", "shield": "parma"},
+        {"weapon": "axe", "shield": None},
         {"weapon": "gladius"},
         {"weapon": "bow", "shield": "parma"},
         {"weapon": 1},
