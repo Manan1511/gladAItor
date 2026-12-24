@@ -123,3 +123,22 @@ def test_writer_guards_its_call_order():
         writer.start(state)
     with pytest.raises(ValueError, match="still running"):
         writer.finish(state)
+
+
+@pytest.mark.parametrize("field", ["schema_version", "engine_version", "meta"])
+def test_verify_requires_replay_header(replay, field):
+    del replay[field]
+    with pytest.raises(InvalidStateError, match=field):
+        verify_replay(replay)
+
+
+def test_verify_distinguishes_missing_and_null(replay):
+    del replay["initial_state"]["floor_gift"]
+    with pytest.raises(ReplayMismatchError, match="floor_gift"):
+        verify_replay(replay)
+
+
+def test_verify_rejects_unexpected_null(replay):
+    replay["turns"][0]["state"]["extra"] = None
+    with pytest.raises(ReplayMismatchError, match="extra"):
+        verify_replay(replay)

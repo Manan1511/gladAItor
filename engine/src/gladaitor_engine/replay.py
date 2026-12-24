@@ -141,7 +141,12 @@ def _first_diff(  # noqa: PLR0911 - one return per JSON shape reads best
 ) -> tuple[str, JSONValue, JSONValue] | None:
     if isinstance(expected, dict) and isinstance(actual, dict):
         for key in sorted(expected.keys() | actual.keys()):
-            found = _first_diff(expected.get(key), actual.get(key), f"{path}.{key}")
+            child = f"{path}.{key}"
+            if key not in expected:
+                return child, "<missing>", actual[key]
+            if key not in actual:
+                return child, expected[key], "<missing>"
+            found = _first_diff(expected[key], actual[key], child)
             if found:
                 return found
         return None
@@ -184,6 +189,10 @@ def verify_replay(doc: Mapping[str, JSONValue]) -> MatchResult:
         InvalidStateError: If the document is malformed.
     """
     obj = _json.as_object(dict(doc), "replay")
+    if _json.get_int(obj, "schema_version") != SCHEMA_VERSION:
+        raise InvalidStateError(f"unsupported replay schema_version {obj['schema_version']}")
+    _json.get_str(obj, "engine_version")
+    _json.as_object(obj.get("meta"), "meta")
     rules = Rules.from_json(obj.get("rules"))
     if obj.get("rules_hash") != rules_hash(rules):
         raise RulesMismatchError("replay rules_hash does not match its embedded rules")
@@ -208,11 +217,16 @@ def verify_replay(doc: Mapping[str, JSONValue]) -> MatchResult:
         _check(turn, "state", entry.get("state"), state.to_json())
 
     raw_forfeit = obj.get("forfeit")
-    if raw_forfeit is not None:
+    if "forfeit" in obj:
         info = _json.as_object(raw_forfeit, "forfeit")
         _check(state.turn, "forfeit.after_turn", info.get("after_turn"), state.turn)
         sides = info.get("sides")
-        if not isinstance(sides, list) or not sides or not set(sides) <= {"A", "B"}:
+        if (
+            not isinstance(sides, list)
+            or not sides
+            or any(side not in ("A", "B") for side in sides)
+            or len(set(sides)) != len(sides)
+        ):
             raise InvalidStateError(f"invalid forfeit sides {sides!r}")
         state = forfeit(state, [Side[str(s)] for s in sides], _json.get_str(info, "reason"))
 
