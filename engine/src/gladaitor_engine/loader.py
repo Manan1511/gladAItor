@@ -13,6 +13,8 @@ limit or memory limit. Person 3's runner is the only safe path for submitted bot
 
 from __future__ import annotations
 
+import importlib
+import importlib.machinery
 import importlib.util
 import itertools
 import sys
@@ -32,6 +34,8 @@ from .types import JSONObject, JSONValue, parse_loadout
 BOT_ENTRY: Final = "main.py"
 BUILTIN_BOTS: Final = ("random", "idle")
 _DEFAULT_LOADOUT: Final[Mapping[str, JSONValue]] = {"weapon": "gladius", "shield": "parma"}
+_MODULE_SUFFIXES: Final = tuple(importlib.machinery.all_suffixes())
+"""Source, bytecode and compiled-extension suffixes: every file ``import`` can load."""
 _module_ids = itertools.count()
 _import_lock = RLock()
 
@@ -49,14 +53,32 @@ class FolderBot:
         return self._act(observation)
 
 
+def _import_roots(folder: Path) -> set[str]:
+    """Top-level names an ``import`` could resolve inside ``folder``.
+
+    That is every importable file (``helper.py``, ``fast.pyd``, ``fast.cpython-311.so``) and
+    every directory, because a directory without ``__init__.py`` still imports as a
+    namespace package.
+    """
+    roots: set[str] = set()
+    for path in folder.iterdir():
+        if path.is_dir():
+            name = path.name
+        else:
+            suffix = next((s for s in _MODULE_SUFFIXES if path.name.endswith(s)), None)
+            if suffix is None:
+                continue
+            # ``fast.cpython-311-x86_64-linux-gnu.so`` imports as ``fast``.
+            name = path.name[: -len(suffix)].partition(".")[0]
+        if name.isidentifier():
+            roots.add(name)
+    return roots
+
+
 @contextmanager
 def _importable_from(folder: Path) -> Iterator[None]:
     """Temporarily isolate sibling imports, including cached package submodules."""
-    roots = {
-        path.stem if path.is_file() else path.name
-        for path in folder.iterdir()
-        if path.suffix == ".py" or (path.is_dir() and (path / "__init__.py").is_file())
-    }
+    roots = _import_roots(folder)
 
     def local_names() -> list[str]:
         return [name for name in tuple(sys.modules) if name.partition(".")[0] in roots]
@@ -65,6 +87,9 @@ def _importable_from(folder: Path) -> Iterator[None]:
     with _import_lock:
         saved = {name: sys.modules.pop(name) for name in local_names()}
         sys.path.insert(0, str(folder))
+        # Path finders cache directory listings; without this a namespace package could
+        # still resolve to the previous bot's folder.
+        importlib.invalidate_caches()
         try:
             yield
         finally:
@@ -72,6 +97,7 @@ def _importable_from(folder: Path) -> Iterator[None]:
             for name in local_names():
                 del sys.modules[name]
             sys.modules.update(saved)
+            importlib.invalidate_caches()
 
 
 def _execute(entry: Path) -> ModuleType:
@@ -127,19 +153,27 @@ def resolve_bot(spec: str, seed: int) -> Bot:
     """Turn a command-line bot argument into a bot.
 
     ``spec`` is a bot folder path, or a built-in name with an optional loadout:
-    ``random``, ``idle:axe``, ``random:spear+scutum``. ``seed`` seeds ``random``.
+    ``random``, ``idle:axe``, ``random:spear+scutum``. ``seed`` seeds ``random``. A folder
+    named like a built-in must be written as a path (``./random``).
 
     Raises:
-        BotLoadError: If ``spec`` is neither a loadable folder nor a valid built-in.
+        BotLoadError: If ``spec`` is neither a loadable folder nor a valid built-in, or is
+            ambiguous between the two.
     """
-    name, _, gear = spec.partition(":")
+    name, colon, gear = spec.partition(":")
     if name not in BUILTIN_BOTS:
         if Path(spec).exists():
             return load_bot(spec)
         raise BotLoadError(f"unknown bot {spec!r}: give a bot folder or one of {BUILTIN_BOTS}")
+    if Path(spec).exists():
+        raise BotLoadError(
+            f"{spec!r} is a built-in bot and a path here: write ./{spec} for the path"
+        )
     loadout: Mapping[str, JSONValue] = _DEFAULT_LOADOUT
-    if gear:
-        weapon, _, shield = gear.partition("+")
+    if colon:
+        weapon, plus, shield = gear.partition("+")
+        if plus and not shield:
+            raise BotLoadError(f"bot {spec!r}: nothing after '+' (name a shield or drop the '+')")
         loadout = {"weapon": weapon, "shield": shield} if shield else {"weapon": weapon}
         try:
             parse_loadout(dict(loadout))
