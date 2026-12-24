@@ -1,6 +1,6 @@
 """Golden replays: committed matches the engine must reproduce exactly (plan section 8.4).
 
-CI runs this on Linux and Windows, so it also proves replays are identical across platforms.
+CI also regenerates these cases and compares fresh replay checksums across platforms.
 If a test here fails, game behaviour changed: fix the engine, or, if the change is intended,
 run ``uv run python scripts/regen_golden.py`` and explain why in the PR.
 """

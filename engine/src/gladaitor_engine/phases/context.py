@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..actions import Action
-from ..events import Event, EventKind
+from ..events import Event, EventData, EventKind
 from ..types import Dir, JSONValue, Pos, Side
 
 
@@ -40,8 +40,10 @@ class TurnContext:
     lunging: list[bool] = field(default_factory=lambda: [False, False])
     ledger: list[PendingDamage] = field(default_factory=list)
     spear_hits: list[SpearHit] = field(default_factory=list)
+    helmet_pickups: set[Side] = field(default_factory=set)
     events: list[Event] = field(default_factory=list)
 
     def emit(self, kind: EventKind, side: Side | None = None, **data: JSONValue) -> None:
         """Append an event for this turn."""
-        self.events.append(Event(kind, self.turn, side, data))
+        # ``data`` is this call's own kwargs dict of fresh values, so no copy is needed.
+        self.events.append(Event(kind, self.turn, side, EventData.adopt(data)))

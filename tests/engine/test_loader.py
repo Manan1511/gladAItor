@@ -64,3 +64,138 @@ def test_cli_plays_bot_folders(capsys):
     assert main(["play", str(BOTS / "spear_bot"), "random", "--quiet"]) == EXIT_OK
     assert main(["play", str(BOTS / "broken_import"), "random"]) == EXIT_BOT_LOAD
     assert "failed to import" in capsys.readouterr().err
+
+
+def test_folder_helpers_are_private_even_with_cached_names(tmp_path, monkeypatch):
+    from types import ModuleType
+
+    original = ModuleType("strategy")
+    monkeypatch.setitem(sys.modules, "strategy", original)
+    bots = []
+    for action in ("attack", "wait"):
+        folder = tmp_path / action
+        folder.mkdir()
+        (folder / "strategy.py").write_text(f"choice = {action!r}", encoding="utf8")
+        (folder / "main.py").write_text(
+            "import strategy\nLOADOUT = {'weapon':'axe'}\n"
+            "def act(obs): return {'type': strategy.choice}\n",
+            encoding="utf8",
+        )
+        bots.append(load_bot(folder))
+        assert sys.modules["strategy"] is original
+    assert [bot.act({}) for bot in bots] == [{"type": "attack"}, {"type": "wait"}]
+
+
+def test_dataclass_with_postponed_annotations(tmp_path):
+    (tmp_path / "main.py").write_text(
+        "from __future__ import annotations\nfrom dataclasses import dataclass\n"
+        "@dataclass\nclass Config:\n    choice: str = 'wait'\n"
+        "LOADOUT = {'weapon':'axe'}\ndef act(obs): return {'type': Config().choice}\n",
+        encoding="utf8",
+    )
+    assert load_bot(tmp_path).act({}) == {"type": "wait"}
+
+
+def test_failed_import_cleans_up_package_and_entry(tmp_path):
+    package = tmp_path / "bot_helpers"
+    package.mkdir()
+    (package / "__init__.py").write_text("from . import nested", encoding="utf8")
+    (package / "nested.py").touch()
+    (tmp_path / "main.py").write_text(
+        "import bot_helpers\nraise RuntimeError('oops')", encoding="utf8"
+    )
+    before = set(sys.modules)
+    with pytest.raises(BotLoadError, match="oops"):
+        load_bot(tmp_path)
+    assert not any(
+        name.startswith(("bot_helpers", "_gladaitor_bot_")) for name in set(sys.modules) - before
+    )
+    assert str(tmp_path) not in sys.path
+
+
+def _write_bot(folder: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        target = folder / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_namespace_package_helpers_stay_private(tmp_path):
+    # ``utils/`` has no __init__.py, so it imports as a namespace package.
+    bots = [
+        load_bot(
+            _write_bot(
+                tmp_path / choice,
+                {
+                    "utils/strategy.py": f"CHOICE = {choice!r}\n",
+                    "main.py": "from utils import strategy\nLOADOUT = {'weapon': 'axe'}\n"
+                    "def act(o):\n    return {'type': strategy.CHOICE}\n",
+                },
+            )
+        )
+        for choice in ("attack", "guard")
+    ]
+    assert [bot.act({}) for bot in bots] == [{"type": "attack"}, {"type": "guard"}]
+    assert not any(name == "utils" or name.startswith("utils.") for name in sys.modules)
+
+
+def test_siblings_shadowing_the_standard_library_are_restored(tmp_path):
+    import json
+    import random
+
+    bot = load_bot(
+        _write_bot(
+            tmp_path / "shadow",
+            {
+                "random.py": "VALUE = 'mine'\n",
+                "main.py": "import random\nLOADOUT = {'weapon': 'axe'}\n"
+                "def act(o):\n    return {'type': 'wait', 'v': random.VALUE}\n",
+            },
+        )
+    )
+    assert bot.act({})["v"] == "mine"
+    assert sys.modules["random"] is random and sys.modules["json"] is json
+
+
+def test_import_roots_cover_compiled_and_bytecode_siblings(tmp_path):
+    from importlib.machinery import EXTENSION_SUFFIXES
+
+    from gladaitor_engine.loader import _import_roots
+
+    # The platform's own compiled suffixes, e.g. ``.cp311-win_amd64.pyd`` or
+    # ``.cpython-311-x86_64-linux-gnu.so``; a foreign one is not importable here.
+    native = [f"native{i}{suffix}" for i, suffix in enumerate(EXTENSION_SUFFIXES)]
+    for name in (*native, "cached.pyc", "plain.py"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "notes.txt").write_text("", encoding="utf-8")
+    (tmp_path / "not-an-identifier").mkdir()
+    expected = {f"native{i}" for i in range(len(EXTENSION_SUFFIXES))}
+    assert _import_roots(tmp_path) >= {*expected, "cached", "plain", "pkg"}
+    assert "notes" not in _import_roots(tmp_path)
+    assert "not-an-identifier" not in _import_roots(tmp_path)
+
+
+def test_folder_named_like_a_builtin_is_ambiguous(tmp_path, monkeypatch):
+    _write_bot(
+        tmp_path / "random",
+        {"main.py": "LOADOUT = {'weapon': 'axe'}\ndef act(o):\n    return {'type': 'guard'}\n"},
+    )
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(BotLoadError, match=r"write \./random"):
+        resolve_bot("random", 1)
+    assert resolve_bot("./random", 1).loadout == {"weapon": "axe"}
+
+
+@pytest.mark.parametrize("spec", ["random:", "idle:", "random:spear+", "idle:+parma"])
+def test_empty_builtin_loadout_parts_are_rejected(spec):
+    with pytest.raises(BotLoadError):
+        resolve_bot(spec, 1)
+
+
+def test_import_exit_is_a_load_error(tmp_path):
+    (tmp_path / "main.py").write_text("raise SystemExit(0)", encoding="utf-8")
+    with pytest.raises(BotLoadError, match="SystemExit"):
+        load_bot(tmp_path)
+    assert str(tmp_path) not in sys.path

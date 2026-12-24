@@ -48,7 +48,15 @@ class Pcg32:
 
     @classmethod
     def from_seed(cls, seed: int) -> Pcg32:
-        """Seed from a match seed, mixed through SplitMix64 so nearby seeds diverge."""
+        """Seed from a match seed, mixed through SplitMix64 so nearby seeds diverge.
+
+        Raises:
+            TypeError: If ``seed`` is not an ``int``. ``bool`` is rejected too: replays
+                store the seed as JSON, where ``true`` does not read back as an int.
+            ValueError: If ``seed`` is not in ``[0, 2**63)``.
+        """
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise TypeError(f"seed must be an int, got {type(seed).__name__}")
         if not 0 <= seed < MAX_SEED:
             raise ValueError(f"seed must be in [0, 2**63), got {seed}")
         init_state, x = _splitmix64(seed)

@@ -25,6 +25,20 @@ class Side(IntEnum):
         return Side.B if self is Side.A else Side.A
 
 
+def require_side(side: object) -> Side:
+    """Return ``side`` if it is a :class:`Side`.
+
+    Plain ints are refused even though ``Side`` is an ``IntEnum``: ``0`` would work as an
+    index but fails wherever the code needs ``side.name`` or ``side.other()``.
+
+    Raises:
+        TypeError: If ``side`` is not a :class:`Side`.
+    """
+    if not isinstance(side, Side):
+        raise TypeError(f"side must be Side.A or Side.B, got {side!r}")
+    return side
+
+
 class Dir(Enum):
     """The four orthogonal directions. ``y`` grows downward, so ``N`` is ``dy = -1``."""
 
@@ -117,7 +131,7 @@ def parse_loadout(raw: object) -> Loadout:
         raise InvalidLoadoutError(f"loadout must be an object with weapon and shield: {raw!r}")
     weapon_raw = raw.get("weapon")
     shield_raw = raw.get("shield")
-    if not isinstance(weapon_raw, str) or not isinstance(shield_raw, str | None):
+    if not isinstance(weapon_raw, str) or ("shield" in raw and not isinstance(shield_raw, str)):
         raise InvalidLoadoutError(f"invalid loadout {raw!r}")
     try:
         weapon = Weapon(weapon_raw)

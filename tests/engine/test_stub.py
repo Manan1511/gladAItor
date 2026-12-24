@@ -31,3 +31,13 @@ def test_stub_step_moves_and_refuses_finished_matches():
     done = stub.forfeit(s, [Side.A], "x")
     with pytest.raises(MatchOverError):
         stub.step(done, WAIT, WAIT)
+
+
+def test_stub_step_checks_arguments_like_the_real_engine():
+    state = stub.new_match(loadout("gladius+parma"), loadout("axe"), 1)
+    for engine in (real, stub):
+        with pytest.raises(TypeError, match="Action objects"):
+            engine.step(state, {"type": "wait"}, WAIT)
+    state.turn = 10_000
+    with pytest.raises(real.InvalidStateError):
+        stub.step(state, WAIT, WAIT)

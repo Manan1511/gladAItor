@@ -32,6 +32,10 @@ class Action:
 
     def __post_init__(self) -> None:
         """Enforce that exactly the ``move`` action has a direction."""
+        if not isinstance(self.type, ActionType):
+            raise TypeError("action type must be an ActionType")
+        if self.dir is not None and not isinstance(self.dir, Dir):
+            raise TypeError("action direction must be a Dir")
         if (self.type is ActionType.MOVE) != (self.dir is not None):
             raise ValueError(f"only move actions carry a direction: {self.type}, {self.dir}")
 
@@ -66,17 +70,26 @@ def parse_action(raw: object) -> Action | None:
         (unknown keys, wrong types and a missing or stray ``dir`` are all malformed). The
         caller decides what ``None`` means; ``play_match`` turns it into ``wait``.
     """
-    if not isinstance(raw, dict):
+    try:
+        # Even isinstance can execute a bot-defined __class__ property.
+        return _parse_dict(raw) if isinstance(raw, dict) else None
+    except (Exception, SystemExit):  # bot-defined equality and hashing can also fail
         return None
-    kind = raw.get("type")
+
+
+def _parse_dict(raw: dict[object, object]) -> Action | None:
+    # ``dict.get``/``dict.__len__`` rather than the methods: a bot's dict subclass may
+    # override them.
+    kind = dict.get(raw, "type")
     if not isinstance(kind, str) or kind not in _TYPES:
         return None
     action_type = _TYPES[kind]
+    size = dict.__len__(raw)
     if action_type is ActionType.MOVE:
-        direction = raw.get("dir")
-        if len(raw) != 2 or not isinstance(direction, str) or direction not in _DIRS:
+        direction = dict.get(raw, "dir")
+        if size != 2 or not isinstance(direction, str) or direction not in _DIRS:
             return None
         return Action(action_type, _DIRS[direction])
-    if len(raw) != 1:
+    if size != 1:
         return None
     return Action(action_type)

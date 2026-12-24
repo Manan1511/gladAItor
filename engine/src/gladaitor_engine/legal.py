@@ -8,7 +8,7 @@ from .actions import ALL_ACTIONS, Action, ActionType
 from .config import Rules
 from .geometry import in_bounds
 from .state import Gladiator, MatchState
-from .types import Side, Weapon
+from .types import Side, Weapon, require_side
 
 
 def illegal_reason(  # noqa: PLR0911 - one return per rule reads best
@@ -41,9 +41,13 @@ def illegal_reason(  # noqa: PLR0911 - one return per rule reads best
 
 
 def legal_moves(state: MatchState, side: Side) -> tuple[Action, ...]:
-    """Actions ``side`` may take on the next turn, in canonical order (empty once over)."""
+    """Actions ``side`` may take on the next turn, in canonical order (empty once over).
+
+    Raises:
+        TypeError: If ``side`` is not a :class:`Side`.
+    """
+    glad = state.glad(require_side(side))
     if state.outcome is not None:
         return ()
-    glad = state.glad(side)
     turn = state.turn + 1
     return tuple(a for a in ALL_ACTIONS if illegal_reason(glad, a, turn, state.rules) is None)

@@ -146,3 +146,25 @@ def test_r20_gift_on_a_burning_tile_is_destroyed():
     out = run(s, WAIT, WAIT)
     assert out.state.floor_gift is None
     assert EventKind.GIFT_BURNED in kinds(out.events)
+
+
+def test_helmet_only_protects_from_next_turn_even_on_refresh():
+    for remaining in (0, 3):
+        state = make_state(
+            a=glad(at=(6, 5), helmet_absorb=remaining, helmet_until=140 if remaining else 0),
+            turn=139,
+            floor_gift=gift("helmet", (6, 4)),
+        )
+        picked = run(state, MOVE_N, WAIT).state
+        a = picked.glad(Side.A)
+        assert (a.hp, a.helmet_absorb, a.helmet_until) == (95 + remaining, 12, 150)
+        after = run(picked, WAIT, WAIT).state.glad(Side.A)
+        assert (after.hp, after.helmet_absorb) == (a.hp, 7)
+
+
+def test_next_announcement_can_coincide_with_landing():
+    state = make_state(rules=Rules(gift_interval=4))
+    for _ in range(10):
+        state = run(state, WAIT, WAIT).state
+    assert state.floor_gift is not None
+    assert state.incoming_gift.lands_on == 14

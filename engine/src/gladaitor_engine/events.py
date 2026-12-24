@@ -7,13 +7,74 @@ re-simulation to be rendered.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from . import _json
 from .errors import InvalidStateError
 from .types import JSONObject, JSONValue, Side
+
+
+def _freeze(value: JSONValue) -> object:
+    """Keep Python scalar equality and ignore key order at every mapping level."""
+    if isinstance(value, dict):
+        return frozenset((key, _freeze(item)) for key, item in value.items())
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
+class EventData(Mapping[str, JSONValue]):
+    """Read-only, hashable event payload.
+
+    Values are copied in, and every lookup returns a fresh copy, so neither the producer nor a
+    reader can change an event after it is made. It compares equal to a plain ``dict`` with
+    the same contents.
+    """
+
+    __slots__ = ("_items",)
+
+    def __init__(self, items: Mapping[str, JSONValue]) -> None:
+        """Copy ``items``, which must hold JSON values only."""
+        self._items = {key: _json.copy_value(value) for key, value in items.items()}
+
+    @classmethod
+    def adopt(cls, items: dict[str, JSONValue]) -> EventData:
+        """Take ownership of ``items`` without copying.
+
+        For the engine's own events, whose values are freshly built and referenced nowhere
+        else. The caller must not keep or change ``items``.
+        """
+        data = cls.__new__(cls)
+        data._items = items
+        return data
+
+    def __getitem__(self, key: str) -> JSONValue:
+        """A copy of the value at ``key``."""
+        return _json.copy_value(self._items[key])
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate over the keys in insertion order."""
+        return iter(self._items)
+
+    def __len__(self) -> int:
+        """Number of keys."""
+        return len(self._items)
+
+    def __eq__(self, other: object) -> bool:
+        """Equal to any mapping with the same contents."""
+        if isinstance(other, EventData):
+            return self._items == other._items
+        return super().__eq__(other)
+
+    def __hash__(self) -> int:
+        """Hash nested values consistently with Python mapping equality."""
+        return hash(_freeze(self._items))
+
+    def __repr__(self) -> str:
+        """Show the contents."""
+        return f"EventData({self._items!r})"
 
 
 class EventKind(StrEnum):
@@ -55,10 +116,12 @@ class Event:
     data: Mapping[str, JSONValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Keep ``data`` keys from shadowing the fixed fields in the flat JSON form."""
+        """Freeze ``data`` and keep its keys from shadowing the fixed fields in the JSON."""
         clash = _RESERVED & set(self.data)
         if clash:
             raise ValueError(f"event data may not use reserved keys {sorted(clash)}")
+        if not isinstance(self.data, EventData):
+            object.__setattr__(self, "data", EventData(self.data))
 
     def to_json(self) -> JSONObject:
         """Encode flat: ``{"kind", "turn", "side"?, **data}``."""

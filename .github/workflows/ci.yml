@@ -42,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.11", "3.12"]
+        python: ["3.11", "3.12", "3.13"]
         hashseed: ["0", "12345"] # behaviour must not depend on hash order
     runs-on: ${{ matrix.os }}
     env:
@@ -54,6 +54,33 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --all-groups
       - run: uv run pytest --cov --cov-report=term-missing
+        env:
+          REPLAY_MANIFEST: replay-checksums.txt
+      - run: uv run python scripts/regen_golden.py --check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: replays-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.hashseed }}
+          path: replay-checksums.txt
+          if-no-files-found: error
+          overwrite: true
+
+  replay-parity:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: replays-*
+          path: manifests
+      - name: Compare 300 fresh replays across all twelve test jobs
+        shell: bash
+        run: |
+          files=(manifests/replays-*/replay-checksums.txt)
+          test "${#files[@]}" -eq 12
+          test "$(wc -l < "${files[0]}")" -eq 300
+          for file in "${files[@]:1}"; do
+            diff -u "${files[0]}" "$file"
+          done
 
   wheel:
     # The kit installs the engine on student laptops: plain pip, no network, every OS.

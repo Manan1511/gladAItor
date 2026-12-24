@@ -26,16 +26,16 @@ print(ge.result(state).to_json())
 
 | Function | Contract |
 | --- | --- |
-| `new_match(loadout_a, loadout_b, seed, *, rules=DEFAULT_RULES) -> MatchState` | Turn-0 state. `seed` must be an int in `[0, 2**63)`. |
-| `legal_moves(state, side) -> tuple[Action, ...]` | Legal actions for the next turn in canonical order. Empty once the match is over. |
-| `step(state, move_a, move_b) -> StepResult` | Resolves turn `state.turn + 1`. **Pure**: never modifies `state`. Not-legal-now actions become `wait` with an `illegal_action` event. Raises `MatchOverError` on a finished match. `StepResult` is a named tuple `(state, events)`. |
-| `observation(state, side) -> dict` | The bot's view (see the schema). Fresh objects every call. |
-| `state_from_observation(obs, *, rules=DEFAULT_RULES) -> MatchState` | For look-ahead bots (R25). Uses a dummy PRNG, so stepping the result is exact **except** the tile and kind of a gift newly announced during the stepped turn. Raises `RulesMismatchError` if `obs` came from other rules. |
+| `new_match(loadout_a, loadout_b, seed, *, rules=DEFAULT_RULES) -> MatchState` | Turn-0 state. `seed` must be an int in `[0, 2**63)`: `TypeError` for other types (`bool` included), `ValueError` out of range. Loadouts must be `Loadout` objects (`parse_loadout` for JSON) and `rules` a `Rules`, or `TypeError`. |
+| `legal_moves(state, side) -> tuple[Action, ...]` | Legal actions for the next turn in canonical order. Empty once the match is over. `side` must be a `Side` (`TypeError` for a plain int). |
+| `step(state, move_a, move_b) -> StepResult` | Resolves turn `state.turn + 1`. **Pure**: never modifies `state`. Not-legal-now actions become `wait` with an `illegal_action` event. Raises `MatchOverError` on a finished match, `TypeError` if a move is not an `Action` (decode bot JSON with `parse_action`), and `InvalidStateError` if `state` was changed in place into an invalid state. `StepResult` is a named tuple `(state, events)`. |
+| `observation(state, side) -> dict` | The bot's view (see the schema). Fresh objects every call. `side` must be a `Side`. |
+| `state_from_observation(obs, *, rules=DEFAULT_RULES) -> MatchState` | For look-ahead bots (R25). Uses a dummy PRNG, so stepping the result is exact **except** the tile and kind of a gift newly announced during the stepped turn. Raises `RulesMismatchError` if `obs` came from other rules, and `InvalidStateError` if it describes an impossible state. |
 | `result(state) -> MatchResult \| None` | `None` while running. |
-| `forfeit(state, sides, reason) -> MatchState` | Ends the match. One side: the other wins (`forfeit`). Both: no winner (`double_forfeit`). `reason` is kept as `MatchResult.detail`. |
-| `parse_action(raw) -> Action \| None` | **Total**: never raises. `None` means malformed; the caller decides (normally `wait`). |
+| `forfeit(state, sides, reason) -> MatchState` | Ends the match. One side: the other wins (`forfeit`). Both: no winner (`double_forfeit`). `reason` is kept as `MatchResult.detail`. `sides` must be `Side` members (`TypeError` otherwise). |
+| `parse_action(raw) -> Action \| None` | **Total**: never raises, even for dict subclasses or keys with hostile `__eq__`. `None` means malformed; the caller decides (normally `wait`). |
 | `parse_loadout(raw) -> Loadout` | Raises `InvalidLoadoutError`. |
-| `play_match(bot_a, bot_b, seed, *, rules=..., replay=None) -> MatchResult` | In-process loop for **trusted** bots (tests, local play). Malformed output → `wait` + `invalid` note; an exception → `wait` + `crash` note. |
+| `play_match(bot_a, bot_b, seed, *, rules=..., replay=None) -> MatchResult` | In-process loop for **trusted** bots (tests, local play). Malformed output → `wait` + `invalid` note; an exception or `sys.exit()` → `wait` + `crash` note. Bot-defined `__repr__`/`__str__` that raise are survived. `KeyboardInterrupt` still stops the match. |
 
 `Bot` is a protocol: a `loadout` mapping (loadout JSON) and `act(observation) -> object`.
 Built-in bots for testing are `RandomBot(seed, loadout=...)` (uniform over legal moves,
@@ -55,7 +55,12 @@ def act(observation):
     return observation["legal_moves"][0]
 ```
 
-- Helper modules next to `main.py` can be imported at the **top** of `main.py`.
+- Import sibling Python modules and packages at the **top** of `main.py`. Each folder
+  gets fresh helper imports during loading. That covers `.py` files, packages with or
+  without `__init__.py`, and compiled extensions, even when two bots use the same
+  helper names or a helper shadows a standard-library module. The loader restores the process import path
+  and module cache afterwards, so lazy sibling imports inside `act` are unsupported.
+  Load bots before starting unrelated threads that import modules.
 - It raises `BotLoadError` if:
   - there is no `main.py`
   - `main.py` fails to import
@@ -67,20 +72,30 @@ def act(observation):
 ## Values
 
 - `Side.A` / `Side.B` (an `IntEnum`, 0 and 1, so `Side.A` is falsy: compare with `is None`),
-  with `.other()`.
+  with `.other()`. Functions that take a side refuse plain `0`/`1` with `TypeError`.
 - `Dir.N/E/S/W`, `Pos(x, y)`, `Weapon`, `Shield`, `GiftKind`, `Loadout(weapon, shield)`.
-- `Action(type, dir)`, plus the constants in `ALL_ACTIONS`. `action.to_json()` gives the
+- `Action(type, dir)` requires an `ActionType` and, for moves, a `Dir`. Raw strings raise
+  `TypeError`. Use `parse_action` for JSON or the constants in `ALL_ACTIONS`. `action.to_json()` gives the
   agreed JSON.
 - `Rules`: a frozen dataclass with every number, validated on construction. Change numbers
   with `dataclasses.replace(DEFAULT_RULES, axe_damage=22)`. `rules_hash(rules)` is the
-  16-hex fingerprint that every observation and replay carries.
+  16-hex fingerprint that every observation and replay carries. Values are capped:
+  `board_size` at `MAX_BOARD_SIZE` (99), `max_turns` at `MAX_TURNS_LIMIT` (10,000),
+  and every other integer at `MAX_RULE_VALUE` (1,000,000), so a mistyped rules file
+  cannot stall or hang a match.
+- `MatchState` is a mutable dataclass, so the phases can update it cheaply. Don't
+  change one in place: use `dataclasses.replace`, which checks the result at once.
+  `state.validate()` runs the same checks, and `step` runs them on its input, so a
+  broken state is refused rather than played.
 - `MatchResult(winner, reason, turn, hp, detail)`, where `reason` is one of `knockout`,
   `double_knockout`, `timeout_hp`, `tiebreak_damage`, `tie`, `forfeit`, `double_forfeit`.
 
 ## Events
 
 `step` returns `Event(kind, turn, side, data)` objects in resolution order. Their JSON form
-is flat: `{"kind", "turn", "side"?, ...data}`.
+is flat: `{"kind", "turn", "side"?, ...data}`. Events are immutable and hashable:
+`data` is a read-only `EventData` mapping that compares equal to a plain `dict` and
+returns a copy of each value, so changing what you read never changes the event.
 
 | Kind | Side | Data |
 | --- | --- | --- |
@@ -127,8 +142,25 @@ A runner drives the writer itself:
 3. `record_forfeit(state, sides, reason)`, if it ends the match that way
 4. `finish(state)`
 
-`moves` are the normalised actions actually fed to `step`. `meta` and `notes` are ignored by
-`verify_replay`. Saved files are byte-reproducible, including `.gz`.
+Calls out of this order raise `RuntimeError`: nothing can be recorded before `start`,
+no turn after a forfeit, and nothing after `finish`. `to_json()` returns a copy.
+`meta` and `notes` are checked when they are passed in, so a value JSON cannot hold
+unchanged (a tuple, a `Path`, a non-string key, `nan`) or a note `verify_replay` would
+reject fails at once instead of at save time.
+
+`moves` are the normalised actions actually fed to `step`. `verify_replay` checks the shape
+of `meta` and `notes` without comparing them to simulated events. Each note needs a valid
+status. Optional `raw` and `error` fields must be strings. Runner-specific fields inside
+each note are allowed. The verifier raises
+`InvalidStateError` for a malformed document, invalid embedded rules, or turns or a
+forfeit recorded after the match ended. `load_replay` raises `InvalidStateError` for
+files that are not valid gzip or JSON. Saved files are byte-reproducible, including `.gz`.
+Saving is atomic: an interrupted save leaves the previous file (or none), never a
+truncated replay.
+
+A decoded state needs an outcome at zero HP or the turn limit. An early forfeit is
+valid while both gladiators are alive. A snapshot lacks the HP from the start of a
+double knockout turn, so use full replay verification to establish who led then.
 
 ## Command line
 
@@ -140,10 +172,15 @@ gladaitor bench [--matches N] [--seed N]
 ```
 
 A bot argument is either a bot folder path, or `random` or `idle` optionally followed by
-`:weapon[+shield]` (e.g. `random:spear+scutum`). **`play` runs bot code in-process with no
+`:weapon[+shield]` (e.g. `random:spear+scutum`). A bot folder that is itself named
+`random` or `idle` must be written as a path (`./random`); the bare name is then an
+error rather than a guess. **`play` runs bot code in-process with no
 sandbox**, so only use it with bots you trust.
 
-Exit codes: 0 ok, 1 verify mismatch, 2 usage error, 3 bot load error.
+Exit codes: 0 ok, 1 verify mismatch, 2 usage error or unreadable input, 3 bot load
+error. Bad arguments, rules files and replays get a one-line error, never a traceback.
+`verify` checks every file it is given and exits with the worst status seen. `play`
+checks that the `--out` folder exists before it plays.
 
 ## Stub engine
 

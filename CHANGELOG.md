@@ -6,19 +6,10 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
-### Added
+## [0.1.0] - 2026-12-24
 
-- `loader.py`: `load_bot(path)` loads bot folders (`main.py` with `LOADOUT` and `act`), with
-  helper-module imports. `gladaitor play` accepts bot folders. Adds a new `BotLoadError`.
-- Golden replays (`tests/engine/golden/`, 11 matches: every weapon pairing, plus hostile bots
-  and a forfeit), `scripts/regen_golden.py` and tests that verify them on Linux and Windows.
-- CI:
-  - an offline `pip install` check of the engine wheel on Windows, macOS and Linux
-  - actions bumped to their Node 24 releases
-- `docs/perf-baseline.md`: the speed baseline for v0.1.0. All §9 targets are met without
-  optimisation.
-
-## [0.1.0] - rules lock candidate (M1)
+Rules lock candidate (M1), plus the bot loader, golden replays and the review fixes made
+before the first tag. Rules defaults are still pending the interface meeting (ADR 0001).
 
 ### Added
 
@@ -43,3 +34,56 @@ tags named `engine-vX.Y.Z`.
   - schema tests
   - fuzzing (`-m fuzz`)
   - the 4σ side-bias gate (`-m slow`)
+- `loader.py`: `load_bot(path)` loads bot folders (`main.py` with `LOADOUT` and `act`), with
+  helper-module imports. `gladaitor play` accepts bot folders. Adds a new `BotLoadError`.
+- Golden replays (`tests/engine/golden/`, 11 matches: every weapon pairing, plus hostile bots
+  and a forfeit), `scripts/regen_golden.py` and tests that verify them on Linux and Windows.
+- CI:
+  - an offline `pip install` check of the engine wheel on Windows, macOS and Linux
+  - actions bumped to their Node 24 releases
+  - tests also run on Python 3.13
+- `docs/perf-baseline.md`: the speed baseline for v0.1.0. All §9 targets are met without
+  optimisation.
+
+### Fixed
+
+Found in code review and edge-case testing before the first tag:
+
+- Cap rules values (board 99, turns 10,000, other integers 1,000,000), so a
+  mistyped rules file cannot stall gift draws or make a match run forever.
+- `step` (real and stub) re-checks its input state, so a state changed in place
+  cannot be played. `MatchState.validate()` is public. A helmet with absorb left
+  cannot have expired.
+- `observation`, `legal_moves` and `new_match` raise `TypeError` for wrongly typed
+  arguments.
+- `ReplayWriter` checks `meta` and `notes` when given; replays are saved atomically
+  with normal file permissions; `play` checks `--out` before playing.
+- Require enum members for actions and integer coordinates for starting tiles.
+- Reject inconsistent terminal states and observations while preserving early forfeits.
+- Handle bot import exits and failures in bot-defined type checks and formatting.
+- Validate replay notes and forfeit sides. Report oversized JSON integers as input
+  errors and continue batch verification.
+- Hash nested event payloads consistently with Python mapping equality.
+
+- Isolate bot helper imports and support dataclasses with postponed annotations.
+- Start new and refreshed helmets after pickup-turn fire. Reject overlapping gift schedules.
+- Reject explicit null shields, missing replay headers and missing or extra null state fields.
+- Compare freshly generated replay JSON across the CI matrix for 300 seeds and regenerate
+  all golden cases in check mode. Compression differences are excluded.
+- Edge cases at the API boundary:
+  - Bot helper isolation now covers namespace packages and compiled extensions.
+  - `parse_action` is total for hostile dict subclasses. `play_match` survives bots
+    whose output or exceptions cannot be printed, and bots that call `sys.exit()`.
+  - `new_match`, `step` and `forfeit` raise `TypeError` for wrongly typed input.
+  - States are range-checked, so decoded replays and observations cannot hold
+    off-board tiles, impossible HP or turns past the limit.
+  - `verify_replay` rejects unknown keys, invalid rules, and turns or forfeits after
+    the match ended. `load_replay` reports corrupt gzip and over-deep JSON.
+  - `ReplayWriter` enforces its call order and hands out copies.
+  - Events are immutable and hashable (`EventData`).
+  - The CLI validates seeds, counts and rules files, `show` reports malformed
+    replays, `verify` checks every file, and a bare `random`/`idle` that is also a
+    folder is an error.
+
+[Unreleased]: https://github.com/Manan1511/gladAItor/compare/engine-v0.1.0...HEAD
+[0.1.0]: https://github.com/Manan1511/gladAItor/releases/tag/engine-v0.1.0

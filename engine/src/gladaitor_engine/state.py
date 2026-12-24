@@ -12,7 +12,8 @@ from . import _json
 from .actions import Action, parse_action
 from .config import Rules
 from .errors import InvalidStateError
-from .result import MatchResult
+from .geometry import in_bounds
+from .result import MatchResult, ResultReason, decide
 from .rng import Pcg32
 from .types import GiftKind, JSONObject, Loadout, Pos, Side, parse_loadout
 
@@ -164,32 +165,109 @@ class MatchState:
     outcome: MatchResult | None = None
 
     def __post_init__(self) -> None:
-        """Check the invariants every state must satisfy."""
+        """Reject an invalid state at construction."""
+        self.validate()
+
+    def validate(self) -> None:
+        """Check the invariants every state must satisfy.
+
+        Runs on construction and at the start of every ``step``, so a state changed in place
+        (it is a mutable dataclass for speed) cannot be played if the change broke it.
+        Prefer ``dataclasses.replace``, which checks immediately.
+
+        Raises:
+            InvalidStateError: Describing the first broken invariant.
+        """
         a, b = self.gladiators
         if a.side is not Side.A or b.side is not Side.B:
             raise InvalidStateError("gladiators must be ordered (A, B)")
         if a.pos == b.pos:
             raise InvalidStateError("gladiators cannot share a tile")
-        if self.turn < 0:
-            raise InvalidStateError("turn must be >= 0")
+        if not 0 <= self.turn <= self.rules.max_turns:
+            raise InvalidStateError(f"turn must be in [0, {self.rules.max_turns}]")
+        for glad in self.gladiators:
+            self._check_gladiator(glad)
+        self._check_outcome()
+        for gift in (self.floor_gift, self.incoming_gift):
+            if gift is not None and not in_bounds(gift.pos, self.rules.board_size):
+                raise InvalidStateError(f"gift at {gift.pos} is off the board")
+
+    def _check_outcome(self) -> None:
+        """A running state must have a legal next turn. Forfeits may end it early."""
+        a, b = self.gladiators
+        hp = (a.hp, b.hp)
+        terminal = not a.alive or not b.alive or self.turn == self.rules.max_turns
+        outcome = self.outcome
+        if outcome is None:
+            if terminal:
+                raise InvalidStateError("a knockout or turn limit requires an outcome")
+            return
+        if outcome.turn != self.turn or outcome.hp != hp:
+            raise InvalidStateError("outcome turn or HP disagrees with the state")
+        if outcome.reason in (ResultReason.FORFEIT, ResultReason.DOUBLE_FORFEIT):
+            single = outcome.reason is ResultReason.FORFEIT
+            if terminal or single != (outcome.winner is not None):
+                raise InvalidStateError("invalid forfeit outcome")
+            return
+        if self.turn == 0 or not terminal:
+            raise InvalidStateError("match ended before a knockout or the turn limit")
+        # Start-of-turn HP is absent from a snapshot. Only replay verification can
+        # establish which side led before a double knockout. A tie or damage
+        # tiebreak requires equal starting HP, so the equal final pair works below.
+        if hp == (0, 0) and outcome.reason is ResultReason.DOUBLE_KNOCKOUT:
+            if outcome.winner is None or outcome.detail is not None:
+                raise InvalidStateError("invalid double knockout outcome")
+        elif outcome != decide(self, hp):
+            raise InvalidStateError("outcome disagrees with the win rules")
+
+    def _check_gladiator(self, glad: Gladiator) -> None:
+        # Decoded states (replays, observations) reach the phases, which assume these hold.
+        rules, side = self.rules, glad.side.name
+        if not in_bounds(glad.pos, rules.board_size):
+            raise InvalidStateError(f"gladiator {side} at {glad.pos} is off the board")
+        if glad.max_hp != rules.max_hp(glad.loadout):
+            raise InvalidStateError(
+                f"gladiator {side} max_hp {glad.max_hp} != {rules.max_hp(glad.loadout)} "
+                "for its loadout"
+            )
+        if not 0 <= glad.hp <= glad.max_hp:
+            raise InvalidStateError(f"gladiator {side} hp {glad.hp} not in [0, {glad.max_hp}]")
+        if not 0 <= glad.helmet_absorb <= rules.helmet_absorb:
+            raise InvalidStateError(
+                f"gladiator {side} helmet_absorb {glad.helmet_absorb} not in "
+                f"[0, {rules.helmet_absorb}]"
+            )
+        if min(glad.guard_streak, glad.damage_dealt) < 0:
+            raise InvalidStateError(f"gladiator {side} counters must be >= 0")
+        # Absorb left means the helmet is still running: it is cleared at the end of
+        # turn ``helmet_until``, so that turn cannot have passed yet.
+        if glad.helmet_absorb > 0 and glad.helmet_until <= self.turn:
+            raise InvalidStateError(
+                f"gladiator {side} helmet has {glad.helmet_absorb} absorb left but expired "
+                f"on turn {glad.helmet_until}"
+            )
 
     def glad(self, side: Side) -> Gladiator:
         """The gladiator playing ``side``."""
         return self.gladiators[side]
 
     def copy(self) -> MatchState:
-        """Independent copy. ``rules``, gifts and the outcome are immutable and shared."""
+        """Independent copy. ``rules``, gifts and the outcome are immutable and shared.
+
+        Skips ``__post_init__``: a copy of a valid state is valid, and ``step`` copies on
+        every turn.
+        """
         a, b = self.gladiators
-        return MatchState(
-            self.rules,
-            self.seed,
-            self.turn,
-            (a.copy(), b.copy()),
-            self.rng.copy(),
-            self.floor_gift,
-            self.incoming_gift,
-            self.outcome,
-        )
+        new = object.__new__(MatchState)
+        new.rules = self.rules
+        new.seed = self.seed
+        new.turn = self.turn
+        new.gladiators = (a.copy(), b.copy())
+        new.rng = self.rng.copy()
+        new.floor_gift = self.floor_gift
+        new.incoming_gift = self.incoming_gift
+        new.outcome = self.outcome
+        return new
 
     def to_json(self) -> JSONObject:
         """Encode the full state. ``rules`` are stored once per replay, not per state."""

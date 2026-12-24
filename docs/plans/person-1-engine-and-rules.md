@@ -116,7 +116,7 @@ Anything left unsettled after the meeting gets the recommended default and an AD
 | Types | `mypy --strict` on `engine/` | Ship `py.typed`. Exhaustive `match` statements end with `assert_never`. |
 | Tests | `pytest` with `--strict-markers`, `-W error` | Markers: `slow`, `bench`, `fuzz`. |
 | Coverage | ≥ 95% **branch** coverage overall for `gladaitor_engine`. `assert_never` and similar unreachable guards are excluded explicitly. No per-module 100% rule. | CI fails below the threshold. |
-| CI | GitHub Actions on pushes and PRs | Jobs: lint, typecheck, test (3.11 and 3.12, Linux and Windows), fuzz-smoke (1,000 matches), schema check. Benchmarks run as an **informational** job that prints numbers and uploads them. They don't fail the build, because shared runners are too noisy (§9). |
+| CI | GitHub Actions on pushes and PRs | Jobs: lint, typecheck, test (3.11, 3.12 and 3.13, Linux and Windows), fuzz-smoke (1,000 matches), schema check. Benchmarks run as an **informational** job that prints numbers and uploads them. They don't fail the build, because shared runners are too noisy (§9). |
 | Commits and PRs | Conventional Commits (`feat(engine): …`); every PR reviewed by one other person; CODEOWNERS makes Person 1 the required reviewer for `engine/`, `schemas/`, `docs/rules.md` | From the build-split doc. |
 | Versioning | SemVer per package, tags `engine-vX.Y.Z`; `CHANGELOG.md` in Keep a Changelog format | API changes are always called out. |
 | Decisions | ADRs in `docs/adr/NNNN-title.md` | Rules v1, state representation, PRNG, replay format. |
@@ -540,7 +540,7 @@ Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Perso
 
 **M1, rules lock (`engine-v0.1.0`):**
 - [ ] `new_match`, `legal_moves`, `step`, `observation`, `result` and `play_match` work end to end.
-- [ ] Rule tests 1–22 of §8.1 pass, CI is green on 3.11 and 3.12.
+- [ ] Rule tests 1–22 of §8.1 pass, CI is green on 3.11, 3.12 and 3.13.
 - [ ] A replay can be written by `play_match`, validates against `replay.schema.json`, and `gladaitor show` prints it.
 - [ ] Rules decisions recorded in ADR 0001, `docs/rules.md` v1 and `docs/api.md` published.
 

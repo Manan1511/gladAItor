@@ -11,7 +11,6 @@ from typing import Final
 
 from .actions import Action, ActionType, parse_action
 from .config import DEFAULT_RULES, Rules
-from .errors import MatchOverError
 from .events import Event, EventKind
 from .geometry import in_bounds
 from .legal import legal_moves
@@ -20,7 +19,7 @@ from .observation import observation, state_from_observation
 from .replay import ReplayWriter
 from .result import MatchResult, ResultReason, forfeit, leader, result
 from .state import MatchState
-from .step import StepResult
+from .step import StepResult, check_step_input
 from .types import Side, parse_loadout
 
 STUB_MATCH_TURNS: Final = 120
@@ -42,9 +41,11 @@ __all__ = [
 
 
 def step(state: MatchState, move_a: Action, move_b: Action) -> StepResult:
-    """Apply moves that stay on the board and do not collide, then random HP loss."""
-    if state.outcome is not None:
-        raise MatchOverError("match already ended")
+    """Apply moves that stay on the board and do not collide, then random HP loss.
+
+    Checks its arguments exactly like the real ``step``.
+    """
+    check_step_input(state, move_a, move_b)
     new = state.copy()
     new.turn = turn = state.turn + 1
     events: list[Event] = []
