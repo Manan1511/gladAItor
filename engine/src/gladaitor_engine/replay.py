@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import zlib
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Final
@@ -16,7 +17,12 @@ from typing import Final
 from . import _json
 from .actions import Action, parse_action
 from .config import Rules, rules_hash
-from .errors import InvalidStateError, ReplayMismatchError, RulesMismatchError
+from .errors import (
+    InvalidRulesError,
+    InvalidStateError,
+    ReplayMismatchError,
+    RulesMismatchError,
+)
 from .match import new_match
 from .result import MatchResult, forfeit
 from .state import MatchState
@@ -36,12 +42,16 @@ class ReplayWriter:
 
     def __init__(self, meta: Mapping[str, JSONValue] | None = None) -> None:
         """Start an empty replay. ``meta`` is free-form (bot names, timestamps)."""
-        self._meta: JSONObject = dict(meta or {})
+        self._meta: JSONObject = {k: _json.copy_value(v) for k, v in (meta or {}).items()}
         self._doc: JSONObject | None = None
         self._turns: list[JSONValue] = []
 
     def start(self, state: MatchState) -> None:
-        """Record the initial state. Must be called first, exactly once."""
+        """Record the initial state. Must be called first, exactly once.
+
+        Raises:
+            RuntimeError: If called twice.
+        """
         if self._doc is not None:
             raise RuntimeError("ReplayWriter.start called twice")
         a, b = state.gladiators
@@ -63,7 +73,13 @@ class ReplayWriter:
         stepped: StepResult,
         notes: Mapping[Side, JSONObject] | None = None,
     ) -> None:
-        """Record one turn: the actions fed to ``step`` and what it returned."""
+        """Record one turn: the actions fed to ``step`` and what it returned.
+
+        Raises:
+            RuntimeError: Before :meth:`start`, or after a forfeit or :meth:`finish`.
+        """
+        if "forfeit" in self._require_open("record_turn"):
+            raise RuntimeError("ReplayWriter.record_turn called after record_forfeit")
         entry: JSONObject = {
             "turn": stepped.state.turn,
             "moves": {"A": moves[0].to_json(), "B": moves[1].to_json()},
@@ -75,31 +91,51 @@ class ReplayWriter:
         self._turns.append(entry)
 
     def record_forfeit(self, state: MatchState, sides: Collection[Side], reason: str) -> None:
-        """Record that ``sides`` forfeited after the last recorded turn."""
-        self._require_doc()["forfeit"] = {
+        """Record that ``sides`` forfeited after the last recorded turn.
+
+        Raises:
+            RuntimeError: Before :meth:`start`, after :meth:`finish`, or when called twice.
+        """
+        doc = self._require_open("record_forfeit")
+        if "forfeit" in doc:
+            raise RuntimeError("ReplayWriter.record_forfeit called twice")
+        doc["forfeit"] = {
             "sides": [s.name for s in sorted(set(sides))],
             "after_turn": state.turn,
             "reason": reason,
         }
 
     def finish(self, state: MatchState) -> None:
-        """Record the final result. ``state`` must be over."""
+        """Record the final result. ``state`` must be over.
+
+        Raises:
+            ValueError: If the match in ``state`` is still running.
+            RuntimeError: Before :meth:`start`, or when called twice.
+        """
         if state.outcome is None:
             raise ValueError("cannot finish a replay of a match that is still running")
-        self._require_doc()["result"] = state.outcome.to_json()
+        self._require_open("finish")["result"] = state.outcome.to_json()
 
     def to_json(self) -> JSONObject:
-        """The replay document. Complete once :meth:`finish` has been called."""
-        return self._require_doc()
+        """A copy of the replay document. Complete once :meth:`finish` has been called."""
+        doc = _json.copy_value(self._require_doc())
+        assert isinstance(doc, dict)  # copy_value keeps the shape; narrows for mypy
+        return doc
 
     def save(self, path: str | Path) -> None:
         """Write the replay to ``path`` (gzipped if it ends in ``.gz``)."""
-        save_replay(self.to_json(), path)
+        save_replay(self._require_doc(), path)
 
     def _require_doc(self) -> JSONObject:
         if self._doc is None:
             raise RuntimeError("ReplayWriter.start has not been called")
         return self._doc
+
+    def _require_open(self, method: str) -> JSONObject:
+        doc = self._require_doc()
+        if "result" in doc:
+            raise RuntimeError(f"ReplayWriter.{method} called after finish")
+        return doc
 
 
 def dumps(doc: JSONValue) -> str:
@@ -125,11 +161,17 @@ def load_replay(path: str | Path) -> JSONObject:
     source = Path(path)
     data = source.read_bytes()
     if source.suffix == _GZIP_SUFFIX:
-        data = gzip.decompress(data)
+        try:
+            data = gzip.decompress(data)
+        # BadGzipFile for a bad header, EOFError when truncated, zlib.error when corrupt.
+        except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+            raise InvalidStateError(f"{source} is not valid gzip: {exc}") from exc
     try:
         doc = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise InvalidStateError(f"{source} is not valid JSON: {exc}") from exc
+    except RecursionError as exc:  # absurdly deep nesting: no replay looks like this
+        raise InvalidStateError(f"{source} nests JSON too deeply to be a replay") from exc
     obj = _json.as_object(doc, "replay")
     if obj.get("schema_version") != SCHEMA_VERSION:
         raise InvalidStateError(f"unsupported replay schema_version {obj.get('schema_version')}")
@@ -169,16 +211,66 @@ def _check(turn: int, path: str, recorded: JSONValue, simulated: JSONValue) -> N
         raise ReplayMismatchError(turn, *diff)
 
 
+_TOP_REQUIRED: Final = frozenset(
+    {
+        "schema_version",
+        "engine_version",
+        "rules_hash",
+        "rules",
+        "seed",
+        "loadouts",
+        "meta",
+        "initial_state",
+        "turns",
+        "result",
+    }
+)
+_TURN_REQUIRED: Final = frozenset({"turn", "moves", "events", "state"})
+_SIDES: Final = frozenset({"A", "B"})
+_FORFEIT_KEYS: Final = frozenset({"sides", "after_turn", "reason"})
+
+
 def _decode_moves(turn: int, raw: object) -> tuple[Action, Action]:
     moves = _json.as_object(raw, f"turn {turn} moves")
-    a, b = parse_action(moves.get("A")), parse_action(moves.get("B"))
+    _json.check_keys(moves, f"turn {turn} moves", _SIDES)
+    a, b = parse_action(moves["A"]), parse_action(moves["B"])
     if a is None or b is None:
         raise InvalidStateError(f"turn {turn} has a malformed move: {moves!r}")
     return a, b
 
 
+def _replay_rules(obj: JSONObject) -> Rules:
+    try:
+        rules = Rules.from_json(obj.get("rules"))
+    except InvalidRulesError as exc:  # rules no match could be played with
+        raise InvalidStateError(f"replay rules are invalid: {exc}") from exc
+    if obj.get("rules_hash") != rules_hash(rules):
+        raise RulesMismatchError("replay rules_hash does not match its embedded rules")
+    return rules
+
+
+def _replay_forfeit(state: MatchState, raw: object) -> MatchState:
+    info = _json.as_object(raw, "forfeit")
+    _json.check_keys(info, "forfeit", _FORFEIT_KEYS)
+    if state.outcome is not None:
+        raise InvalidStateError(f"forfeit recorded after the match ended on turn {state.turn}")
+    _check(state.turn, "forfeit.after_turn", info["after_turn"], state.turn)
+    sides = info["sides"]
+    if (
+        not isinstance(sides, list)
+        or not sides
+        or any(side not in _SIDES for side in sides)
+        or len(set(sides)) != len(sides)
+    ):
+        raise InvalidStateError(f"invalid forfeit sides {sides!r}")
+    return forfeit(state, [Side[str(s)] for s in sides], _json.get_str(info, "reason"))
+
+
 def verify_replay(doc: Mapping[str, JSONValue]) -> MatchResult:
     """Re-simulate ``doc`` from its seed, rules, loadouts and moves; compare everything.
+
+    Only the keys the replay schema allows are accepted. ``meta`` and ``notes`` are not
+    compared.
 
     Returns:
         The verified result.
@@ -186,51 +278,49 @@ def verify_replay(doc: Mapping[str, JSONValue]) -> MatchResult:
     Raises:
         RulesMismatchError: If ``rules_hash`` does not match the embedded rules.
         ReplayMismatchError: At the first state, event or result that differs.
-        InvalidStateError: If the document is malformed.
+        InvalidStateError: If the document is malformed, including invalid rules and turns
+            or a forfeit recorded after the match ended.
     """
     obj = _json.as_object(dict(doc), "replay")
+    _json.check_keys(obj, "replay", _TOP_REQUIRED, frozenset({"forfeit"}))
     if _json.get_int(obj, "schema_version") != SCHEMA_VERSION:
         raise InvalidStateError(f"unsupported replay schema_version {obj['schema_version']}")
     _json.get_str(obj, "engine_version")
-    _json.as_object(obj.get("meta"), "meta")
-    rules = Rules.from_json(obj.get("rules"))
-    if obj.get("rules_hash") != rules_hash(rules):
-        raise RulesMismatchError("replay rules_hash does not match its embedded rules")
-    loadouts = _json.as_object(obj.get("loadouts"), "loadouts")
+    _json.as_object(obj["meta"], "meta")
+    rules = _replay_rules(obj)
+    loadouts = _json.as_object(obj["loadouts"], "loadouts")
+    _json.check_keys(loadouts, "loadouts", _SIDES)
     try:
-        loadout_a, loadout_b = parse_loadout(loadouts.get("A")), parse_loadout(loadouts.get("B"))
+        loadout_a, loadout_b = parse_loadout(loadouts["A"]), parse_loadout(loadouts["B"])
     except ValueError as exc:
         raise InvalidStateError(str(exc)) from exc
-    state = new_match(loadout_a, loadout_b, _json.get_int(obj, "seed"), rules=rules)
-    _check(0, "initial_state", obj.get("initial_state"), state.to_json())
+    seed = _json.get_int(obj, "seed")
+    try:
+        state = new_match(loadout_a, loadout_b, seed, rules=rules)
+    except ValueError as exc:  # seed out of range
+        raise InvalidStateError(str(exc)) from exc
+    _check(0, "initial_state", obj["initial_state"], state.to_json())
 
-    turns = obj.get("turns")
+    turns = obj["turns"]
     if not isinstance(turns, list):
         raise InvalidStateError("'turns' must be a list")
     for raw_turn in turns:
         entry = _json.as_object(raw_turn, "turn")
+        _json.check_keys(entry, "turn entry", _TURN_REQUIRED, frozenset({"notes"}))
         turn = _json.get_int(entry, "turn")
-        stepped = step(state, *_decode_moves(turn, entry.get("moves")))
+        if state.outcome is not None:
+            raise InvalidStateError(
+                f"turn {turn} is recorded after the match ended on turn {state.turn}"
+            )
+        stepped = step(state, *_decode_moves(turn, entry["moves"]))
         state = stepped.state
         _check(turn, "turn", turn, state.turn)
-        _check(turn, "events", entry.get("events"), [e.to_json() for e in stepped.events])
-        _check(turn, "state", entry.get("state"), state.to_json())
+        _check(turn, "events", entry["events"], [e.to_json() for e in stepped.events])
+        _check(turn, "state", entry["state"], state.to_json())
 
-    raw_forfeit = obj.get("forfeit")
     if "forfeit" in obj:
-        info = _json.as_object(raw_forfeit, "forfeit")
-        _check(state.turn, "forfeit.after_turn", info.get("after_turn"), state.turn)
-        sides = info.get("sides")
-        if (
-            not isinstance(sides, list)
-            or not sides
-            or any(side not in ("A", "B") for side in sides)
-            or len(set(sides)) != len(sides)
-        ):
-            raise InvalidStateError(f"invalid forfeit sides {sides!r}")
-        state = forfeit(state, [Side[str(s)] for s in sides], _json.get_str(info, "reason"))
-
+        state = _replay_forfeit(state, obj["forfeit"])
     if state.outcome is None:
         raise InvalidStateError("replay ends before the match is over")
-    _check(state.turn, "result", obj.get("result"), state.outcome.to_json())
+    _check(state.turn, "result", obj["result"], state.outcome.to_json())
     return state.outcome

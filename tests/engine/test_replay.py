@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import gzip
 
 import pytest
 
@@ -142,3 +143,70 @@ def test_verify_rejects_unexpected_null(replay):
     replay["turns"][0]["state"]["extra"] = None
     with pytest.raises(ReplayMismatchError, match="extra"):
         verify_replay(replay)
+
+
+def test_verify_rejects_turns_after_the_match_ended(replay):
+    doc = copy.deepcopy(replay)
+    doc["turns"].append(copy.deepcopy(doc["turns"][-1]))
+    with pytest.raises(InvalidStateError, match="after the match ended"):
+        verify_replay(doc)
+
+
+def test_verify_rejects_a_forfeit_after_a_knockout(replay):
+    doc = copy.deepcopy(replay)
+    doc["forfeit"] = {"sides": ["A"], "after_turn": doc["result"]["turn"], "reason": "x"}
+    with pytest.raises(InvalidStateError, match="forfeit recorded after the match ended"):
+        verify_replay(doc)
+
+
+def test_verify_reports_invalid_rules_as_a_malformed_replay(replay):
+    doc = copy.deepcopy(replay)
+    doc["rules"]["board_size"] = 12
+    with pytest.raises(InvalidStateError, match="rules are invalid"):
+        verify_replay(doc)
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda d: d.update(surprise=1),
+        lambda d: d["turns"][0].update(surprise=1),
+        lambda d: d["turns"][0]["moves"].update(C={"type": "wait"}),
+        lambda d: d["loadouts"].update(C={"weapon": "axe"}),
+        lambda d: d.pop("result"),
+        lambda d: d["turns"][0].pop("events"),
+    ],
+)
+def test_verify_accepts_only_the_schema_keys(replay, tamper):
+    doc = copy.deepcopy(replay)
+    tamper(doc)
+    with pytest.raises(InvalidStateError, match=r"unknown keys|missing"):
+        verify_replay(doc)
+
+
+def test_verify_rejects_unknown_forfeit_keys():
+    state = new_match(loadout("gladius+parma"), loadout("axe"), 1)
+    writer = ReplayWriter()
+    writer.start(state)
+    writer.record_forfeit(state, [Side.A], "x")
+    writer.finish(forfeit(state, [Side.A], "x"))
+    doc = writer.to_json()
+    assert verify_replay(doc).winner is Side.B
+    doc["forfeit"]["extra"] = 1
+    with pytest.raises(InvalidStateError, match="unknown keys"):
+        verify_replay(doc)
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("bad.json.gz", b"not gzip"),
+        ("truncated.json.gz", gzip.compress(b'{"schema_version": 1}')[:-6]),
+        ("deep.json", b"[" * 100_000 + b"]" * 100_000),
+    ],
+)
+def test_load_replay_reports_unreadable_files_as_invalid(tmp_path, name, data):
+    path = tmp_path / name
+    path.write_bytes(data)
+    with pytest.raises(InvalidStateError):
+        load_replay(path)
