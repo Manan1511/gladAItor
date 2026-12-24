@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+from pathlib import Path
+
 from gladaitor_engine import ReplayWriter, play_match, verify_replay
 from gladaitor_engine.builtin_bots import RandomBot
 from gladaitor_engine.replay import dumps
@@ -9,7 +13,7 @@ from gladaitor_engine.replay import dumps
 from .strategies import LOADOUT_SPECS
 
 
-def replay_bytes(seed: int) -> str:
+def replay_bytes(seed: int) -> bytes:
     spec_a = LOADOUT_SPECS[seed % len(LOADOUT_SPECS)]
     spec_b = LOADOUT_SPECS[(seed // len(LOADOUT_SPECS)) % len(LOADOUT_SPECS)]
     writer = ReplayWriter()
@@ -19,9 +23,7 @@ def replay_bytes(seed: int) -> str:
         seed,
         replay=writer,
     )
-    doc = writer.to_json()
-    doc.pop("meta")
-    return dumps(doc)
+    return dumps(writer.to_json()).encode("utf-8")
 
 
 def _lo(spec: str) -> dict[str, str]:
@@ -30,8 +32,15 @@ def _lo(spec: str) -> dict[str, str]:
 
 
 def test_same_seed_same_replay_over_300_seeds():
+    checksums = []
     for seed in range(300):
-        assert replay_bytes(seed) == replay_bytes(seed), seed
+        data = replay_bytes(seed)
+        assert data == replay_bytes(seed), seed
+        checksums.append(f"{seed} {hashlib.sha256(data).hexdigest()}\n")
+
+    # CI compares the same UTF-8 JSON bytes across OS, Python and hash seeds.
+    if manifest := os.environ.get("REPLAY_MANIFEST"):
+        Path(manifest).write_text("".join(checksums), encoding="ascii", newline="\n")
 
 
 def test_replays_verify():

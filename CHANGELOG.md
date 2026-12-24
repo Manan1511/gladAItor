@@ -6,6 +6,14 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
+### Fixed
+
+- Isolate bot helper imports and support dataclasses with postponed annotations.
+- Start new and refreshed helmets after pickup-turn fire. Reject overlapping gift schedules.
+- Reject explicit null shields, missing replay headers and missing or extra null state fields.
+- Compare freshly generated replay JSON across the CI matrix for 300 seeds and regenerate
+  all golden cases in check mode. Compression differences are excluded.
+
 ### Added
 
 - `loader.py`: `load_bot(path)` loads bot folders (`main.py` with `LOADOUT` and `act`), with

@@ -6,7 +6,7 @@ is intended, and say why in the PR.
     uv run python scripts/regen_golden.py          # rewrite files whose content changed
     uv run python scripts/regen_golden.py --check  # exit 1 if any file would change
 
-A file is rewritten only if its decoded JSON differs. Gzip bytes can vary between zlib
+A file is rewritten only if its uncompressed JSON bytes differ. Gzip bytes can vary between zlib
 builds, so an unchanged replay is never rewritten just because it compresses differently.
 """
 
@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import json
 import random
 import sys
 from collections.abc import Callable
@@ -37,6 +36,7 @@ from gladaitor_engine import (
 )
 from gladaitor_engine.builtin_bots import RandomBot
 from gladaitor_engine.match import ask_bot
+from gladaitor_engine.replay import dumps
 
 GOLDEN_DIR = Path(__file__).resolve().parents[1] / "tests" / "engine" / "golden"
 
@@ -124,10 +124,10 @@ def build(case: Case) -> JSONObject:
     return writer.to_json()
 
 
-def _current(path: Path) -> object:
+def _current(path: Path) -> bytes | None:
     if not path.exists():
         return None
-    return json.loads(gzip.decompress(path.read_bytes()).decode("utf-8"))
+    return gzip.decompress(path.read_bytes())
 
 
 def main() -> int:
@@ -142,7 +142,7 @@ def main() -> int:
     for case in CASES:
         path = GOLDEN_DIR / f"{case.name}.json.gz"
         doc = build(case)
-        if _current(path) != doc:
+        if _current(path) != dumps(doc).encode("utf-8"):
             changed.append(path.name)
             if not args.check:
                 save_replay(doc, path)
