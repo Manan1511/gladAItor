@@ -41,6 +41,29 @@ print(ge.result(state).to_json())
 Built-in bots for testing are `RandomBot(seed, loadout=...)` (uniform over legal moves,
 side-symmetric) and `IdleBot(loadout=...)`, both in `gladaitor_engine.builtin_bots`.
 
+### Bot folders
+
+`load_bot(path) -> FolderBot` loads a bot folder (or its `main.py`) for local play. The
+folder's `main.py` defines a module-level `LOADOUT` dict and an `act(observation)` function
+(R30):
+
+```python
+LOADOUT = {"weapon": "spear", "shield": "scutum"}
+
+
+def act(observation):
+    return observation["legal_moves"][0]
+```
+
+- Helper modules next to `main.py` can be imported at the **top** of `main.py`.
+- It raises `BotLoadError` if:
+  - there is no `main.py`
+  - `main.py` fails to import
+  - `LOADOUT` is missing or invalid
+  - `act` is missing or not callable
+- **It executes the bot's code in this process with no sandbox.** Only use it with bots you
+  trust. Submitted bots go through Person 3's runner.
+
 ## Values
 
 - `Side.A` / `Side.B` (an `IntEnum`, 0 and 1, so `Side.A` is falsy: compare with `is None`),
@@ -92,6 +115,11 @@ writer.save("match.json.gz")
 ge.verify_replay(ge.load_replay("match.json.gz"))  # raises ReplayMismatchError on any drift
 ```
 
+**Example replays.** The golden replays in `tests/engine/golden/*.json.gz` are real matches
+for every weapon pairing. Two of them also contain illegal actions, crash and invalid
+notes, and a forfeit. Read them with `gladaitor show tests/engine/golden/axe-v-spear.json.gz`,
+or with `gzip` and any JSON reader. They are the reference input for the replay viewer.
+
 A runner drives the writer itself:
 
 1. `start(state)`
@@ -111,10 +139,9 @@ gladaitor verify REPLAY [REPLAY ...]
 gladaitor bench [--matches N] [--seed N]
 ```
 
-A bot argument is `random` or `idle`, optionally followed by `:weapon[+shield]`
-(e.g. `random:spear+scutum`). Bot folders (`main.py` with `LOADOUT` and `act`) arrive with
-`loader.py` in M2. **`play` runs bot code in-process with no sandbox**, so only use it with
-bots you trust.
+A bot argument is either a bot folder path, or `random` or `idle` optionally followed by
+`:weapon[+shield]` (e.g. `random:spear+scutum`). **`play` runs bot code in-process with no
+sandbox**, so only use it with bots you trust.
 
 Exit codes: 0 ok, 1 verify mismatch, 2 usage error, 3 bot load error.
 

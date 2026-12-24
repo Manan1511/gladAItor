@@ -29,7 +29,11 @@ uv run ruff check . && uv run mypy
 uv run gladaitor play random random:axe --seed 1 --out replay.json
 uv run gladaitor show replay.json --turn 10 --board
 uv run gladaitor verify replay.json
+uv run gladaitor play path/to/bot_folder random   # main.py with LOADOUT and act (trusted only)
 ```
+
+If a golden replay test fails, game behaviour changed. If the change is intended, run
+`uv run python scripts/regen_golden.py` and explain why in the PR.
 
 Optional: `uv run pre-commit install`.
 

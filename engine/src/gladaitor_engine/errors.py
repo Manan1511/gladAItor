@@ -41,3 +41,7 @@ class ReplayMismatchError(GladaitorError):
 
 class RulesMismatchError(GladaitorError):
     """An observation or replay was produced under different rules (``rules_hash`` differs)."""
+
+
+class BotLoadError(GladaitorError):
+    """A bot folder or bot name could not be turned into a bot."""

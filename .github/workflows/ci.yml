@@ -21,8 +21,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --all-groups
       - run: uv run ruff format --check .
       - run: uv run ruff check .
@@ -32,8 +32,8 @@ jobs:
   typecheck:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --all-groups
       - run: uv run mypy
 
@@ -48,19 +48,41 @@ jobs:
     env:
       PYTHONHASHSEED: ${{ matrix.hashseed }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --all-groups
       - run: uv run pytest --cov --cov-report=term-missing
 
+  wheel:
+    # The kit installs the engine on student laptops: plain pip, no network, every OS.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.11"
+      - run: uv build --package gladaitor-engine --wheel -o dist
+      - name: Install offline into a clean venv and play a match
+        shell: bash
+        run: |
+          python -m venv /tmp/clean
+          if [ -d /tmp/clean/Scripts ]; then bin=/tmp/clean/Scripts; else bin=/tmp/clean/bin; fi
+          "$bin/python" -m pip install --no-index --no-deps dist/*.whl
+          "$bin/python" -c "import gladaitor_engine as g; print(g.ENGINE_VERSION)"
+          "$bin/gladaitor" play random random:axe --seed 1 --quiet
+
   fuzz-smoke:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --all-groups
       - run: uv run pytest -m fuzz
         env:
@@ -70,8 +92,8 @@ jobs:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --all-groups
       - run: uv run pytest -m "fuzz or slow" -s
         env:
@@ -82,12 +104,12 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uv sync --all-groups
       - run: uv run pytest -m bench -s | tee bench.txt
       - run: uv run gladaitor bench --matches 500 | tee -a bench.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bench
           path: bench.txt

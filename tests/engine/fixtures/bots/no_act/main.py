@@ -1,0 +1,1 @@
+LOADOUT = {"weapon": "axe"}

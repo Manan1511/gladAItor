@@ -7,6 +7,7 @@ internal and may change without notice.
 from .actions import ALL_ACTIONS, Action, ActionType, parse_action
 from .config import DEFAULT_RULES, Rules, rules_hash
 from .errors import (
+    BotLoadError,
     GladaitorError,
     InvalidLoadoutError,
     InvalidRulesError,
@@ -17,6 +18,7 @@ from .errors import (
 )
 from .events import Event, EventKind
 from .legal import legal_moves
+from .loader import FolderBot, load_bot
 from .match import Bot, new_match, play_match
 from .observation import observation, state_from_observation
 from .replay import ReplayWriter, load_replay, save_replay, verify_replay
@@ -45,9 +47,11 @@ __all__ = [
     "Action",
     "ActionType",
     "Bot",
+    "BotLoadError",
     "Dir",
     "Event",
     "EventKind",
+    "FolderBot",
     "Gift",
     "GiftKind",
     "GladaitorError",
@@ -74,6 +78,7 @@ __all__ = [
     "Weapon",
     "forfeit",
     "legal_moves",
+    "load_bot",
     "load_replay",
     "new_match",
     "observation",

@@ -1,7 +1,7 @@
 # Person 1 plan: engine and rules (v2)
 
 **Owner:** Person 1 (Manan Shah)
-**Status:** v3 (scope only, ordered by dependency). **In progress:** M0 and M1 implemented on branch `feat/engine-m0-m1` (see `CHANGELOG.md`). The interface meeting (M0 step 2) is still to happen; ADR 0001 is *Proposed* until then. Implementation refinements are listed in ADR 0001.
+**Status:** v3 (scope only, ordered by dependency). **In progress:** M0 and M1 are done and on `main`. From M2, `loader.py`, the golden replays, the offline wheel check and the speed baseline are done (see `CHANGELOG.md`). The interface meeting (M0 step 2) is still to happen; ADR 0001 is *Proposed* until then. Implementation refinements are listed in ADR 0001.
 **Written:** Dec 24, 2026. **Revised:** Dec 24, 2026, after three independent reviews (Appendix A lists what was accepted, adjusted or rejected, and why).
 **Sources:** "Glad-AI-tor - Devspace" Google Doc, tabs *Track Proposal* and *Build split (3 people)*. Where this plan and the doc disagree, the doc wins until the interface meeting settles it. After that, `docs/rules.md` wins.
 

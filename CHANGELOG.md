@@ -6,6 +6,18 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
+### Added
+
+- `loader.py`: `load_bot(path)` loads bot folders (`main.py` with `LOADOUT` and `act`), with
+  helper-module imports. `gladaitor play` accepts bot folders. Adds a new `BotLoadError`.
+- Golden replays (`tests/engine/golden/`, 11 matches: every weapon pairing, plus hostile bots
+  and a forfeit), `scripts/regen_golden.py` and tests that verify them on Linux and Windows.
+- CI:
+  - an offline `pip install` check of the engine wheel on Windows, macOS and Linux
+  - actions bumped to their Node 24 releases
+- `docs/perf-baseline.md`: the speed baseline for v0.1.0. All §9 targets are met without
+  optimisation.
+
 ## [0.1.0] - rules lock candidate (M1)
 
 ### Added

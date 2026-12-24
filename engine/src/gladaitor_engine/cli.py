@@ -13,13 +13,20 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, TextIO, cast
 
-from .builtin_bots import IdleBot, RandomBot
+from .builtin_bots import RandomBot
 from .config import DEFAULT_RULES, Rules
-from .errors import GladaitorError, InvalidStateError, ReplayMismatchError, RulesMismatchError
+from .errors import (
+    BotLoadError,
+    GladaitorError,
+    InvalidStateError,
+    ReplayMismatchError,
+    RulesMismatchError,
+)
 from .geometry import burning_rings, ring_of
-from .match import Bot, play_match
+from .loader import resolve_bot
+from .match import play_match
 from .replay import ReplayWriter, load_replay, verify_replay
-from .types import JSONObject, JSONValue, Pos
+from .types import JSONObject, Pos
 
 EXIT_OK: Final = 0
 EXIT_MISMATCH: Final = 1
@@ -30,27 +37,6 @@ _SANDBOX_WARNING: Final = (
     "warning: `gladaitor play` runs bot code in this process with no sandbox. "
     "Only use it with bots you trust."
 )
-
-
-class BotSpecError(ValueError):
-    """A bot argument could not be turned into a bot."""
-
-
-def parse_bot_spec(spec: str, seed: int) -> Bot:
-    """Build a built-in bot from ``name[:weapon[+shield]]``, e.g. ``random:spear+scutum``.
-
-    Bot folders (``main.py`` with ``LOADOUT`` and ``act``) are loaded by ``loader.py`` (M2).
-    """
-    name, _, gear = spec.partition(":")
-    loadout: dict[str, JSONValue] = {"weapon": "gladius", "shield": "parma"}
-    if gear:
-        weapon, _, shield = gear.partition("+")
-        loadout = {"weapon": weapon} if not shield else {"weapon": weapon, "shield": shield}
-    if name == "random":
-        return RandomBot(seed=seed, loadout=loadout)
-    if name == "idle":
-        return IdleBot(loadout=loadout)
-    raise BotSpecError(f"unknown bot {spec!r}: use random or idle (bot folders arrive in M2)")
 
 
 # ---------------------------------------------------------------------------- show
@@ -134,9 +120,9 @@ def render_replay(doc: JSONObject, out: TextIO, *, first: int, last: int, board:
 def _cmd_play(args: argparse.Namespace) -> int:
     print(_SANDBOX_WARNING, file=sys.stderr)
     try:
-        bot_a = parse_bot_spec(args.bot_a, args.seed)
-        bot_b = parse_bot_spec(args.bot_b, args.seed + 1)
-    except BotSpecError as exc:
+        bot_a = resolve_bot(args.bot_a, args.seed)
+        bot_b = resolve_bot(args.bot_b, args.seed + 1)
+    except BotLoadError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_BOT_LOAD
     rules = DEFAULT_RULES
@@ -199,8 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     play = sub.add_parser("play", help="play two trusted bots locally (no sandbox)")
-    play.add_argument("bot_a", help="built-in bot: random|idle[:weapon[+shield]]")
-    play.add_argument("bot_b", help="built-in bot: random|idle[:weapon[+shield]]")
+    play.add_argument("bot_a", help="bot folder, or random|idle[:weapon[+shield]]")
+    play.add_argument("bot_b", help="bot folder, or random|idle[:weapon[+shield]]")
     play.add_argument("--seed", type=int, default=0)
     play.add_argument("--out", type=Path, help="write the replay here (.json or .json.gz)")
     play.add_argument("--rules", type=Path, help="rules JSON (defaults otherwise)")
