@@ -1,0 +1,131 @@
+# gladaitor-engine API (v0.1)
+
+The engine is a pure-Python 3.11+ library with **no runtime dependencies**. Everything below
+is importable from `gladaitor_engine`. Anything not in `gladaitor_engine.__all__` is internal.
+The game rules are in [rules.md](rules.md), and the JSON contracts are in [`schemas/`](../schemas).
+
+```python
+import gladaitor_engine as ge
+from gladaitor_engine.builtin_bots import RandomBot
+
+bot_a, bot_b = RandomBot(seed=1), RandomBot(seed=2)
+state = ge.new_match(
+    ge.parse_loadout({"weapon": "spear", "shield": "scutum"}),
+    ge.parse_loadout({"weapon": "axe"}),
+    seed=42,
+)
+while ge.result(state) is None:
+    obs_a, obs_b = ge.observation(state, ge.Side.A), ge.observation(state, ge.Side.B)
+    move_a = ge.parse_action(bot_a.act(obs_a)) or ge.ALL_ACTIONS[-1]  # None -> wait
+    move_b = ge.parse_action(bot_b.act(obs_b)) or ge.ALL_ACTIONS[-1]
+    state, events = ge.step(state, move_a, move_b)
+print(ge.result(state).to_json())
+```
+
+## Core functions
+
+| Function | Contract |
+| --- | --- |
+| `new_match(loadout_a, loadout_b, seed, *, rules=DEFAULT_RULES) -> MatchState` | Turn-0 state. `seed` must be an int in `[0, 2**63)`. |
+| `legal_moves(state, side) -> tuple[Action, ...]` | Legal actions for the next turn in canonical order. Empty once the match is over. |
+| `step(state, move_a, move_b) -> StepResult` | Resolves turn `state.turn + 1`. **Pure**: never modifies `state`. Not-legal-now actions become `wait` with an `illegal_action` event. Raises `MatchOverError` on a finished match. `StepResult` is a named tuple `(state, events)`. |
+| `observation(state, side) -> dict` | The bot's view (see the schema). Fresh objects every call. |
+| `state_from_observation(obs, *, rules=DEFAULT_RULES) -> MatchState` | For look-ahead bots (R25). Uses a dummy PRNG, so stepping the result is exact **except** the tile and kind of a gift newly announced during the stepped turn. Raises `RulesMismatchError` if `obs` came from other rules. |
+| `result(state) -> MatchResult \| None` | `None` while running. |
+| `forfeit(state, sides, reason) -> MatchState` | Ends the match. One side: the other wins (`forfeit`). Both: no winner (`double_forfeit`). `reason` is kept as `MatchResult.detail`. |
+| `parse_action(raw) -> Action \| None` | **Total**: never raises. `None` means malformed; the caller decides (normally `wait`). |
+| `parse_loadout(raw) -> Loadout` | Raises `InvalidLoadoutError`. |
+| `play_match(bot_a, bot_b, seed, *, rules=..., replay=None) -> MatchResult` | In-process loop for **trusted** bots (tests, local play). Malformed output → `wait` + `invalid` note; an exception → `wait` + `crash` note. |
+
+`Bot` is a protocol: a `loadout` mapping (loadout JSON) and `act(observation) -> object`.
+Built-in bots for testing are `RandomBot(seed, loadout=...)` (uniform over legal moves,
+side-symmetric) and `IdleBot(loadout=...)`, both in `gladaitor_engine.builtin_bots`.
+
+## Values
+
+- `Side.A` / `Side.B` (an `IntEnum`, 0 and 1, so `Side.A` is falsy: compare with `is None`),
+  with `.other()`.
+- `Dir.N/E/S/W`, `Pos(x, y)`, `Weapon`, `Shield`, `GiftKind`, `Loadout(weapon, shield)`.
+- `Action(type, dir)`, plus the constants in `ALL_ACTIONS`. `action.to_json()` gives the
+  agreed JSON.
+- `Rules`: a frozen dataclass with every number, validated on construction. Change numbers
+  with `dataclasses.replace(DEFAULT_RULES, axe_damage=22)`. `rules_hash(rules)` is the
+  16-hex fingerprint that every observation and replay carries.
+- `MatchResult(winner, reason, turn, hp, detail)`, where `reason` is one of `knockout`,
+  `double_knockout`, `timeout_hp`, `tiebreak_damage`, `tie`, `forfeit`, `double_forfeit`.
+
+## Events
+
+`step` returns `Event(kind, turn, side, data)` objects in resolution order. Their JSON form
+is flat: `{"kind", "turn", "side"?, ...data}`.
+
+| Kind | Side | Data |
+| --- | --- | --- |
+| `illegal_action` | actor | `action`, `reason` |
+| `moved`, `lunged`, `move_blocked` | mover | `origin`, `dest` (for `move_blocked`, `dest` is the tile it tried to reach) |
+| `braced_hit` | bracer | `target`, `damage` |
+| `attack_hit` | attacker | `strike` (`attack`/`lunge`), `target`, `damage` (before helmet) |
+| `attack_missed` | attacker | `strike` |
+| `blocked` | defender | `block_pct` |
+| `riposte` | defender | `damage` |
+| `helmet_absorbed` | wearer | `absorbed`, `remaining` |
+| `pushed` / `push_blocked` | target | `direction`, (`origin`, `dest`) |
+| `gift_announced` | — | `gift`, `pos`, `lands_on` |
+| `gift_landed` | — | `gift`, `pos`, `replaced` |
+| `gift_picked` | collector | `gift` |
+| `gift_burned` | — | `gift`, `pos` |
+| `effect_expired` | wearer | `effect` (`helmet`/`laurel`), `cause` (`time`/`depleted`) |
+| `fire_spread` | — | `rings` |
+| `fire_damage` | victim | `damage` (HP removed) |
+| `knocked_out` | loser | — |
+| `match_over` | — | `winner`, `reason`, `hp` |
+
+`bot_error`, `timeout` and similar are **not** engine events. They belong to the layer that
+runs bots and go in the replay's per-turn `notes`.
+
+## Replays
+
+```python
+writer = ge.ReplayWriter({"bot_a": "mine", "bot_b": "yours"})  # free-form meta
+ge.play_match(bot_a, bot_b, seed, replay=writer)
+writer.save("match.json.gz")
+ge.verify_replay(ge.load_replay("match.json.gz"))  # raises ReplayMismatchError on any drift
+```
+
+A runner drives the writer itself:
+
+1. `start(state)`
+2. `record_turn(moves, step_result, notes)` after every step
+3. `record_forfeit(state, sides, reason)`, if it ends the match that way
+4. `finish(state)`
+
+`moves` are the normalised actions actually fed to `step`. `meta` and `notes` are ignored by
+`verify_replay`. Saved files are byte-reproducible, including `.gz`.
+
+## Command line
+
+```text
+gladaitor play  BOT_A BOT_B [--seed N] [--out replay.json[.gz]] [--rules rules.json] [--quiet]
+gladaitor show  REPLAY [--turn N] [--from N --to N] [--board]
+gladaitor verify REPLAY [REPLAY ...]
+gladaitor bench [--matches N] [--seed N]
+```
+
+A bot argument is `random` or `idle`, optionally followed by `:weapon[+shield]`
+(e.g. `random:spear+scutum`). Bot folders (`main.py` with `LOADOUT` and `act`) arrive with
+`loader.py` in M2. **`play` runs bot code in-process with no sandbox**, so only use it with
+bots you trust.
+
+Exit codes: 0 ok, 1 verify mismatch, 2 usage error, 3 bot load error.
+
+## Stub engine
+
+`from gladaitor_engine import stub as engine` provides the same functions with a fake
+`step`: moves are applied, HP drops randomly, and matches end on turn 120. Its observations
+and replays are schema-valid. Its replays do **not** verify against the real engine.
+
+## Errors
+
+`GladaitorError` is the base of `InvalidLoadoutError`, `InvalidRulesError`,
+`MatchOverError`, `InvalidStateError`, `ReplayMismatchError` (with `.turn` and `.path`) and
+`RulesMismatchError`. None of them is ever raised because of a bot's action.
