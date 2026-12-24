@@ -1,0 +1,4 @@
+# Keep text files LF everywhere so Linux and Windows CI see identical bytes.
+* text=auto eol=lf
+*.png binary
+*.ico binary
