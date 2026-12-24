@@ -12,7 +12,9 @@ from gladaitor_engine import (
     Event,
     EventData,
     EventKind,
+    InvalidRulesError,
     InvalidStateError,
+    MatchState,
     Pos,
     ReplayWriter,
     Rules,
@@ -25,7 +27,7 @@ from gladaitor_engine import (
     state_from_observation,
     step,
 )
-from gladaitor_engine.actions import WAIT
+from gladaitor_engine.actions import ATTACK, WAIT, Action, ActionType
 from gladaitor_engine.builtin_bots import IdleBot
 from gladaitor_engine.match import ask_bot
 
@@ -243,3 +245,89 @@ def test_replay_writer_enforces_its_call_order():
     ):
         with pytest.raises(RuntimeError, match="after finish"):
             call()
+
+
+@pytest.mark.parametrize("action", ALL_ACTIONS)
+def test_action_requires_enum_members(action):
+    with pytest.raises(TypeError):
+        Action(action.type.value, action.dir)
+    if action.type is ActionType.MOVE:
+        with pytest.raises(TypeError):
+            Action(action.type, action.dir.name)
+
+
+@pytest.mark.parametrize("dead", [True, False])
+def test_decoders_reject_terminal_state_without_outcome(dead):
+    state = new_match(GLAD, AXE, 0)
+    doc = state.to_json()
+    obs = observation(state, Side.B)
+    if dead:
+        doc["gladiators"][0]["hp"] = obs["enemy"]["hp"] = 0
+    else:
+        doc["turn"] = state.rules.max_turns
+        obs["turn"] = state.rules.max_turns + 1
+    with pytest.raises(InvalidStateError):
+        MatchState.from_json(doc, state.rules)
+    with pytest.raises(InvalidStateError):
+        state_from_observation(obs)
+
+
+def test_outcome_matches_state_and_allows_early_forfeit():
+    state = forfeit(new_match(GLAD, AXE, 0), [Side.A], "exit")
+    doc = state.to_json()
+    assert MatchState.from_json(doc, state.rules).to_json() == doc
+    for key, value in [("turn", 1), ("hp", [1, 1]), ("reason", "knockout"), ("winner", "X")]:
+        bad = copy.deepcopy(doc)
+        bad["outcome"][key] = value
+        with pytest.raises(InvalidStateError):
+            MatchState.from_json(bad, state.rules)
+
+
+@pytest.mark.parametrize("key", ["start_a", "start_b"])
+def test_rules_reject_boolean_coordinates(key):
+    with pytest.raises(InvalidRulesError):
+        Rules.from_json({key: [True, 2]})
+
+
+def test_hostile_class_and_repr_do_not_stop_match():
+    class Bad:
+        @property
+        def __class__(self):
+            raise RuntimeError("unavailable")
+
+        def __repr__(self):
+            raise SystemExit(1)
+
+    assert parse_action(Bad()) is None
+    action, note = ask_bot(_Bot(Bad), {})
+    assert action == WAIT and note["status"] == "invalid"
+
+
+def test_event_hash_respects_nested_mapping_equality():
+    first = EventData({"x": [{"n": True}], "y": -0.0})
+    second = EventData({"y": 0, "x": [{"n": 1.0}]})
+    assert first == second
+    assert len({first, second}) == 1
+
+
+@pytest.mark.parametrize(("hp_a", "hp_b"), [(14, 15), (14, 14), (13, 14)])
+def test_knockout_snapshots_round_trip(hp_a, hp_b):
+    state = make_state(glad(at=(5, 6), hp=hp_a), glad(at=(6, 6), hp=hp_b))
+    doc = step(state, ATTACK, ATTACK).state.to_json()
+    assert MatchState.from_json(doc, state.rules).to_json() == doc
+    doc["outcome"]["winner"] = "A" if hp_a == hp_b else None
+    with pytest.raises(InvalidStateError):
+        MatchState.from_json(doc, state.rules)
+
+
+def test_timeout_snapshot_checks_tiebreak_and_rejects_late_forfeit():
+    rules = Rules(max_turns=1, secondary_tiebreak="damage_dealt")
+    state = make_state(glad(at=(0, 0), damage_dealt=5), rules=rules)
+    doc = step(state, WAIT, WAIT).state.to_json()
+    assert MatchState.from_json(doc, rules).to_json() == doc
+    doc["outcome"]["winner"] = "B"
+    with pytest.raises(InvalidStateError):
+        MatchState.from_json(doc, rules)
+    doc["outcome"]["reason"] = "forfeit"
+    with pytest.raises(InvalidStateError):
+        MatchState.from_json(doc, rules)

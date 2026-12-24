@@ -13,7 +13,7 @@ from .actions import Action, parse_action
 from .config import Rules
 from .errors import InvalidStateError
 from .geometry import in_bounds
-from .result import MatchResult
+from .result import MatchResult, ResultReason, decide
 from .rng import Pcg32
 from .types import GiftKind, JSONObject, Loadout, Pos, Side, parse_loadout
 
@@ -175,9 +175,38 @@ class MatchState:
             raise InvalidStateError(f"turn must be in [0, {self.rules.max_turns}]")
         for glad in self.gladiators:
             self._check_gladiator(glad)
+        self._check_outcome()
         for gift in (self.floor_gift, self.incoming_gift):
             if gift is not None and not in_bounds(gift.pos, self.rules.board_size):
                 raise InvalidStateError(f"gift at {gift.pos} is off the board")
+
+    def _check_outcome(self) -> None:
+        """A running state must have a legal next turn. Forfeits may end it early."""
+        a, b = self.gladiators
+        hp = (a.hp, b.hp)
+        terminal = not a.alive or not b.alive or self.turn == self.rules.max_turns
+        outcome = self.outcome
+        if outcome is None:
+            if terminal:
+                raise InvalidStateError("a knockout or turn limit requires an outcome")
+            return
+        if outcome.turn != self.turn or outcome.hp != hp:
+            raise InvalidStateError("outcome turn or HP disagrees with the state")
+        if outcome.reason in (ResultReason.FORFEIT, ResultReason.DOUBLE_FORFEIT):
+            single = outcome.reason is ResultReason.FORFEIT
+            if terminal or single != (outcome.winner is not None):
+                raise InvalidStateError("invalid forfeit outcome")
+            return
+        if self.turn == 0 or not terminal:
+            raise InvalidStateError("match ended before a knockout or the turn limit")
+        # Start-of-turn HP is absent from a snapshot. Only replay verification can
+        # establish which side led before a double knockout. A tie or damage
+        # tiebreak requires equal starting HP, so the equal final pair works below.
+        if hp == (0, 0) and outcome.reason is ResultReason.DOUBLE_KNOCKOUT:
+            if outcome.winner is None or outcome.detail is not None:
+                raise InvalidStateError("invalid double knockout outcome")
+        elif outcome != decide(self, hp):
+            raise InvalidStateError("outcome disagrees with the win rules")
 
     def _check_gladiator(self, glad: Gladiator) -> None:
         # Decoded states (replays, observations) reach the phases, which assume these hold.

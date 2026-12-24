@@ -192,3 +192,10 @@ def test_folder_named_like_a_builtin_is_ambiguous(tmp_path, monkeypatch):
 def test_empty_builtin_loadout_parts_are_rejected(spec):
     with pytest.raises(BotLoadError):
         resolve_bot(spec, 1)
+
+
+def test_import_exit_is_a_load_error(tmp_path):
+    (tmp_path / "main.py").write_text("raise SystemExit(0)", encoding="utf-8")
+    with pytest.raises(BotLoadError, match="SystemExit"):
+        load_bot(tmp_path)
+    assert str(tmp_path) not in sys.path

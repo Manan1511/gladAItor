@@ -7,7 +7,6 @@ re-simulation to be rendered.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -15,6 +14,15 @@ from enum import StrEnum
 from . import _json
 from .errors import InvalidStateError
 from .types import JSONObject, JSONValue, Side
+
+
+def _freeze(value: JSONValue) -> object:
+    """Keep Python scalar equality and ignore key order at every mapping level."""
+    if isinstance(value, dict):
+        return frozenset((key, _freeze(item)) for key, item in value.items())
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    return value
 
 
 class EventData(Mapping[str, JSONValue]):
@@ -61,8 +69,8 @@ class EventData(Mapping[str, JSONValue]):
         return super().__eq__(other)
 
     def __hash__(self) -> int:
-        """Hash of the canonical JSON, consistent with ``__eq__``."""
-        return hash(json.dumps(self._items, sort_keys=True, separators=(",", ":")))
+        """Hash nested values consistently with Python mapping equality."""
+        return hash(_freeze(self._items))
 
     def __repr__(self) -> str:
         """Show the contents."""

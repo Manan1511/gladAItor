@@ -77,7 +77,7 @@ def _describe(value: object, render: Callable[[object], str]) -> str:
     """``render(value)``, which runs bot-defined ``__str__``/``__repr__``, without raising."""
     try:
         text = render(value)
-    except Exception:  # bot code: any failure just means the value cannot be shown
+    except (Exception, SystemExit):  # bot code: any failure just means the value cannot be shown
         return f"<unprintable {type(value).__name__}>"
     # A ``str`` subclass could override slicing; the note must be a plain string.
     return str.__str__(text) if isinstance(text, str) else f"<unprintable {type(value).__name__}>"

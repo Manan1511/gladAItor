@@ -28,7 +28,7 @@ from typing import Final
 
 from .builtin_bots import IdleBot, RandomBot
 from .errors import BotLoadError, InvalidLoadoutError
-from .match import Bot
+from .match import Bot, _describe
 from .types import JSONObject, JSONValue, parse_loadout
 
 BOT_ENTRY: Final = "main.py"
@@ -112,8 +112,10 @@ def _execute(entry: Path) -> ModuleType:
         sys.modules[name] = module
         try:
             spec.loader.exec_module(module)
-        except Exception as exc:  # any failure while importing the bot is a load error
-            raise BotLoadError(f"{entry} failed to import: {type(exc).__name__}: {exc}") from exc
+        except (Exception, SystemExit) as exc:
+            raise BotLoadError(
+                f"{entry} failed to import: {type(exc).__name__}: {_describe(exc, str)}"
+            ) from exc
         finally:
             sys.modules.pop(name, None)
     return module

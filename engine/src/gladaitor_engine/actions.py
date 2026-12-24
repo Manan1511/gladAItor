@@ -32,6 +32,10 @@ class Action:
 
     def __post_init__(self) -> None:
         """Enforce that exactly the ``move`` action has a direction."""
+        if not isinstance(self.type, ActionType):
+            raise TypeError("action type must be an ActionType")
+        if self.dir is not None and not isinstance(self.dir, Dir):
+            raise TypeError("action direction must be a Dir")
         if (self.type is ActionType.MOVE) != (self.dir is not None):
             raise ValueError(f"only move actions carry a direction: {self.type}, {self.dir}")
 
@@ -66,11 +70,10 @@ def parse_action(raw: object) -> Action | None:
         (unknown keys, wrong types and a missing or stray ``dir`` are all malformed). The
         caller decides what ``None`` means; ``play_match`` turns it into ``wait``.
     """
-    if not isinstance(raw, dict):
-        return None
     try:
-        return _parse_dict(raw)
-    except Exception:  # a key's own __eq__/__hash__ is bot code and may raise anything
+        # Even isinstance can execute a bot-defined __class__ property.
+        return _parse_dict(raw) if isinstance(raw, dict) else None
+    except (Exception, SystemExit):  # bot-defined equality and hashing can also fail
         return None
 
 

@@ -111,7 +111,10 @@ class Rules:
             if not (
                 isinstance(pos, tuple)
                 and len(pos) == 2
-                and all(isinstance(c, int) and 0 <= c < self.board_size for c in pos)
+                and all(
+                    isinstance(c, int) and not isinstance(c, bool) and 0 <= c < self.board_size
+                    for c in pos
+                )
             ):
                 raise InvalidRulesError(f"{name} must be an (x, y) tile on the board")
         if self.start_a == self.start_b:
