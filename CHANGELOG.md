@@ -13,6 +13,20 @@ tags named `engine-vX.Y.Z`.
 - Reject explicit null shields, missing replay headers and missing or extra null state fields.
 - Compare freshly generated replay JSON across the CI matrix for 300 seeds and regenerate
   all golden cases in check mode. Compression differences are excluded.
+- Edge cases at the API boundary:
+  - Bot helper isolation now covers namespace packages and compiled extensions.
+  - `parse_action` is total for hostile dict subclasses. `play_match` survives bots
+    whose output or exceptions cannot be printed, and bots that call `sys.exit()`.
+  - `new_match`, `step` and `forfeit` raise `TypeError` for wrongly typed input.
+  - States are range-checked, so decoded replays and observations cannot hold
+    off-board tiles, impossible HP or turns past the limit.
+  - `verify_replay` rejects unknown keys, invalid rules, and turns or forfeits after
+    the match ended. `load_replay` reports corrupt gzip and over-deep JSON.
+  - `ReplayWriter` enforces its call order and hands out copies.
+  - Events are immutable and hashable (`EventData`).
+  - The CLI validates seeds, counts and rules files, `show` reports malformed
+    replays, `verify` checks every file, and a bare `random`/`idle` that is also a
+    folder is an error.
 
 ### Added
 
@@ -23,6 +37,7 @@ tags named `engine-vX.Y.Z`.
 - CI:
   - an offline `pip install` check of the engine wheel on Windows, macOS and Linux
   - actions bumped to their Node 24 releases
+  - tests also run on Python 3.13
 - `docs/perf-baseline.md`: the speed baseline for v0.1.0. All §9 targets are met without
   optimisation.
 

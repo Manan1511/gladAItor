@@ -26,16 +26,16 @@ print(ge.result(state).to_json())
 
 | Function | Contract |
 | --- | --- |
-| `new_match(loadout_a, loadout_b, seed, *, rules=DEFAULT_RULES) -> MatchState` | Turn-0 state. `seed` must be an int in `[0, 2**63)`. |
+| `new_match(loadout_a, loadout_b, seed, *, rules=DEFAULT_RULES) -> MatchState` | Turn-0 state. `seed` must be an int in `[0, 2**63)`: `TypeError` for other types (`bool` included), `ValueError` out of range. |
 | `legal_moves(state, side) -> tuple[Action, ...]` | Legal actions for the next turn in canonical order. Empty once the match is over. |
-| `step(state, move_a, move_b) -> StepResult` | Resolves turn `state.turn + 1`. **Pure**: never modifies `state`. Not-legal-now actions become `wait` with an `illegal_action` event. Raises `MatchOverError` on a finished match. `StepResult` is a named tuple `(state, events)`. |
+| `step(state, move_a, move_b) -> StepResult` | Resolves turn `state.turn + 1`. **Pure**: never modifies `state`. Not-legal-now actions become `wait` with an `illegal_action` event. Raises `MatchOverError` on a finished match, and `TypeError` if a move is not an `Action` (decode bot JSON with `parse_action`). `StepResult` is a named tuple `(state, events)`. |
 | `observation(state, side) -> dict` | The bot's view (see the schema). Fresh objects every call. |
-| `state_from_observation(obs, *, rules=DEFAULT_RULES) -> MatchState` | For look-ahead bots (R25). Uses a dummy PRNG, so stepping the result is exact **except** the tile and kind of a gift newly announced during the stepped turn. Raises `RulesMismatchError` if `obs` came from other rules. |
+| `state_from_observation(obs, *, rules=DEFAULT_RULES) -> MatchState` | For look-ahead bots (R25). Uses a dummy PRNG, so stepping the result is exact **except** the tile and kind of a gift newly announced during the stepped turn. Raises `RulesMismatchError` if `obs` came from other rules, and `InvalidStateError` if it describes an impossible state. |
 | `result(state) -> MatchResult \| None` | `None` while running. |
-| `forfeit(state, sides, reason) -> MatchState` | Ends the match. One side: the other wins (`forfeit`). Both: no winner (`double_forfeit`). `reason` is kept as `MatchResult.detail`. |
-| `parse_action(raw) -> Action \| None` | **Total**: never raises. `None` means malformed; the caller decides (normally `wait`). |
+| `forfeit(state, sides, reason) -> MatchState` | Ends the match. One side: the other wins (`forfeit`). Both: no winner (`double_forfeit`). `reason` is kept as `MatchResult.detail`. `sides` must be `Side` members (`TypeError` otherwise). |
+| `parse_action(raw) -> Action \| None` | **Total**: never raises, even for dict subclasses or keys with hostile `__eq__`. `None` means malformed; the caller decides (normally `wait`). |
 | `parse_loadout(raw) -> Loadout` | Raises `InvalidLoadoutError`. |
-| `play_match(bot_a, bot_b, seed, *, rules=..., replay=None) -> MatchResult` | In-process loop for **trusted** bots (tests, local play). Malformed output → `wait` + `invalid` note; an exception → `wait` + `crash` note. |
+| `play_match(bot_a, bot_b, seed, *, rules=..., replay=None) -> MatchResult` | In-process loop for **trusted** bots (tests, local play). Malformed output → `wait` + `invalid` note; an exception or `sys.exit()` → `wait` + `crash` note. Bot-defined `__repr__`/`__str__` that raise are survived. `KeyboardInterrupt` still stops the match. |
 
 `Bot` is a protocol: a `loadout` mapping (loadout JSON) and `act(observation) -> object`.
 Built-in bots for testing are `RandomBot(seed, loadout=...)` (uniform over legal moves,
@@ -56,7 +56,9 @@ def act(observation):
 ```
 
 - Import sibling Python modules and packages at the **top** of `main.py`. Each folder
-  gets fresh helper imports during loading. The loader restores the process import path
+  gets fresh helper imports during loading. That covers `.py` files, packages with or
+  without `__init__.py`, and compiled extensions, even when two bots use the same
+  helper names or a helper shadows a standard-library module. The loader restores the process import path
   and module cache afterwards, so lazy sibling imports inside `act` are unsupported.
   Load bots before starting unrelated threads that import modules.
 - It raises `BotLoadError` if:
@@ -83,7 +85,9 @@ def act(observation):
 ## Events
 
 `step` returns `Event(kind, turn, side, data)` objects in resolution order. Their JSON form
-is flat: `{"kind", "turn", "side"?, ...data}`.
+is flat: `{"kind", "turn", "side"?, ...data}`. Events are immutable and hashable:
+`data` is a read-only `EventData` mapping that compares equal to a plain `dict` and
+returns a copy of each value, so changing what you read never changes the event.
 
 | Kind | Side | Data |
 | --- | --- | --- |
@@ -130,8 +134,14 @@ A runner drives the writer itself:
 3. `record_forfeit(state, sides, reason)`, if it ends the match that way
 4. `finish(state)`
 
+Calls out of this order raise `RuntimeError`: nothing can be recorded before `start`,
+no turn after a forfeit, and nothing after `finish`. `to_json()` returns a copy.
+
 `moves` are the normalised actions actually fed to `step`. `meta` and `notes` are ignored by
-`verify_replay`. Saved files are byte-reproducible, including `.gz`.
+`verify_replay`. It accepts only the keys the replay schema allows, and raises
+`InvalidStateError` for a malformed document, invalid embedded rules, or turns or a
+forfeit recorded after the match ended. `load_replay` raises `InvalidStateError` for
+files that are not valid gzip or JSON. Saved files are byte-reproducible, including `.gz`.
 
 ## Command line
 
@@ -143,10 +153,14 @@ gladaitor bench [--matches N] [--seed N]
 ```
 
 A bot argument is either a bot folder path, or `random` or `idle` optionally followed by
-`:weapon[+shield]` (e.g. `random:spear+scutum`). **`play` runs bot code in-process with no
+`:weapon[+shield]` (e.g. `random:spear+scutum`). A bot folder that is itself named
+`random` or `idle` must be written as a path (`./random`); the bare name is then an
+error rather than a guess. **`play` runs bot code in-process with no
 sandbox**, so only use it with bots you trust.
 
-Exit codes: 0 ok, 1 verify mismatch, 2 usage error, 3 bot load error.
+Exit codes: 0 ok, 1 verify mismatch, 2 usage error or unreadable input, 3 bot load
+error. Bad arguments, rules files and replays get a one-line error, never a traceback.
+`verify` checks every file it is given and exits with the worst status seen.
 
 ## Stub engine
 

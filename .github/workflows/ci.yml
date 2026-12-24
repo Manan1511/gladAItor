@@ -42,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.11", "3.12"]
+        python: ["3.11", "3.12", "3.13"]
         hashseed: ["0", "12345"] # behaviour must not depend on hash order
     runs-on: ${{ matrix.os }}
     env:
@@ -72,11 +72,11 @@ jobs:
         with:
           pattern: replays-*
           path: manifests
-      - name: Compare 300 fresh replays across all eight test jobs
+      - name: Compare 300 fresh replays across all twelve test jobs
         shell: bash
         run: |
           files=(manifests/replays-*/replay-checksums.txt)
-          test "${#files[@]}" -eq 8
+          test "${#files[@]}" -eq 12
           test "$(wc -l < "${files[0]}")" -eq 300
           for file in "${files[@]:1}"; do
             diff -u "${files[0]}" "$file"
