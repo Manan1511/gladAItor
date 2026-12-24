@@ -8,6 +8,15 @@ tags named `engine-vX.Y.Z`.
 
 ### Fixed
 
+- Cap rules values (board 99, turns 10,000, other integers 1,000,000), so a
+  mistyped rules file cannot stall gift draws or make a match run forever.
+- `step` (real and stub) re-checks its input state, so a state changed in place
+  cannot be played. `MatchState.validate()` is public. A helmet with absorb left
+  cannot have expired.
+- `observation`, `legal_moves` and `new_match` raise `TypeError` for wrongly typed
+  arguments.
+- `ReplayWriter` checks `meta` and `notes` when given; replays are saved atomically
+  with normal file permissions; `play` checks `--out` before playing.
 - Require enum members for actions and integer coordinates for starting tiles.
 - Reject inconsistent terminal states and observations while preserving early forfeits.
 - Handle bot import exits and failures in bot-defined type checks and formatting.
