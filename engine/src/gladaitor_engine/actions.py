@@ -68,15 +68,25 @@ def parse_action(raw: object) -> Action | None:
     """
     if not isinstance(raw, dict):
         return None
-    kind = raw.get("type")
+    try:
+        return _parse_dict(raw)
+    except Exception:  # a key's own __eq__/__hash__ is bot code and may raise anything
+        return None
+
+
+def _parse_dict(raw: dict[object, object]) -> Action | None:
+    # ``dict.get``/``dict.__len__`` rather than the methods: a bot's dict subclass may
+    # override them.
+    kind = dict.get(raw, "type")
     if not isinstance(kind, str) or kind not in _TYPES:
         return None
     action_type = _TYPES[kind]
+    size = dict.__len__(raw)
     if action_type is ActionType.MOVE:
-        direction = raw.get("dir")
-        if len(raw) != 2 or not isinstance(direction, str) or direction not in _DIRS:
+        direction = dict.get(raw, "dir")
+        if size != 2 or not isinstance(direction, str) or direction not in _DIRS:
             return None
         return Action(action_type, _DIRS[direction])
-    if len(raw) != 1:
+    if size != 1:
         return None
     return Action(action_type)

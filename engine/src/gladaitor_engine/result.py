@@ -85,12 +85,19 @@ def forfeit(state: MatchState, sides: Collection[Side], reason: str) -> MatchSta
     ``reason`` (for example ``"3_crashes"``) is kept as the result's ``detail``.
 
     Raises:
+        TypeError: If a side is not a :class:`Side` or ``reason`` is not a string.
         MatchOverError: If the match has already ended.
         ValueError: If ``sides`` is empty.
     """
+    chosen = tuple(sides)
+    bad = [s for s in chosen if not isinstance(s, Side)]
+    if bad:
+        raise TypeError(f"forfeit sides must be Side members, got {bad!r}")
+    if not isinstance(reason, str):
+        raise TypeError(f"forfeit reason must be a string, got {type(reason).__name__}")
     if state.outcome is not None:
         raise MatchOverError("cannot forfeit a match that has already ended")
-    losers = set(sides)
+    losers = set(chosen)
     if not losers:
         raise ValueError("forfeit needs at least one side")
     a, b = state.gladiators

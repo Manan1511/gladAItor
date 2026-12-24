@@ -6,9 +6,18 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from .errors import InvalidStateError
-from .types import JSONObject, Pos
+from .types import JSONObject, JSONValue, Pos
 
 T = TypeVar("T")
+
+
+def copy_value(value: JSONValue) -> JSONValue:
+    """Deep-copy a JSON value (much cheaper than :func:`copy.deepcopy` for small values)."""
+    if isinstance(value, list):
+        return [copy_value(v) for v in value]
+    if isinstance(value, dict):
+        return {k: copy_value(v) for k, v in value.items()}
+    return value
 
 
 def as_object(raw: object, what: str) -> JSONObject:
@@ -16,6 +25,19 @@ def as_object(raw: object, what: str) -> JSONObject:
     if not isinstance(raw, dict):
         raise InvalidStateError(f"{what} must be a JSON object, got {type(raw).__name__}")
     return raw
+
+
+def check_keys(
+    obj: JSONObject, what: str, required: frozenset[str], optional: frozenset[str] = frozenset()
+) -> None:
+    """Raise unless ``obj`` has every ``required`` key and nothing outside both sets."""
+    keys = obj.keys()
+    missing = sorted(required - keys)
+    if missing:
+        raise InvalidStateError(f"{what} is missing {missing}")
+    unknown = sorted(keys - required - optional)
+    if unknown:
+        raise InvalidStateError(f"{what} has unknown keys {unknown}")
 
 
 def get_int(obj: JSONObject, key: str) -> int:

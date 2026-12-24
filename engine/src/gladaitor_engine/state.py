@@ -12,6 +12,7 @@ from . import _json
 from .actions import Action, parse_action
 from .config import Rules
 from .errors import InvalidStateError
+from .geometry import in_bounds
 from .result import MatchResult
 from .rng import Pcg32
 from .types import GiftKind, JSONObject, Loadout, Pos, Side, parse_loadout
@@ -170,26 +171,55 @@ class MatchState:
             raise InvalidStateError("gladiators must be ordered (A, B)")
         if a.pos == b.pos:
             raise InvalidStateError("gladiators cannot share a tile")
-        if self.turn < 0:
-            raise InvalidStateError("turn must be >= 0")
+        if not 0 <= self.turn <= self.rules.max_turns:
+            raise InvalidStateError(f"turn must be in [0, {self.rules.max_turns}]")
+        for glad in self.gladiators:
+            self._check_gladiator(glad)
+        for gift in (self.floor_gift, self.incoming_gift):
+            if gift is not None and not in_bounds(gift.pos, self.rules.board_size):
+                raise InvalidStateError(f"gift at {gift.pos} is off the board")
+
+    def _check_gladiator(self, glad: Gladiator) -> None:
+        # Decoded states (replays, observations) reach the phases, which assume these hold.
+        rules, side = self.rules, glad.side.name
+        if not in_bounds(glad.pos, rules.board_size):
+            raise InvalidStateError(f"gladiator {side} at {glad.pos} is off the board")
+        if glad.max_hp != rules.max_hp(glad.loadout):
+            raise InvalidStateError(
+                f"gladiator {side} max_hp {glad.max_hp} != {rules.max_hp(glad.loadout)} "
+                "for its loadout"
+            )
+        if not 0 <= glad.hp <= glad.max_hp:
+            raise InvalidStateError(f"gladiator {side} hp {glad.hp} not in [0, {glad.max_hp}]")
+        if not 0 <= glad.helmet_absorb <= rules.helmet_absorb:
+            raise InvalidStateError(
+                f"gladiator {side} helmet_absorb {glad.helmet_absorb} not in "
+                f"[0, {rules.helmet_absorb}]"
+            )
+        if min(glad.guard_streak, glad.damage_dealt) < 0:
+            raise InvalidStateError(f"gladiator {side} counters must be >= 0")
 
     def glad(self, side: Side) -> Gladiator:
         """The gladiator playing ``side``."""
         return self.gladiators[side]
 
     def copy(self) -> MatchState:
-        """Independent copy. ``rules``, gifts and the outcome are immutable and shared."""
+        """Independent copy. ``rules``, gifts and the outcome are immutable and shared.
+
+        Skips ``__post_init__``: a copy of a valid state is valid, and ``step`` copies on
+        every turn.
+        """
         a, b = self.gladiators
-        return MatchState(
-            self.rules,
-            self.seed,
-            self.turn,
-            (a.copy(), b.copy()),
-            self.rng.copy(),
-            self.floor_gift,
-            self.incoming_gift,
-            self.outcome,
-        )
+        new = object.__new__(MatchState)
+        new.rules = self.rules
+        new.seed = self.seed
+        new.turn = self.turn
+        new.gladiators = (a.copy(), b.copy())
+        new.rng = self.rng.copy()
+        new.floor_gift = self.floor_gift
+        new.incoming_gift = self.incoming_gift
+        new.outcome = self.outcome
+        return new
 
     def to_json(self) -> JSONObject:
         """Encode the full state. ``rules`` are stored once per replay, not per state."""

@@ -25,8 +25,13 @@ def step(state: MatchState, move_a: Action, move_b: Action) -> StepResult:
     Not-legal-now actions become ``wait`` with an ``illegal_action`` event (R11).
 
     Raises:
+        TypeError: If a move is not an :class:`Action` (decode bot JSON with
+            ``parse_action`` first).
         MatchOverError: If the match has already ended.
     """
+    for move in (move_a, move_b):
+        if not isinstance(move, Action):
+            raise TypeError(f"moves must be Action objects, got {type(move).__name__}")
     if state.outcome is not None:
         raise MatchOverError(f"match already ended on turn {state.outcome.turn}")
     turn = state.turn + 1

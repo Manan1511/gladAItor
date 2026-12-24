@@ -6,7 +6,7 @@ process, clock and sandbox.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final, Protocol
 
 from .actions import WAIT, Action, parse_action
@@ -43,6 +43,8 @@ def new_match(
     """Create the turn-0 state.
 
     Raises:
+        TypeError: If ``seed`` is not an ``int`` (``bool`` included, since it would not
+            survive a replay round trip).
         ValueError: If ``seed`` is not in ``[0, 2**63)``.
     """
     hp_a, hp_b = rules.max_hp(loadout_a), rules.max_hp(loadout_b)
@@ -60,12 +62,25 @@ def ask_bot(bot: Bot, obs: JSONObject) -> tuple[Action, JSONObject]:
     """
     try:
         raw = bot.act(obs)
-    except Exception as exc:
-        return WAIT, {"status": "crash", "error": f"{type(exc).__name__}: {exc}"[:_NOTE_CHARS]}
+    # ``sys.exit()`` in a bot is a crash, not a request to stop the match runner. Only
+    # KeyboardInterrupt still propagates, so Ctrl-C keeps working.
+    except (Exception, SystemExit) as exc:
+        error = f"{type(exc).__name__}: {_describe(exc, str)}"
+        return WAIT, {"status": "crash", "error": error[:_NOTE_CHARS]}
     action = parse_action(raw)
     if action is None:
-        return WAIT, {"status": "invalid", "raw": repr(raw)[:_NOTE_CHARS]}
+        return WAIT, {"status": "invalid", "raw": _describe(raw, repr)[:_NOTE_CHARS]}
     return action, {"status": "ok"}
+
+
+def _describe(value: object, render: Callable[[object], str]) -> str:
+    """``render(value)``, which runs bot-defined ``__str__``/``__repr__``, without raising."""
+    try:
+        text = render(value)
+    except Exception:  # bot code: any failure just means the value cannot be shown
+        return f"<unprintable {type(value).__name__}>"
+    # A ``str`` subclass could override slicing; the note must be a plain string.
+    return str.__str__(text) if isinstance(text, str) else f"<unprintable {type(value).__name__}>"
 
 
 def play_match(

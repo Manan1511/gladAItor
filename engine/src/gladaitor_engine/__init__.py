@@ -16,7 +16,7 @@ from .errors import (
     ReplayMismatchError,
     RulesMismatchError,
 )
-from .events import Event, EventKind
+from .events import Event, EventData, EventKind
 from .legal import legal_moves
 from .loader import FolderBot, load_bot
 from .match import Bot, new_match, play_match
@@ -50,6 +50,7 @@ __all__ = [
     "BotLoadError",
     "Dir",
     "Event",
+    "EventData",
     "EventKind",
     "FolderBot",
     "Gift",
