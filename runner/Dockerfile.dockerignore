@@ -1,0 +1,3 @@
+**
+!engine/src/gladaitor_engine/**/*.py
+!runner/src/gladaitor_runner/**/*.py

@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gladaitor-runner"
+version = "0.1.0"
+description = "Trusted subprocess protocol worker for GladAItor bots."
+requires-python = ">=3.11"
+dependencies = ["gladaitor-engine"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gladaitor_runner"]
