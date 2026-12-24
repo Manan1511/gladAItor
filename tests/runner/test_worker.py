@@ -85,3 +85,56 @@ def test_stdin_eof_after_startup_is_a_clean_exit():
         "type": "ready",
         "loadout": {"weapon": "spear", "shield": "scutum"},
     }
+
+
+def test_complete_short_writes_and_zero_progress():
+    import pytest
+
+    from gladaitor_runner.worker import _write
+
+    class Short:
+        def __init__(self):
+            self.data = bytearray()
+            self.size = 2
+
+        def write(self, data):
+            chunk = data[: self.size]
+            self.data.extend(chunk)
+            return len(chunk)
+
+        def flush(self):
+            pass
+
+    stream = Short()
+    _write(stream, b"example\n")
+    assert stream.data == b"example\n"
+    stream.size = 0
+    with pytest.raises(BrokenPipeError):
+        _write(stream, b"example\n")
+
+
+def test_exact_limit_without_newline_fails_before_eof():
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-I",
+            "-u",
+            "-m",
+            "gladaitor_runner.worker",
+            "--bot",
+            str(BOTS / "stateful"),
+            "--max-message-bytes",
+            "128",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as p:
+        try:
+            p.stdin.write(b"x" * 128)
+            p.stdin.flush()
+            assert p.wait(timeout=5) == 2
+            assert b"byte limit" in p.stderr.read()
+        finally:
+            if p.poll() is None:
+                p.kill()
