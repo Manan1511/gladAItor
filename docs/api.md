@@ -55,7 +55,10 @@ def act(observation):
     return observation["legal_moves"][0]
 ```
 
-- Helper modules next to `main.py` can be imported at the **top** of `main.py`.
+- Import sibling Python modules and packages at the **top** of `main.py`. Each folder
+  gets fresh helper imports during loading. The loader restores the process import path
+  and module cache afterwards, so lazy sibling imports inside `act` are unsupported.
+  Load bots before starting unrelated threads that import modules.
 - It raises `BotLoadError` if:
   - there is no `main.py`
   - `main.py` fails to import

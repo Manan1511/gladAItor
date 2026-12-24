@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from types import ModuleType
 from typing import Final
 
@@ -32,6 +33,7 @@ BOT_ENTRY: Final = "main.py"
 BUILTIN_BOTS: Final = ("random", "idle")
 _DEFAULT_LOADOUT: Final[Mapping[str, JSONValue]] = {"weapon": "gladius", "shield": "parma"}
 _module_ids = itertools.count()
+_import_lock = RLock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,12 +51,27 @@ class FolderBot:
 
 @contextmanager
 def _importable_from(folder: Path) -> Iterator[None]:
-    """Let ``main.py`` import helper modules next to it while it is being executed."""
-    sys.path.insert(0, str(folder))
-    try:
-        yield
-    finally:
-        sys.path.remove(str(folder))
+    """Temporarily isolate sibling imports, including cached package submodules."""
+    roots = {
+        path.stem if path.is_file() else path.name
+        for path in folder.iterdir()
+        if path.suffix == ".py" or (path.is_dir() and (path / "__init__.py").is_file())
+    }
+
+    def local_names() -> list[str]:
+        return [name for name in tuple(sys.modules) if name.partition(".")[0] in roots]
+
+    # These interpreter-wide changes must not overlap another folder load.
+    with _import_lock:
+        saved = {name: sys.modules.pop(name) for name in local_names()}
+        sys.path.insert(0, str(folder))
+        try:
+            yield
+        finally:
+            sys.path.remove(str(folder))
+            for name in local_names():
+                del sys.modules[name]
+            sys.modules.update(saved)
 
 
 def _execute(entry: Path) -> ModuleType:
@@ -65,10 +82,14 @@ def _execute(entry: Path) -> ModuleType:
         raise BotLoadError(f"{entry} cannot be loaded as a Python module")
     module = importlib.util.module_from_spec(spec)
     with _importable_from(entry.parent):
+        # Dataclasses resolve postponed annotations through the defining module.
+        sys.modules[name] = module
         try:
             spec.loader.exec_module(module)
         except Exception as exc:  # any failure while importing the bot is a load error
             raise BotLoadError(f"{entry} failed to import: {type(exc).__name__}: {exc}") from exc
+        finally:
+            sys.modules.pop(name, None)
     return module
 
 

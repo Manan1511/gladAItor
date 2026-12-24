@@ -64,3 +64,50 @@ def test_cli_plays_bot_folders(capsys):
     assert main(["play", str(BOTS / "spear_bot"), "random", "--quiet"]) == EXIT_OK
     assert main(["play", str(BOTS / "broken_import"), "random"]) == EXIT_BOT_LOAD
     assert "failed to import" in capsys.readouterr().err
+
+
+def test_folder_helpers_are_private_even_with_cached_names(tmp_path, monkeypatch):
+    from types import ModuleType
+
+    original = ModuleType("strategy")
+    monkeypatch.setitem(sys.modules, "strategy", original)
+    bots = []
+    for action in ("attack", "wait"):
+        folder = tmp_path / action
+        folder.mkdir()
+        (folder / "strategy.py").write_text(f"choice = {action!r}", encoding="utf8")
+        (folder / "main.py").write_text(
+            "import strategy\nLOADOUT = {'weapon':'axe'}\n"
+            "def act(obs): return {'type': strategy.choice}\n",
+            encoding="utf8",
+        )
+        bots.append(load_bot(folder))
+        assert sys.modules["strategy"] is original
+    assert [bot.act({}) for bot in bots] == [{"type": "attack"}, {"type": "wait"}]
+
+
+def test_dataclass_with_postponed_annotations(tmp_path):
+    (tmp_path / "main.py").write_text(
+        "from __future__ import annotations\nfrom dataclasses import dataclass\n"
+        "@dataclass\nclass Config:\n    choice: str = 'wait'\n"
+        "LOADOUT = {'weapon':'axe'}\ndef act(obs): return {'type': Config().choice}\n",
+        encoding="utf8",
+    )
+    assert load_bot(tmp_path).act({}) == {"type": "wait"}
+
+
+def test_failed_import_cleans_up_package_and_entry(tmp_path):
+    package = tmp_path / "bot_helpers"
+    package.mkdir()
+    (package / "__init__.py").write_text("from . import nested", encoding="utf8")
+    (package / "nested.py").touch()
+    (tmp_path / "main.py").write_text(
+        "import bot_helpers\nraise RuntimeError('oops')", encoding="utf8"
+    )
+    before = set(sys.modules)
+    with pytest.raises(BotLoadError, match="oops"):
+        load_bot(tmp_path)
+    assert not any(
+        name.startswith(("bot_helpers", "_gladaitor_bot_")) for name in set(sys.modules) - before
+    )
+    assert str(tmp_path) not in sys.path
