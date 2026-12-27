@@ -1,3 +1,5 @@
 **
 !engine/src/gladaitor_engine/**/*.py
+!kit/src/gladaitor_kit/**/*.py
+!kit/src/gladaitor_kit/data/*.json
 !runner/src/gladaitor_runner/**/*.py
