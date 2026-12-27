@@ -88,7 +88,13 @@ def test_extract_with_exact_budget(tmp_path, method, streamed):
     ],
 )
 def test_rejects_unsafe_path(tmp_path, name):
-    data = make_zip([("main.py", MAIN), (name, b"bad")])
+    written_name = name.replace("\\", "/")
+    data = make_zip([("main.py", MAIN), (written_name, b"bad")])
+    if written_name != name:
+        # zipfile normalizes Windows separators. Patch both on-disk filename fields.
+        encoded = written_name.encode("ascii")
+        assert data.count(encoded) == 2
+        data = data.replace(encoded, name.encode("ascii"))
     with pytest.raises(SubmissionError, match="unsupported ZIP path"):
         inspect_zip(data, ArchiveLimits(), tmp_path / "stage")
     assert not (tmp_path / "stage").exists()
