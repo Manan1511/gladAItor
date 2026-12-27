@@ -1,0 +1,30 @@
+name: Windows runner EOF diagnostics
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-eof-diagnostics.yml
+      - tests/runner/test_process.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eof:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --frozen --all-groups
+      - name: Compare launcher, direct interpreter, and explicitly owned pipe
+        run: >-
+          uv run --frozen python -X dev -m pytest -vv tests/runner/test_process.py
+          -k "crash_or_unexpected_eof or reports_eof_without_os_pipe or live_eof_with_owned_pipe"
