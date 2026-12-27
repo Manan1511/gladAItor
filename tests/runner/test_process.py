@@ -163,10 +163,40 @@ async def test_timeout_includes_flushing_stdin(monkeypatch):
     await assert_closed(bot)
 
 
-@pytest.mark.parametrize("action", ["os._exit(23)", "os.close(1)\ntime.sleep(60)"])
+CLOSE_STDOUT = """
+if sys.platform == 'win32':
+    import msvcrt, _winapi
+    crt_stdout = msvcrt.get_osfhandle(1)
+    native_stdout = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
+    os.close(1)
+    if native_stdout != crt_stdout:
+        _winapi.CloseHandle(native_stdout)
+else:
+    os.close(1)
+print('stdout closed, peer alive', file=sys.stderr, flush=True)
+time.sleep(60)
+"""
+
+
+@pytest.mark.parametrize("action", ["os._exit(23)", CLOSE_STDOUT], ids=["crash", "live-eof"])
 @run_async
 async def test_crash_or_unexpected_eof(monkeypatch, action):
+    # Windows can have distinct CRT and native standard-output handles.
+    # Close both in the fixture to generate EOF without terminating the peer.
     bot = fake_peer(monkeypatch, READY + "sys.stdin.readline()\n" + action, shutdown_timeout=0.1)
+    read_frame = bot._read_frame
+
+    async def checked_read_frame(proc):
+        try:
+            return await read_frame(proc)
+        except WorkerExitedError as exc:
+            if action == CLOSE_STDOUT:
+                assert str(exc) == "unexpected EOF from worker"
+                await wait_for_log(bot, "stdout closed, peer alive")
+                assert proc.returncode is None
+            raise
+
+    monkeypatch.setattr(bot, "_read_frame", checked_read_frame)
     await bot.start()
     with pytest.raises(WorkerExitedError):
         await bot.request_action({})
