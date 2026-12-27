@@ -48,4 +48,5 @@ These changes were made during implementation. None of them changes a rule.
 
 - Balance changes after the rules lock go through the plan's §12 process. `rules_hash`
   changes automatically, so old replays fail `verify` under new rules on purpose.
-- The fire values (R20: interval 15, damage 5) are placeholders until Person 2's balance run.
+- The fire values (R20) were placeholders until the balance run; ADR 0002 sets the ring
+  interval to 10 and keeps the damage at 5.

@@ -27,7 +27,7 @@ down (R12):
 | Weapon | Damage | Reach | Special | HP | Shield |
 | --- | --- | --- | --- | --- | --- |
 | Gladius | 14 | 1 | **Lunge** (cooldown 4) | 100 | parma or scutum |
-| Spear | 8 | 1–2 in a straight line, pushes | **Brace** (12 damage, cooldown 5) | 100 | parma or scutum |
+| Spear | 8 | 1–2 in a straight line, pushes | **Brace** (6 damage, cooldown 5) | 100 | parma or scutum |
 | Axe | 24, then 1 turn of recovery | 1 | none | 130 | none (two-handed) |
 
 | Shield | Guard blocks | Extra |
@@ -105,7 +105,7 @@ cancelled (`push_blocked`). Pushes do no extra damage.
 ### 7.3 Spear brace (R9)
 
 Brace replaces the attack for one turn. An enemy that **moves** this turn and ends
-orthogonally adjacent to the bracing spear takes **12** damage and its move is cancelled
+orthogonally adjacent to the bracing spear takes **6** damage and its move is cancelled
 (it goes back to its start tile). This also cancels a **lunge completely**: no step, no
 strike. Brace gets no laurel bonus. Cooldown 5: used on turn t, usable again on turn t + 5.
 
@@ -169,10 +169,12 @@ its full absorption on the next turn. Picking up a gift you already have
 
 ## 10. Fire (R20)
 
-> **Placeholder numbers.** The doc gives the start turn only. The ring interval and damage
-> must be confirmed by Person 2's balance runs.
+The doc gives the start turn only. The ring interval (10) and damage (5) were set by the
+Dec 28 balance runs ([ADR 0002](adr/0002-balance-pass-1.md)): 90% of matches end by turn 135,
+close to the doc's 132.
 
-Ring k (0 = the outer edge) burns from turn `80 + 15 × k`. The centre tile never burns. A
+Ring k (0 = the outer edge) burns from turn `80 + 10 × k`, so only the centre is safe from
+turn 130. The centre tile never burns. A
 living gladiator standing on a burning tile at the end of a turn takes **5** damage (through
 the helmet, ignoring blocks). A floor gift on a burning tile is destroyed.
 

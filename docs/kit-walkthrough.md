@@ -79,7 +79,7 @@ gladaitor show game.json --turn 20 --board
 `gladaitor show` prints the board, HP and events for any turn, so you can see why you
 lost. Ideas that work:
 
-- **Stay out of the fire.** From turn 80 the outer ring burns, and every 15 turns another
+- **Stay out of the fire.** From turn 80 the outer ring burns, and every 10 turns another
   ring catches fire. Standing on a burning tile costs 5 HP a turn.
 - **Use your reach.** A spear hits from 2 tiles in a straight line and pushes the target
   back. The gladius lunge steps in and strikes in the same turn.

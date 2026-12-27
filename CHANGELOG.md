@@ -6,6 +6,16 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
+### Changed
+
+- Balance pass 1 ([ADR 0002](docs/adr/0002-balance-pass-1.md)), from the first balance runs
+  on the real engine. `rules_hash` changes, so replays recorded under the old defaults fail
+  `verify`. The golden replays are regenerated.
+  - `brace_damage` 12 → 6: the axe won 42% overall and 17% against a spear with a parma.
+    It now wins 48%, and the worst single matchup is 31%.
+  - `fire_ring_interval` 15 → 10 (the placeholder is now confirmed, and `fire_damage` stays
+    5): 90% of matches end by turn 135, not 158. The doc measured 132.
+
 ### Fixed
 
 - `load_bot` now invalidates the import caches before the bot folder joins `sys.path`.

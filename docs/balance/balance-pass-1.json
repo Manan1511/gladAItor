@@ -1,0 +1,110 @@
+{
+  "changed_rules": {},
+  "checks": {
+    "dominant_picks": true,
+    "gift:bread": true,
+    "gift:helmet": true,
+    "gift:laurel": true,
+    "pair:axe": true,
+    "pair:gladius+parma": true,
+    "pair:gladius+scutum": true,
+    "pair:spear+parma": true,
+    "pair:spear+scutum": true,
+    "side_a": true,
+    "trick_vs_hybrid:camper": true,
+    "trick_vs_hybrid:gift_hunter": true,
+    "trick_vs_hybrid:kiter": true,
+    "trick_vs_hybrid:runner": true,
+    "trick_vs_hybrid:turtle": true,
+    "weapon:axe": true,
+    "weapon:gladius": true,
+    "weapon:spear": true
+  },
+  "doc_results": {
+    "gift:bread": 11,
+    "gift:helmet": 8,
+    "gift:laurel": 2,
+    "side_a": 55,
+    "trick:camper": 48,
+    "trick:gift_hunter": 48,
+    "trick:kiter": 9,
+    "trick:plain": 46,
+    "trick:runner": 44,
+    "trick:turtle": 14,
+    "weapon:axe": 50,
+    "weapon:gladius": 52,
+    "weapon:spear": 48,
+    "worst_matchup": 27
+  },
+  "games": 1800,
+  "match_length": {
+    "median": 101.0,
+    "p90": 135.0,
+    "ties": 16.166666666666668
+  },
+  "matchups": {
+    "axe": {
+      "axe": 50.0,
+      "gladius+parma": 51.87500000000001,
+      "gladius+scutum": 53.75,
+      "spear+parma": 35.0,
+      "spear+scutum": 44.375
+    },
+    "gladius+parma": {
+      "axe": 48.125,
+      "gladius+parma": 50.0,
+      "gladius+scutum": 64.375,
+      "spear+parma": 55.00000000000001,
+      "spear+scutum": 59.375
+    },
+    "gladius+scutum": {
+      "axe": 46.25,
+      "gladius+parma": 35.625,
+      "gladius+scutum": 50.0,
+      "spear+parma": 51.24999999999999,
+      "spear+scutum": 53.125
+    },
+    "spear+parma": {
+      "axe": 65.0,
+      "gladius+parma": 45.0,
+      "gladius+scutum": 48.75,
+      "spear+parma": 50.0,
+      "spear+scutum": 45.0
+    },
+    "spear+scutum": {
+      "axe": 55.625,
+      "gladius+parma": 40.625,
+      "gladius+scutum": 46.875,
+      "spear+parma": 55.00000000000001,
+      "spear+scutum": 50.0
+    }
+  },
+  "numbers": {
+    "dominant_picks": 0.0,
+    "gift:bread": 4.479768786127167,
+    "gift:helmet": 8.279103398409262,
+    "gift:laurel": 4.282576866764273,
+    "pair:axe": 47.0,
+    "pair:gladius+parma": 55.375,
+    "pair:gladius+scutum": 47.25,
+    "pair:spear+parma": 50.74999999999999,
+    "pair:spear+scutum": 49.625,
+    "side_a": 49.97222222222222,
+    "trick:camper": 29.375,
+    "trick:gift_hunter": 31.874999999999996,
+    "trick:kiter": 62.5,
+    "trick:runner": 23.125,
+    "trick:turtle": 0.0,
+    "trick_vs_hybrid:camper": 13.125,
+    "trick_vs_hybrid:gift_hunter": 13.750000000000002,
+    "trick_vs_hybrid:kiter": 17.5,
+    "trick_vs_hybrid:runner": 2.5,
+    "trick_vs_hybrid:turtle": 0.0,
+    "weapon:axe": 47.0,
+    "weapon:gladius": 51.31250000000001,
+    "weapon:spear": 50.18749999999999,
+    "worst_matchup": 35.0
+  },
+  "passed": true,
+  "rules_hash": "75ec00f2caa70330"
+}

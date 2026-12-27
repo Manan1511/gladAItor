@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from gladaitor_engine import EventKind, Pos, Side, legal_moves
+from gladaitor_engine import DEFAULT_RULES, EventKind, Pos, Side, legal_moves
 from gladaitor_engine.actions import ATTACK, GUARD, MOVE_E, MOVE_N, MOVE_S, SPECIAL, WAIT
 
 from ..builders import glad, kinds, make_state, of_kind, run
@@ -103,7 +103,7 @@ def test_r9_brace_damages_and_stops_a_mover_that_ends_adjacent():
     s = make_state(a=glad("spear+parma", at=(6, 6)), b=glad(at=(6, 8)))
     out = run(s, SPECIAL, MOVE_N)
     assert out.state.glad(Side.B).pos == Pos(6, 8)
-    assert out.state.glad(Side.B).hp == 100 - 12
+    assert out.state.glad(Side.B).hp == 100 - DEFAULT_RULES.brace_damage
     assert EventKind.BRACED_HIT in kinds(out.events)
 
 
@@ -111,7 +111,7 @@ def test_r9_brace_cancels_a_lunge_including_its_strike():
     s = make_state(a=glad("spear+parma", at=(6, 6)), b=glad(at=(6, 8)))
     out = run(s, SPECIAL, SPECIAL)
     assert out.state.glad(Side.B).pos == Pos(6, 8)
-    assert hp(out.state) == [100, 88]
+    assert hp(out.state) == [100, 100 - DEFAULT_RULES.brace_damage]
     assert EventKind.ATTACK_HIT not in kinds(out.events)
 
 

@@ -34,25 +34,39 @@ gladaitor-kit record games --games 300         # play league games and save thei
 gladaitor-kit train games --out model.json     # train an opponent model from replays
 gladaitor-kit train my_replays --from model.json --out model.json   # fine-tune on your games
 gladaitor-kit balance --games 10 --markdown balance.md --check      # after any rules change
+gladaitor-kit balance --set fire_ring_interval=12                    # try a change first
+gladaitor-kit balance --rules my_rules.json --set brace_damage=8     # a file, then overrides
 ```
 
 Exit codes: 0 success, 1 a balance target missed under `--check`, 2 a usage or input error.
 
+`--rules` takes a rules JSON object; missing keys keep their defaults. Each `--set NAME=VALUE`
+then overrides one field, with the value written as JSON (`10`, `"damage_dealt"`). The bots
+play under the same rules, and the report names the rules hash and every changed field.
+
+The balance tool checks the trick bots against the hybrid baseline. Their scores against the
+careful bot are still reported beside the design doc's numbers, but not checked: a spear that
+holds two tiles away pins the careful bot's one-turn look-ahead against the wall, while the
+hybrid and a plain scripted lunger beat that spear easily. A trick only breaks the game if a
+sound bot cannot beat it.
+
 ## Measured against the design doc
 
-These are the hybrid bot and the careful bot against each opponent, over 40 games from both
-sides with the five loadouts in rotation. Each number is the share of points won (a tie
-counts as half).
+These are the hybrid bot and the careful bot against each opponent under the current rules
+(balance pass 1), over 50 games: every pair of the five loadouts, from both sides. Each
+number is the share of points won (a tie counts as half). Expect about ±7 points of noise.
 
 | Opponent | Hybrid | Careful |
 | --- | --- | --- |
-| careful | 66% | 52% |
-| plain scripted | 95% | 75% |
-| champion | 85% | 62% |
-| kiter (spear) | 71% | 36% |
-| berserker (axe) | 92% | 61% |
+| careful | 60% | 42% |
+| plain scripted | 93% | 75% |
+| champion | 94% | 35% |
+| kiter (spear) | 82% | 31% |
+| berserker (axe) | 93% | 62% |
 
-The opponent model predicts the enemy's next move with 79% held-out accuracy. Always
-guessing the most common move would score 24%. The model trains from 87,000 samples in
-about 70 seconds on one laptop core. The current balance report is in
+The opponent model predicts the enemy's next move with 80% held-out accuracy. Always
+guessing the most common move would score 24%. The shipped model was trained on 81,000
+samples from 700 league games under the current rules
+(`gladaitor-kit record games --games 700` then `gladaitor-kit train games --out model.json`).
+Retrain it whenever the rules change. The current balance report is in
 [`docs/balance/`](../docs/balance/).

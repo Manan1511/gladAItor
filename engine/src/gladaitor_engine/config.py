@@ -49,7 +49,7 @@ class Rules:
 
     lunge_cooldown: int = 4
     brace_cooldown: int = 5
-    brace_damage: int = 12
+    brace_damage: int = 6  # 12 in the doc; halved by the Dec 28 balance runs (axe vs spear)
     axe_recovery_turns: int = 1
 
     gift_first_landing: int = 10
@@ -63,7 +63,7 @@ class Rules:
     laurel_turns: int = 4
 
     fire_start_turn: int = 80
-    fire_ring_interval: int = 15
+    fire_ring_interval: int = 10  # a placeholder 15 before the Dec 28 balance runs (pacing)
     fire_damage: int = 5
 
     secondary_tiebreak: Tiebreak = "none"

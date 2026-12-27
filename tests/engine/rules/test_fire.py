@@ -9,12 +9,13 @@ from gladaitor_engine.geometry import burning_rings, is_burning
 from ..builders import glad, kinds, make_state, run
 
 
-def test_r20_fire_starts_on_turn_80_and_spreads_every_15_turns():
+def test_r20_fire_starts_on_turn_80_and_spreads_every_10_turns():
     assert burning_rings(79, DEFAULT_RULES) == 0
     assert burning_rings(80, DEFAULT_RULES) == 1
-    assert burning_rings(94, DEFAULT_RULES) == 1
-    assert burning_rings(95, DEFAULT_RULES) == 2
-    assert burning_rings(155, DEFAULT_RULES) == 6
+    assert burning_rings(89, DEFAULT_RULES) == 1
+    assert burning_rings(90, DEFAULT_RULES) == 2
+    assert burning_rings(129, DEFAULT_RULES) == 5
+    assert burning_rings(130, DEFAULT_RULES) == 6
 
 
 def test_r20_centre_never_burns():
