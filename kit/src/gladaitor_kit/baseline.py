@@ -50,12 +50,16 @@ class HybridBot:
         model: OpponentModel | None = None,
         weights: Weights = DEFAULT_WEIGHTS,
         iterations: int = REGRET_ITERATIONS,
+        rules: ge.Rules = ge.DEFAULT_RULES,
     ) -> None:
-        """Create the bot; ``model`` defaults to the kit's pre-trained predictor."""
+        """Create the bot; ``model`` defaults to the kit's pre-trained predictor.
+
+        ``rules`` are the rules of the matches it will play (the competition's by default).
+        """
         self.loadout: dict[str, str] = dict(loadout or {"weapon": "gladius", "shield": "parma"})
         ge.parse_loadout(dict(self.loadout))
         self.model = model if model is not None else pretrained()
-        self._weights, self._iterations = weights, iterations
+        self._weights, self._iterations, self._rules = weights, iterations, rules
         self._habits = [1.0] * len(ACTION_KEYS)
         self._seen_turn = 0
 
@@ -92,7 +96,7 @@ class HybridBot:
 
     def act(self, observation: Observation | Mapping[str, object]) -> dict[str, str]:
         """Choose this turn's action."""
-        matrix = payoff_matrix(observation, self._weights)
+        matrix = payoff_matrix(observation, self._weights, self._rules)
         ours_mix, theirs_mix = regret_matching(matrix.scores, self._iterations)
         belief = self.belief(observation, theirs_mix, matrix.theirs)
         value = sum(

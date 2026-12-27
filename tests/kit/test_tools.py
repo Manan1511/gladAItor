@@ -123,7 +123,8 @@ def test_balance_schedule_covers_loadouts_and_trick_bots():
     pairs = {(g.a, g.b) for g in jobs if "trick:" not in g.a + g.b}
     assert len(pairs) == 25
     tricks = [g for g in jobs if "trick:" in g.a + g.b]
-    assert len(tricks) == 2 * len(balance.TRICK_BOTS)
+    assert len(tricks) == 4 * len(balance.TRICK_BOTS)
+    assert sum("hybrid:" in g.a + g.b for g in tricks) == 2 * len(balance.TRICK_BOTS)
     assert len({g.seed for g in jobs}) == len(jobs)
 
 
@@ -138,10 +139,14 @@ def test_summarise_computes_every_number():
             outcomes.append(_outcome(str(i), str(j), "A" if i == 0 and j else None))
     outcomes.append(_outcome("trick:turtle", "1", "B", [("A", "bread")]))
     outcomes.append(_outcome("2", "trick:turtle", "B", [("B", "helmet"), ("A", "laurel")]))
+    outcomes.append(_outcome("hybrid:3", "trick:kiter", "B"))
+    outcomes.append(_outcome("trick:kiter", "hybrid:0", "B"))
     report = balance.summarise(outcomes)
     assert report.numbers["pair:gladius+parma"] > 50
     assert report.numbers["dominant_picks"] == 1 and not report.checks["dominant_picks"]
-    assert report.numbers["trick:turtle"] == 50.0 and not report.checks["trick:turtle"]
+    assert report.numbers["trick:turtle"] == 50.0 and "trick:turtle" not in report.checks
+    assert report.numbers["trick_vs_hybrid:kiter"] == 50.0
+    assert not report.checks["trick_vs_hybrid:kiter"]
     assert report.numbers["gift:bread"] == -50 and report.numbers["gift:helmet"] == 50
     assert report.matchups["gladius+parma"]["axe"] == 75  # a win as A, a tie as B
     assert report.match_length["median"] == 100
@@ -154,12 +159,24 @@ def test_summarise_computes_every_number():
 def test_balance_play_runs_a_real_game():
     outcome = balance.play(balance.Game("trick:turtle", "4", 3))
     assert outcome.turn > 0 and outcome.reason
+    assert balance.play(balance.Game("hybrid:1", "trick:runner", 4)).turn > 0
 
 
 def test_balance_run_in_process(monkeypatch):
     monkeypatch.setattr(balance, "schedule", lambda g, s: [balance.Game("trick:plain", "0", 1)])
     report = balance.run(1, workers=1)
     assert report.games == 1
+
+
+def test_balance_plays_and_reports_other_rules():
+    rules = ge.Rules(brace_damage=3)
+    outcome = balance.play(balance.Game("0", "4", 5), rules)  # the careful bot looks ahead
+    assert outcome.turn > 0
+    report = balance.summarise([outcome], rules)
+    assert report.changed_rules == {"brace_damage": 3}
+    assert report.to_json()["rules_hash"] == ge.rules_hash(rules)
+    assert "`brace_damage` = 3" in report.to_markdown()
+    assert balance.summarise([outcome]).changed_rules == {}
 
 
 # ---------------------------------------------------------------- Gymnasium wrapper
@@ -231,6 +248,21 @@ def test_cli_balance_writes_reports_and_checks(tmp_path, monkeypatch):
     assert main(argv) == EXIT_OK
     assert json.loads(js.read_text())["games"] == 1 and md.read_text().startswith("Balance")
     assert main([*argv, "--check"]) == EXIT_CHECK_FAILED
+
+
+def test_cli_balance_takes_rules_from_a_file_and_settings(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(balance, "schedule", lambda g, s: [balance.Game("trick:turtle", "0", 1)])
+    rules_file, js = tmp_path / "rules.json", tmp_path / "b.json"
+    rules_file.write_text('{"brace_damage": 4}')
+    argv = ["balance", "--workers", "1", "--rules", str(rules_file), "--json", str(js)]
+    assert main([*argv, "--set", "fire_ring_interval=12"]) == EXIT_OK
+    changed = json.loads(js.read_text())["changed_rules"]
+    assert changed == {"brace_damage": 4, "fire_ring_interval": 12}
+    for bad in ("brace_damage", "brace_damage=six", "no_such_rule=1", "brace_damage=-1"):
+        assert main(["balance", "--workers", "1", "--set", bad]) == EXIT_USAGE
+    rules_file.write_text("[1]")
+    assert main(argv) == EXIT_USAGE
+    assert "JSON object" in capsys.readouterr().err
 
 
 def test_cli_rejects_bad_numbers(capsys):

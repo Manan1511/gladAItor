@@ -126,10 +126,16 @@ def _threat(state: ge.MatchState, me: ge.Gladiator, enemy: ge.Gladiator) -> floa
 
 
 def payoff_matrix(
-    observation: Mapping[str, object], weights: Weights = DEFAULT_WEIGHTS
+    observation: Mapping[str, object],
+    weights: Weights = DEFAULT_WEIGHTS,
+    rules: ge.Rules = ge.DEFAULT_RULES,
 ) -> PayoffMatrix:
-    """Score each legal action pair one turn ahead from the observing side's view."""
-    state = ge.state_from_observation(observation)  # type: ignore[arg-type]
+    """Score each legal action pair one turn ahead from the observing side's view.
+
+    ``rules`` must be the match's rules: the engine rejects an observation whose rules hash
+    differs.
+    """
+    state = ge.state_from_observation(observation, rules=rules)  # type: ignore[arg-type]
     side = ge.Side[as_observation(observation)["you"]["side"]]
     enemy = side.other()
     ours = ge.legal_moves(state, side)
@@ -213,15 +219,20 @@ class CarefulBot:
         salt: int = 0,
         weights: Weights = DEFAULT_WEIGHTS,
         iterations: int = REGRET_ITERATIONS,
+        rules: ge.Rules = ge.DEFAULT_RULES,
     ) -> None:
-        """Create a careful bot; ``salt`` gives otherwise identical bots different draws."""
+        """Create a careful bot; ``salt`` gives otherwise identical bots different draws.
+
+        ``rules`` are the rules of the matches it will play (the competition's by default).
+        """
         self.loadout: dict[str, str] = dict(loadout or {"weapon": "gladius", "shield": "parma"})
         ge.parse_loadout(dict(self.loadout))
         self._salt, self._weights, self._iterations = salt, weights, iterations
+        self._rules = rules
 
     def mixed_strategy(self, observation: Mapping[str, object]) -> tuple[PayoffMatrix, list[float]]:
         """The payoff matrix and this bot's mix over its legal moves."""
-        matrix = payoff_matrix(observation, self._weights)
+        matrix = payoff_matrix(observation, self._weights, self._rules)
         mix, _ = regret_matching(matrix.scores, self._iterations)
         return matrix, mix
 

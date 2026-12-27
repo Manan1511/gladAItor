@@ -104,8 +104,25 @@ def _list(_: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _rules(path: Path | None, settings: Sequence[str]) -> ge.Rules:
+    """The rules file (missing keys take their defaults), then each ``NAME=VALUE``."""
+    data: object = {} if path is None else json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: rules must be a JSON object")
+    for setting in settings:
+        name, sep, value = setting.partition("=")
+        if not sep or not name:
+            raise ValueError(f"--set {setting!r}: expected NAME=VALUE")
+        try:
+            data[name] = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"--set {setting!r}: the value must be JSON, e.g. 10") from exc
+    return ge.Rules.from_json(data)
+
+
 def _balance(args: argparse.Namespace) -> int:
-    report = balance.run(args.games, seed=args.seed, workers=args.workers)
+    rules = _rules(args.rules, args.set)
+    report = balance.run(args.games, seed=args.seed, workers=args.workers, rules=rules)
     text = report.to_markdown()
     print(text, end="")
     if args.json:
@@ -183,6 +200,16 @@ def parser() -> argparse.ArgumentParser:
     report.add_argument("--json", type=Path, help="also write the report as JSON")
     report.add_argument("--markdown", type=Path, help="also write the report as Markdown")
     report.add_argument("--check", action="store_true", help="exit 1 if a target is missed")
+    report.add_argument(
+        "--rules", type=Path, help="play under this rules JSON (missing keys take defaults)"
+    )
+    report.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="override one rules field, e.g. --set fire_ring_interval=12 (repeatable)",
+    )
     report.set_defaults(handler=_balance)
 
     rec = commands.add_parser("record", help="play league games and save their replays")
