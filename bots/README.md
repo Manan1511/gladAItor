@@ -1,7 +1,7 @@
 # GladAItor bots
 
-Each playable folder contains a self-contained `main.py`. Both examples use
-Gladius + Parma and only the Python standard library.
+Each folder is a playable bot with a `main.py`. `random_bot` and `simple` use only the
+Python standard library.
 
 - [random_bot](random_bot/main.py) picks uniformly from the legal moves. Its private
   generator resets to seed 0 on turn 1. The engine's match seed controls the arena
@@ -10,11 +10,14 @@ Gladius + Parma and only the Python standard library.
   two orthogonal steps away when the landing is safe, then tries to approach.
   It breaks ties in legal move order and waits if no suitable move exists.
 
-[careful/evaluation.py](careful/evaluation.py) is a lookahead helper for the default
-engine rules. It requires `gladaitor_engine` and has no playable entry point yet.
-`payoff_matrix(observation)` simulates one turn for each legal action pair. Each row
-is our move, each column is the opponent's reply, and the score is our remaining
-HP minus theirs. Newly announced gifts use dummy randomness in simulations.
+- [careful](careful/main.py) plays the kit's careful bot: one-turn look-ahead over every
+  pair of legal moves, plus regret matching.
+- [hybrid](hybrid/main.py) plays the kit's hybrid baseline: careful look-ahead plus the
+  pre-trained opponent-move predictor.
+
+Both need `gladaitor-kit` (installed by `uv sync`, and in the runner's worker image). The
+house league of 23 scripted styles comes from `gladaitor-kit house FOLDER`. See
+[`kit/README.md`](../kit/README.md).
 
 ## Write a bot
 

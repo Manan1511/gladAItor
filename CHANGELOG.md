@@ -6,6 +6,13 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `load_bot` now invalidates the import caches before the bot folder joins `sys.path`.
+  `importlib.invalidate_caches()` can import standard-library modules lazily (for example
+  `tempfile`, which imports `random`), so a helper named `random.py` beside `main.py` made
+  the load fail in a fresh interpreter. Reported by the runner team.
+
 ## [0.1.0] - 2026-12-24
 
 Rules lock candidate (M1), plus the bot loader, golden replays and the review fixes made

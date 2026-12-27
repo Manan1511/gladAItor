@@ -89,7 +89,6 @@ The CLI, `CompletedMatch.accounting` and tournament `results.json` expose per-si
 - Plain JSON values only. Depth is limited to 32, nodes to 4,096 including keys, and integers to 4,096 bits. A conservative preflight rejects frames with more than 4,096 opening braces, opening brackets and commas combined, including inside strings. Malformed wire frames abort the game. Competition mode can recover from worker-reported action serialization failures.
 - The worker reserves a protocol descriptor before loading code. Diagnostics including ordinary stdout go to stderr. `BotProcess.stderr_text` exposes a 64 KiB tail by default.
 - Both modes use monotonic deadlines. Synchronous work can delay scheduling. Cleanup has separate one-second stages. Local processes have no CPU quota. On POSIX the runner starts a dedicated local process group and kills remaining group members at cleanup. A detached child can escape that group. A stuck inherited pipe triggers a cleanup error and a CPython transport close after the parent exits. Reproducibility requires deterministic bots and successful exchanges.
-- **Engine loader issue for Person 1** on engine-v0.1.0, macOS Python 3.11.18. In a fresh interpreter, add an unused `random.py` containing `local = 1` beside the idle bot. Loading can fail before `main.py` runs because `loader.py:92` invalidates import caches while the sibling shadows the standard library. The same fixture loaded at runner checkpoint `2c4e1d0`. Reproduce in a fresh worker as well as a warm test process. Avoid that helper name for now. The runner continues to use public `load_bot`.
 
 ### Local execution on Windows
 
@@ -153,6 +152,48 @@ The same IDs can be given to `tournament` with `--store`, `--backend docker`, `-
 - Every launch and restart hashes the same bytes it will extract into the worker's private read-only mount. The worker must report the same loadout that it reported at admission. Changes to the upload cannot affect the published revision. Changes to the stored ZIP fail the digest check, and an already running worker uses its staged copy.
 - Keep the store and its parent directories under the operator's control on a local filesystem. Read-only modes and digest checks protect against accidental changes and stale bytes. The host operator can change permissions or replace receipts, so the store does not authenticate participants or protect against an attacker with the runner's host privileges. Use a controlled worker image. A receipt describes a startup check under the image used at admission. It does not certify bot behavior or future image compatibility.
 - Admission limits apply per ZIP. An operator still needs to control the number of concurrent uploads and retained revisions. A hard stop or daemon outage can leave temporary files or containers for operator cleanup as described above.
+
+## Events, ratings and backups
+
+`python -m gladaitor_runner event FOLDER ...` runs the design doc's tournament structure from
+one event folder. Every match seed comes from the event seed plus a counter in
+`state.json`, so an event replays exactly. Only one command may change an event at a time.
+A `.lock` file guards it, and an interrupted command says so instead of corrupting state.
+
+```sh
+.venv/bin/gladaitor-kit house replays/house                 # the house league as bot folders
+.venv/bin/python -m gladaitor_runner event replays/devspace init --name devspace --seed 42 \
+  --house replays/house/champion replays/house/plain replays/house/kiter
+.venv/bin/python -m gladaitor_runner event replays/devspace submit red-team red.zip
+.venv/bin/python -m gladaitor_runner event replays/devspace checkpoint
+.venv/bin/python -m gladaitor_runner event replays/devspace lock
+.venv/bin/python -m gladaitor_runner event replays/devspace final
+.venv/bin/python -m gladaitor_runner event replays/devspace bracket
+.venv/bin/python -m gladaitor_runner event replays/devspace status
+.venv/bin/python -m gladaitor_runner backup replays/devspace /mnt/backup/devspace --every 3600
+```
+
+| Step | What happens | Saved in |
+| --- | --- | --- |
+| `init` | Fixes the settings, copies the house bots in | `event.json`, `house/` |
+| `submit TEAM PATH` | A ZIP goes through the submission store (Docker). A folder is copied in for trusted testing. Then the new version practises straight away (`--no-practice` skips it) | `store/` or `bots/TEAM/NNNN/` |
+| `practice TEAM` | The latest version plays every house bot and every other team's latest version, from both sides. The Elo table updates | `practice/NNNNN-TEAM/` |
+| `checkpoint` | Round robin of every team's latest version. It only seeds the table | `checkpoints/NAME/` |
+| `lock` | Closes submissions and freezes each team's latest version | `state.json` |
+| `final` | Round robin of the locked versions, `--final-repetitions` per pairing. The top 4 by points go through | `final/` |
+| `bracket` | 1 v 4 and 2 v 3, then the final, each best of 3. An exact tie is replayed with a new seed (`tie_replays`) | `bracket/` |
+
+The defaults use Docker and the competition clock. `init --backend local --development`
+runs trusted folders without containers for rehearsals. Standings rank by points (a win is
+1, a draw is ½), then wins, then Elo, then name. Elo starts at 1500 with K = 24, and a
+double forfeit changes no rating. `ratings.json` and every `results.json` and
+`standings.json` are written atomically, so the leaderboard screens can read them at any
+time.
+
+`backup` copies new and changed files only, lands each file atomically and never deletes
+anything at the destination. Point it at a mounted share or a folder another tool syncs to
+the backup machine. With `--every 3600` it runs hourly, and a failed pass is retried at
+the next interval.
 
 ## Runner benchmarks
 

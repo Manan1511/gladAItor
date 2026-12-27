@@ -28,6 +28,8 @@ jobs:
       - run: uv run ruff check .
       - name: Engine has zero runtime dependencies
         run: grep -Eq '^dependencies = \[\]' engine/pyproject.toml
+      - name: Kit depends on the engine only (the match sandbox has nothing else)
+        run: grep -Eq '^dependencies = \["gladaitor-engine[^"]*"\]$' kit/pyproject.toml
 
   typecheck:
     runs-on: ubuntu-latest
@@ -83,7 +85,7 @@ jobs:
           done
 
   wheel:
-    # The kit installs the engine on student laptops: plain pip, no network, every OS.
+    # Teams install the engine and the kit on their laptops: plain pip, no network, every OS.
     strategy:
       fail-fast: false
       matrix:
@@ -95,14 +97,18 @@ jobs:
         with:
           python-version: "3.11"
       - run: uv build --package gladaitor-engine --wheel -o dist
-      - name: Install offline into a clean venv and play a match
+      - run: uv build --package gladaitor-kit --wheel -o dist
+      - name: Install offline into a clean venv, scaffold bots and play them
         shell: bash
         run: |
           python -m venv /tmp/clean
           if [ -d /tmp/clean/Scripts ]; then bin=/tmp/clean/Scripts; else bin=/tmp/clean/bin; fi
-          "$bin/python" -m pip install --no-index --no-deps dist/*.whl
+          "$bin/python" -m pip install --no-index --find-links dist gladaitor-kit
           "$bin/python" -c "import gladaitor_engine as g; print(g.ENGINE_VERSION)"
           "$bin/gladaitor" play random random:axe --seed 1 --quiet
+          "$bin/gladaitor-kit" new /tmp/bots/mine --template hybrid
+          "$bin/gladaitor-kit" house /tmp/bots/house --style champion
+          "$bin/gladaitor" play /tmp/bots/mine /tmp/bots/house/champion --seed 2 --quiet
 
   fuzz-smoke:
     if: github.event_name != 'schedule'
@@ -125,6 +131,25 @@ jobs:
       - run: uv run pytest -m "fuzz or slow" -s
         env:
           FUZZ_MATCHES: "10000"
+
+  balance:
+    # Person 2's balance checks on the real engine, attached to every run for rule changes.
+    # Informational: a sample this small is noisy, so it never gates a merge.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --all-groups
+      - run: >-
+          uv run gladaitor-kit balance
+          --games ${{ github.event_name == 'schedule' && '20' || '3' }}
+          --markdown balance.md --json balance.json
+      - run: cat balance.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: balance
+          path: balance.*
 
   bench:
     # Informational only: shared runners are too noisy to gate on speed (plan section 9).

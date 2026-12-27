@@ -1,0 +1,104 @@
+{
+  "checks": {
+    "dominant_picks": true,
+    "gift:bread": true,
+    "gift:helmet": true,
+    "gift:laurel": true,
+    "pair:axe": true,
+    "pair:gladius+parma": true,
+    "pair:gladius+scutum": true,
+    "pair:spear+parma": true,
+    "pair:spear+scutum": true,
+    "side_a": true,
+    "trick:camper": true,
+    "trick:gift_hunter": true,
+    "trick:kiter": false,
+    "trick:runner": true,
+    "trick:turtle": true,
+    "weapon:axe": true,
+    "weapon:gladius": true,
+    "weapon:spear": true
+  },
+  "doc_results": {
+    "gift:bread": 11,
+    "gift:helmet": 8,
+    "gift:laurel": 2,
+    "side_a": 55,
+    "trick:camper": 48,
+    "trick:gift_hunter": 48,
+    "trick:kiter": 9,
+    "trick:plain": 46,
+    "trick:runner": 44,
+    "trick:turtle": 14,
+    "weapon:axe": 50,
+    "weapon:gladius": 52,
+    "weapon:spear": 48,
+    "worst_matchup": 27
+  },
+  "games": 350,
+  "match_length": {
+    "median": 108.0,
+    "p90": 157.0,
+    "ties": 15.714285714285714
+  },
+  "matchups": {
+    "axe": {
+      "axe": 50.0,
+      "gladius+parma": 52.5,
+      "gladius+scutum": 67.5,
+      "spear+parma": 20.0,
+      "spear+scutum": 30.0
+    },
+    "gladius+parma": {
+      "axe": 47.5,
+      "gladius+parma": 50.0,
+      "gladius+scutum": 60.0,
+      "spear+parma": 50.0,
+      "spear+scutum": 60.0
+    },
+    "gladius+scutum": {
+      "axe": 32.5,
+      "gladius+parma": 40.0,
+      "gladius+scutum": 50.0,
+      "spear+parma": 62.5,
+      "spear+scutum": 65.0
+    },
+    "spear+parma": {
+      "axe": 80.0,
+      "gladius+parma": 50.0,
+      "gladius+scutum": 37.5,
+      "spear+parma": 50.0,
+      "spear+scutum": 60.0
+    },
+    "spear+scutum": {
+      "axe": 70.0,
+      "gladius+parma": 40.0,
+      "gladius+scutum": 35.0,
+      "spear+parma": 40.0,
+      "spear+scutum": 50.0
+    }
+  },
+  "numbers": {
+    "dominant_picks": 0.0,
+    "gift:bread": 4.474708171206224,
+    "gift:helmet": 6.980519480519476,
+    "gift:laurel": 3.2203389830508513,
+    "pair:axe": 44.0,
+    "pair:gladius+parma": 53.5,
+    "pair:gladius+scutum": 50.0,
+    "pair:spear+parma": 55.50000000000001,
+    "pair:spear+scutum": 47.0,
+    "side_a": 49.57142857142857,
+    "trick:camper": 35.0,
+    "trick:gift_hunter": 25.0,
+    "trick:kiter": 62.5,
+    "trick:runner": 17.5,
+    "trick:turtle": 0.0,
+    "weapon:axe": 44.0,
+    "weapon:gladius": 51.74999999999999,
+    "weapon:spear": 51.24999999999999,
+    "worst_matchup": 20.0
+  },
+  "passed": false,
+  "rules_hash": "afea5ce18eafd5d2"
+}
