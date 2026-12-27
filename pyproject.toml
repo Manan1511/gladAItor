@@ -50,6 +50,9 @@ convention = "google"
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
 python_version = "3.11"
+# The match machine and CI are Linux, and the runner's Docker path uses POSIX-only os
+# calls, so type-check for Linux on every host. Local mypy then matches CI.
+platform = "linux"
 strict = true
 mypy_path = ["engine/src", "runner/src"]
 packages = ["gladaitor_engine", "gladaitor_runner"]

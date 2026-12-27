@@ -85,11 +85,14 @@ def _importable_from(folder: Path) -> Iterator[None]:
 
     # These interpreter-wide changes must not overlap another folder load.
     with _import_lock:
+        # Path finders cache directory listings; without this a namespace package could
+        # still resolve to the previous bot's folder. Invalidate before the folder joins
+        # sys.path: invalidate_caches() can import standard-library modules lazily
+        # (importlib.metadata pulls in tempfile, which imports random), and those must not
+        # resolve to the bot's siblings.
+        importlib.invalidate_caches()
         saved = {name: sys.modules.pop(name) for name in local_names()}
         sys.path.insert(0, str(folder))
-        # Path finders cache directory listings; without this a namespace package could
-        # still resolve to the previous bot's folder.
-        importlib.invalidate_caches()
         try:
             yield
         finally:

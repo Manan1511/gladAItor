@@ -158,6 +158,30 @@ def test_siblings_shadowing_the_standard_library_are_restored(tmp_path):
     assert sys.modules["random"] is random and sys.modules["json"] is json
 
 
+def test_standard_library_siblings_load_in_a_fresh_interpreter(tmp_path):
+    # A warm test process has already imported what importlib.invalidate_caches() pulls in
+    # lazily, so only a fresh interpreter shows a sibling shadowing those imports.
+    import subprocess
+
+    folder = _write_bot(
+        tmp_path / "fresh",
+        {
+            "random.py": "local = 1\n",
+            "main.py": "LOADOUT = {'weapon': 'axe'}\ndef act(o):\n    return {'type': 'wait'}\n",
+        },
+    )
+    code = "import sys, gladaitor_engine as ge; print(ge.load_bot(sys.argv[1]).name)"
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(folder)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "fresh"
+
+
 def test_import_roots_cover_compiled_and_bytecode_siblings(tmp_path):
     from importlib.machinery import EXTENSION_SUFFIXES
 
