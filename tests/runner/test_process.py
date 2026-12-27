@@ -2,9 +2,7 @@
 
 import asyncio
 import os
-import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from pathlib import Path
 from textwrap import indent
@@ -167,28 +165,28 @@ async def test_timeout_includes_flushing_stdin(monkeypatch):
 
 
 CLOSE_STDOUT = """
-print(f'closing stdout in pid={os.getpid()} parent={os.getppid()}', file=sys.stderr, flush=True)
 if sys.platform == 'win32':
     import msvcrt, _winapi
     crt_stdout = msvcrt.get_osfhandle(1)
     native_stdout = _winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE)
-    print(f'shared CRT/Win32 handle={crt_stdout == native_stdout}', file=sys.stderr, flush=True)
     os.close(1)
     if native_stdout != crt_stdout:
         _winapi.CloseHandle(native_stdout)
 else:
     os.close(1)
 print(f'stdout closed, peer alive pid={os.getpid()}', file=sys.stderr, flush=True)
-time.sleep(60)
+# Stay alive until the runner closes stdin during cleanup.
+sys.stdin.read()
 """
 
 
+# A Windows venv launcher can keep its own copy of the stdout writer open.
+# The live-EOF peer only uses the standard library, so launch it directly.
 @pytest.mark.parametrize(
     ("action", "executable"),
     [
         pytest.param("os._exit(23)", sys.executable, id="crash"),
-        pytest.param(CLOSE_STDOUT, sys.executable, id="live-eof"),
-        pytest.param(CLOSE_STDOUT, sys._base_executable, id="direct-live-eof"),
+        pytest.param(CLOSE_STDOUT, sys._base_executable, id="live-eof"),
     ],
 )
 @run_async
@@ -200,26 +198,17 @@ async def test_crash_or_unexpected_eof(monkeypatch, action, executable):
         shutdown_timeout=0.1,
     )
     read_frame = bot._read_frame
-    read_state = None
 
     async def checked_read_frame(proc):
-        nonlocal read_state
         try:
             return await read_frame(proc)
-        except asyncio.CancelledError:
-            read_state = (
-                f"launched_pid={proc.pid}, returncode={proc.returncode}, "
-                f"stdout.at_eof()={proc.stdout.at_eof()}"
-            )
-            raise
         except WorkerExitedError as exc:
             if action == CLOSE_STDOUT:
                 assert str(exc) == "unexpected EOF from worker"
                 await wait_for_log(bot, "stdout closed, peer alive")
                 assert proc.returncode is None
-                if executable == sys._base_executable:
-                    marker = f"stdout closed, peer alive pid={proc.pid}"
-                    assert marker in bot.stderr_text.splitlines()
+                marker = f"stdout closed, peer alive pid={proc.pid}"
+                assert marker in bot.stderr_text.splitlines()
             raise
 
     monkeypatch.setattr(bot, "_read_frame", checked_read_frame)
@@ -227,15 +216,6 @@ async def test_crash_or_unexpected_eof(monkeypatch, action, executable):
     try:
         with pytest.raises(WorkerExitedError):
             await bot.request_action({})
-    except RequestTimeoutError as exc:
-        exc.add_note(
-            f"Python {sys.version.split()[0]}, executable={executable!r}, "
-            f"event loop={type(asyncio.get_running_loop()).__name__}\n"
-            f"Read at cancellation: {read_state}\n"
-            f"Post-close marker received: {'stdout closed, peer alive' in bot.stderr_text}\n"
-            f"Peer stderr: {bot.stderr_text!r}"
-        )
-        raise
     finally:
         await bot.close()
     await assert_closed(bot)
@@ -248,35 +228,6 @@ async def test_read_frame_reports_eof_without_os_pipe():
     worker = BotProcess(BOTS / "stateful")
     with pytest.raises(WorkerExitedError, match="unexpected EOF from worker"):
         await worker._read_frame(SimpleNamespace(stdout=stdout))
-
-
-def test_live_eof_with_owned_pipe(tmp_path):
-    # A control with no asyncio transport and an explicitly closed parent writer.
-    read_fd, write_fd = os.pipe()
-    log_path = tmp_path / "stderr.txt"
-    with (
-        os.fdopen(read_fd, "rb") as reader,
-        os.fdopen(write_fd, "wb") as writer,
-        log_path.open("wb") as stderr,
-    ):
-        proc = subprocess.Popen(
-            [sys._base_executable, "-I", "-u", "-c", "import os,sys,time\n" + CLOSE_STDOUT],
-            stdin=subprocess.DEVNULL,
-            stdout=writer,
-            stderr=stderr,
-        )
-        writer.close()
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            try:
-                result = pool.submit(reader.read, 1).result(timeout=5)
-                assert result == b""
-                assert proc.poll() is None, "EOF arrived after peer exit"
-            except (AssertionError, TimeoutError) as exc:
-                exc.add_note(f"launched_pid={proc.pid}, peer stderr={log_path.read_bytes()!r}")
-                raise
-            finally:
-                proc.kill()
-                proc.wait(timeout=5)
 
 
 @pytest.mark.parametrize(

@@ -83,6 +83,12 @@ The CLI, `CompletedMatch.accounting` and tournament `results.json` expose per-si
 - Both modes use monotonic deadlines. Synchronous work can delay scheduling. Cleanup has separate one-second stages. Local processes have no CPU quota. On POSIX the runner starts a dedicated local process group and kills remaining group members at cleanup. A detached child can escape that group. A stuck inherited pipe triggers a cleanup error and a CPython transport close after the parent exits. Reproducibility requires deterministic bots and successful exchanges.
 - **Engine loader issue for Person 1** on engine-v0.1.0, macOS Python 3.11.18. In a fresh interpreter, add an unused `random.py` containing `local = 1` beside the idle bot. Loading can fail before `main.py` runs because `loader.py:92` invalidates import caches while the sibling shadows the standard library. The same fixture loaded at runner checkpoint `2c4e1d0`. Reproduce in a fresh worker as well as a warm test process. Avoid that helper name for now. The runner continues to use public `load_bot`.
 
+### Local execution on Windows
+
+A CPython virtual environment can launch a redirector process that starts the actual interpreter and waits for it. The redirector can keep the stdout pipe open after the interpreter closes its own writer. If the reader is still waiting for EOF at the action deadline, the exchange times out. The live-EOF test runs its standard-library peer with the base interpreter so the process under test owns the write end directly.
+
+`LocalExecution` starts the interpreter from the active environment so it can import the installed runner and engine. On Windows the tracked PID can therefore be the redirector. Cleanup targets the tracked process, and the runner provides process-group cleanup only on POSIX. Treat Windows local execution as trusted development mode and avoid bots that leave descendants holding inherited pipes.
+
 ## Docker quick start
 
 Use a local Docker Engine with Linux containers, BuildKit, cgroup v2 (including swap accounting), the Docker CLI and a POSIX Python 3.11 host. On Apple Silicon use Docker Desktop's Linux VM. On Linux build on the target machine. No architecture override is needed. The bind source is a private staging directory under the host's system temporary directory, which must be accessible to Docker. Remote daemons and native Windows hosts are unsupported.
