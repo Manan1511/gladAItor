@@ -109,9 +109,9 @@ def _balance(args: argparse.Namespace) -> int:
     text = report.to_markdown()
     print(text, end="")
     if args.json:
-        args.json.write_text(balance.dumps(report), encoding="utf-8")
+        args.json.write_text(balance.dumps(report), encoding="utf-8", newline="\n")
     if args.markdown:
-        args.markdown.write_text(text, encoding="utf-8")
+        args.markdown.write_text(text, encoding="utf-8", newline="\n")
     return EXIT_CHECK_FAILED if args.check and not report.passed else EXIT_OK
 
 

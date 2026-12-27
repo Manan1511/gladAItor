@@ -204,7 +204,9 @@ class OpponentModel:
 
     def save(self, path: str | Path) -> None:
         """Write the model as JSON."""
-        Path(path).write_text(json.dumps(self.to_json(), separators=(",", ":")), encoding="utf-8")
+        Path(path).write_text(
+            json.dumps(self.to_json(), separators=(",", ":")), encoding="utf-8", newline="\n"
+        )
 
     @classmethod
     def load(cls, path: str | Path) -> OpponentModel:
