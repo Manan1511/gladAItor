@@ -2,6 +2,12 @@
 
 Choose `--backend docker` to run each worker in a restricted Linux container. The default `--backend local` runs **trusted code only** with host filesystem access. Docker mode never silently falls back to local execution. Read the [threat model](#threat-model) before choosing a backend. A directory needs a `main.py` with `LOADOUT` and `act(observation)`. See the [engine contract](../docs/api.md#bot-folders) and [examples](examples).
 
+## Controlled internal testing
+
+Use Python 3.11, a trusted operator and a dedicated or otherwise quiet test host. The verified setup is macOS ARM64 with Docker Desktop running Linux ARM64 containers. The runner also targets a native Linux Docker host with cgroup v2, which needs its own verification before timing-sensitive use. Use Docker for every ZIP submission and give each event a fresh output directory on an operator-controlled local filesystem. Record the host and worker image ID, and leave the image tag fixed from admission through the final pairing.
+
+Run one match at a time for timing-sensitive tests. Use concurrency two only with lightweight workloads, and keep concurrency four to diagnostic benchmarks. Treat the [provisional competition defaults](#provisional-competition-mode) and timing-dependent results as test data. Public competition deployment remains out of scope.
+
 ## Local quick start
 
 From the workspace root, use Python 3.11 and the uv workspace. The local worker needs both workspace packages installed.
@@ -34,7 +40,9 @@ Try a malformed game action and a timeout with these commands. The second comman
 
 `gladaitor_runner.tournament.run_tournament` plays every pair sequentially with fresh workers. Input order identifies entrants. For each repetition, unordered pairs follow input index order. Side orientation balances appearances to within one per entrant and flips on every repeat. Each scheduled game advances the seed by one modulo 2^63, even if the game fails.
 
-`results.json` records settings, standings and each pairing's paths, seed and either result and relative replay name, or failures. A failed game increments both participants' failed counts without assigning a loss, draw or win. The CLI continues with the next pair and returns 1 if any failed. Rows are displayed by wins, then draws, then input order. This is a local display convention. There are no official tie-breaks. The summary is written at the end. Interrupted tournaments have no resume facility.
+The tournament claims a new or pre-created empty output directory before starting its first worker. A hidden `.gladaitor-tournament` marker reserves that directory for the run, including after an interruption. Use a fresh directory for a rerun.
+
+`results.json` records settings, standings and each attempted pairing's sources, seed and either result and relative replay name, or failures. An ordinary failed game increments both participants' failed counts without assigning a loss, draw or win. The CLI proceeds to the next pair and returns 1 if any failed. If Docker cleanup remains uncertain, the tournament stops scheduling, atomically publishes the partial manifest when possible, and reports the cleanup error. A successful tournament publishes the same manifest format atomically at the end. Already saved replays are available if publication is interrupted. Rows are displayed by wins, then draws, then input order. This is a local display convention. There are no official tie-breaks or tournament resume facility.
 
 ## Provisional competition mode
 
@@ -97,6 +105,7 @@ From the repository root, install the workspace as above. Build or rebuild after
 
 ```sh
 docker build -f runner/Dockerfile -t gladaitor-worker:dev .
+docker image inspect gladaitor-worker:dev --format '{{.Id}}'
 .venv/bin/python -m gladaitor_runner match runner/examples/charger runner/examples/sentinel --backend docker --seed 42 --timeout 1 --replay replays/container-duel.json.gz
 .venv/bin/gladaitor verify replays/container-duel.json.gz
 .venv/bin/python -m gladaitor_runner tournament runner/examples/charger runner/examples/sentinel runner/examples/idle --backend docker --seed 42 --timeout 1 --repetitions 2 --output replays/container-cup
@@ -111,7 +120,62 @@ The async APIs `BotProcess`, `run_match` and `run_tournament` accept `backend="d
 - Each worker owns one backend. Docker stages a fresh copy of the selected bot and creates a named, labeled container. It starts the returned ID once with attached stdin, stdout and stderr and no TTY. Both backends use the same JSONL, request IDs, deadlines, diagnostic tail, action normalization and replay path.
 - Staging copies regular files and sibling packages, skips dotfiles, hidden directories and `__pycache__`, and rejects visible links, special files and filesystem device changes. Budget per bot is 16 MiB, 1,024 entries and 32 levels. Supply a dedicated, stable bot directory containing only intended code and data. A `main.py` argument selects its directory. Do not use a home directory, checkout root, directory with mounted filesystems or a directory under concurrent modification.
 - Startup covers staging, Docker creation, attachment and readiness. A timeout or cancellation retires the worker. Cleanup joins a pending create, closes stdin, drains and reaps the attached client, then explicitly force-removes the container by ID even if the client died. The private PID namespace and init cover descendants including children using a new session. The client exit status alone does not prove removal.
-- Docker management calls have individual 10-second limits. Cleanup can outlast an exchange deadline. A failed removal reports the unique worker name and can be retried with `close()`. If the create response is lost, cleanup looks up the exact random ownership label. A daemon outage, a late daemon operation or an abruptly killed host runner can still leave containers or staging files. Inspect `docker ps -a --filter label=org.gladaitor.worker` and confirm ownership and inactivity before removing a specific orphan. Never bulk-remove other jobs.
+- Docker management calls have individual 10-second limits. Cleanup can outlast an exchange deadline. If the first removal attempt fails, the runner retries once. It reconciles against the exact ownership label, so a successful removal with a lost response counts as clean when the daemon confirms absence. Match finalization attempts cleanup for both workers, even if one fails. ZIP admission waits for cleanup before publishing a receipt. Cancellation propagates after the bounded recovery and retains any cleanup error.
+- If the retry fails, the error reports the exact `org.gladaitor.worker=<name>` label and container ID when known. Pause the event and inspect the reported label with `docker ps -a --no-trunc --filter 'label=org.gladaitor.worker=<name>'`. Confirm ownership and inactivity before removing the specific orphan. A caller holding the worker may explicitly call `close()` again after fixing the daemon. A daemon outage, a late daemon operation or an abruptly killed runner can still leave containers or staging files. Never bulk-remove other jobs.
+
+## ZIP submissions
+
+Use `ingest` to admit a participant ZIP and obtain a `sha256:` submission ID. The existing restricted Docker worker checks the root `main.py`, including the engine's `LOADOUT` and callable `act` requirements. Admission loads the bot and checks that the worker shuts down cleanly. It does not call `act`, which first runs during a match. ZIP IDs require both `--store` and `--backend docker` for matches and tournaments. Trusted bot folders still work as before.
+
+After the Docker build above, run these commands from the repository root. Use a fresh output directory for each tournament.
+
+```sh
+mkdir -p replays/zip-demo
+.venv/bin/python -m zipfile -c replays/zip-demo/charger.zip runner/examples/charger/main.py
+.venv/bin/python -m zipfile -c replays/zip-demo/sentinel.zip runner/examples/sentinel/main.py
+
+bot_a=$(.venv/bin/python -m gladaitor_runner ingest replays/zip-demo/charger.zip --store replays/zip-demo/store |
+  .venv/bin/python -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+bot_b=$(.venv/bin/python -m gladaitor_runner ingest replays/zip-demo/sentinel.zip --store replays/zip-demo/store |
+  .venv/bin/python -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+
+.venv/bin/python -m gladaitor_runner match "$bot_a" "$bot_b" --store replays/zip-demo/store --backend docker --competition --seed 42 --replay replays/zip-demo/match.json.gz
+.venv/bin/gladaitor verify replays/zip-demo/match.json.gz
+.venv/bin/python -m gladaitor_runner tournament "$bot_a" "$bot_b" --store replays/zip-demo/store --backend docker --competition --seed 42 --repetitions 2 --output replays/zip-demo/cup
+.venv/bin/gladaitor verify replays/zip-demo/cup/match-*.json.gz
+```
+
+The same IDs can be given to `tournament` with `--store`, `--backend docker`, `--competition` and `--output`. The Python API uses `await SubmissionStore(root).ingest(path)` and `SubmissionStore(root).get(id)`. Pass the returned `Submission.source` to `run_match` or `run_tournament`. Admission prints a JSON receipt on success and a JSON error with a stable code on failure. Replays carry the submitted IDs in `meta.submissions`.
+
+- The default limit is 5,000,000 uncompressed bytes, 1,024 paths including implicit directories and 32 directory levels. `--max-bytes`, `--max-entries` and `--max-depth` configure admission within the runner's staging limits. Compressed input is separately capped at 20 MiB. Both headers and actual decoded bytes are checked.
+- Submit a single-disk classic ZIP with stored or deflated entries. Put `main.py` at the archive root. Use ASCII letters, digits, underscores, hyphens and interior dots in path components. Hidden entries, `__pycache__`, platform device names, case collisions, links, special files, encrypted entries and ZIP64 are rejected. Original file permissions and extra metadata are never applied. Nested archives are treated as data.
+- The store keeps the original ZIP bytes and a validation receipt in a read-only `v1/<digest>` revision. Identical ZIP bytes deduplicate. Repacking the same files can produce a different ID. The store publishes a complete revision by renaming a private directory on the same filesystem. Cancellation before publication leaves no revision. If cancellation races publication, the complete revision may already be present. Retrying is safe.
+- Every launch and restart hashes the same bytes it will extract into the worker's private read-only mount. The worker must report the same loadout that it reported at admission. Changes to the upload cannot affect the published revision. Changes to the stored ZIP fail the digest check, and an already running worker uses its staged copy.
+- Keep the store and its parent directories under the operator's control on a local filesystem. Read-only modes and digest checks protect against accidental changes and stale bytes. The host operator can change permissions or replace receipts, so the store does not authenticate participants or protect against an attacker with the runner's host privileges. Use a controlled worker image. A receipt describes a startup check under the image used at admission. It does not certify bot behavior or future image compatibility.
+- Admission limits apply per ZIP. An operator still needs to control the number of concurrent uploads and retained revisions. A hard stop or daemon outage can leave temporary files or containers for operator cleanup as described above.
+
+## Runner benchmarks
+
+On a POSIX host with the worker image built, run from the repository root. Use a fresh directory under `replays/` to keep results and submitted code out of Git.
+
+```sh
+.venv/bin/python scripts/benchmark_runner.py --backend docker --matches 7 --concurrency 1 --output replays/benchmark-smoke
+.venv/bin/python scripts/benchmark_runner.py --backend docker --matches 40 --concurrency 1 2 4 --output replays/benchmark-matrix
+```
+
+`--matches` is the count **per concurrency level**. Each level runs the same schedule. The default Docker mix includes scripted and ZIP-stored bots, 70 ms of process CPU time per heavy bot action, deliberate slow/crashing/invalid bots, and identical-seed repeats. `--seed` supplies a space-separated seed cycle. Repeat `--workload` for a custom workload cycle, or use `--bot A B` with directories, `main.py` files, ZIP files, or `id:sha256:<digest>` references. Use `--store` for existing IDs. `--backend local` runs trusted bots and the default mix omits ZIPs. Benchmark competition uses the normal 100 ms action cap with an explicit three-invalid-action forfeit threshold to exercise that path.
+
+`results.json` records per-match and pooled latency, bot penalties, runner failures, replay verification and hashes, and resource audits. Wall time includes the normal match, worker lifecycle, and runner replay verification and save. ZIP admission and independent on-disk replay verification are timed separately. Response samples cover received frames, including error replies. Timeouts are counted separately. Worker startup is measured through readiness and worker shutdown includes cleanup. Host CPU covers the runner and reaped child processes, and RSS is the runner's high-water mark for the CLI invocation. Docker worker and VM resource use require a separate measurement.
+
+The CLI writes partial results and waits for runner cleanup on SIGINT and SIGTERM. Its audit checks owned Docker labels, worker and attach process groups, and private staging. Forced host termination, a daemon outage, or a local worker detached from its process group can leave resources. A nonzero exit can indicate an unexpected fixture outcome, replay discrepancy, runner failure, or cleanup problem. The JSON distinguishes those from expected competition forfeits.
+
+The existing Docker matrix measured 0.704, 1.305 and 1.305 matches per second at concurrency one, two and four. Heavy workloads missed wall-clock deadlines under load. Side bias remains unresolved and native Linux timing remains unverified. Keep the host, worker image and workload with published timing data.
+
+## Deferred review findings
+
+- R03–R05 cover protocol fault attribution, recording immutable worker image provenance, and rendering participant diagnostics safely. Keep the image fixed and review protocol failures and diagnostic text with an operator during the pilot.
+- R06–R07 cover native Linux Docker CI, Windows worker-tree limitations, and additional isolation and aggregate resource measurements. The current Docker setup is for controlled internal testing.
+- R08–R09 cover receipt count validation and retention of completed worker state in long benchmark batches. The stored ZIP digest is checked at launch. Use the documented small smoke workload for routine checks.
 
 ## Threat model
 

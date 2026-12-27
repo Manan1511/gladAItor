@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import tempfile
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from itertools import combinations
@@ -11,9 +13,10 @@ from pathlib import Path
 
 from gladaitor_engine import MatchResult, ResultReason, Side
 
+from .archive import ArchiveSource
 from .competition import CompetitionPolicy
-from .execution import Backend
-from .match import MatchError, run_match
+from .execution import Backend, BotSource
+from .match import Failure, MatchError, run_match
 
 
 @dataclass
@@ -53,8 +56,45 @@ def _score(a: Standing, b: Standing, result: MatchResult) -> None:
         loss.losses += 1
 
 
+def _claim_output(output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise ValueError("choose a new or empty tournament output directory")
+    # Retain the exclusive claim even after an interruption. Each directory
+    # belongs to a single run, including when it has not published any replay.
+    try:
+        (output / ".gladaitor-tournament").touch(exist_ok=False)
+    except FileExistsError as exc:
+        raise ValueError("choose a new or empty tournament output directory") from exc
+
+
+def _publish_results(output: Path, results: dict[str, object], stopped: MatchError | None) -> None:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=output, prefix=".results-", suffix=".tmp", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(json.dumps(results, indent=2) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(output / "results.json")
+    except BaseException as exc:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError as cleanup:
+                exc.add_note(f"could not clear temporary tournament results: {cleanup}")
+        if stopped is not None and isinstance(exc, OSError):
+            failure = Failure("manifest", type(exc).__name__, str(exc))
+            raise MatchError([*stopped.failures, failure]) from exc
+        raise
+    if stopped is not None:
+        raise stopped
+
+
 async def run_tournament(
-    bots: Sequence[Path],
+    bots: Sequence[BotSource],
     *,
     output: Path,
     seed: int = 0,
@@ -64,23 +104,29 @@ async def run_tournament(
     competition: CompetitionPolicy | None = None,
 ) -> list[Standing]:
     """Save one replay per completed game and a structured results.json."""
-    paths = [path.resolve() for path in bots]
-    if len(set(paths)) != len(paths) or any(not p.is_dir() for p in paths):
-        raise ValueError("provide distinct bot directories")
+    sources = [bot if isinstance(bot, ArchiveSource) else Path(bot).resolve() for bot in bots]
+    names = [bot.identifier if isinstance(bot, ArchiveSource) else str(bot) for bot in sources]
+    if backend != "docker" and any(isinstance(bot, ArchiveSource) for bot in sources):
+        raise ValueError("ZIP submissions require Docker")
+    if len(set(names)) != len(names) or any(
+        isinstance(p, Path) and not p.is_dir() for p in sources
+    ):
+        raise ValueError("provide distinct submissions or bot directories")
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be finite and positive")
-    if output.exists() and any(output.iterdir()):
-        raise ValueError("choose a new or empty tournament output directory")
-    rows = [Standing(str(p)) for p in paths]
+    rows = [Standing(name) for name in names]
     matches = []
-    for number, (a, b, game_seed) in enumerate(schedule(len(paths), repetitions, seed), 1):
-        output.mkdir(parents=True, exist_ok=True)
+    stopped = None
+    for number, (a, b, game_seed) in enumerate(schedule(len(sources), repetitions, seed), 1):
+        if number == 1:
+            _claim_output(output)
         name = f"match-{number:04}.json.gz"
         game: dict[str, object] = {"A": rows[a].bot, "B": rows[b].bot, "seed": game_seed}
+        matches.append(game)
         try:
             completed = await run_match(
-                paths[a],
-                paths[b],
+                sources[a],
+                sources[b],
                 seed=game_seed,
                 backend=backend,
                 timeout=timeout,
@@ -91,12 +137,14 @@ async def run_tournament(
             rows[a].failed += 1
             rows[b].failed += 1
             game["failures"] = [asdict(f) for f in exc.failures]
+            if exc.cleanup_uncertain:
+                stopped = exc
+                break
         else:
             game.update(result=completed.result.to_json(), replay=name)
             if completed.accounting:
                 game["accounting"] = completed.accounting
             _score(rows[a], rows[b], completed.result)
-        matches.append(game)
     rows.sort(key=lambda row: (-row.wins, -row.draws))
     standings = [asdict(row) for row in rows]
     if not competition:
@@ -113,5 +161,5 @@ async def run_tournament(
     if competition:
         results.pop("timeout")
         results["provisional_competition"] = asdict(competition)
-    (output / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    _publish_results(output, results, stopped)
     return rows

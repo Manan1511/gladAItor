@@ -2,16 +2,43 @@
 
 import argparse
 import asyncio
+import json
 import sys
 from dataclasses import fields
 from pathlib import Path
 
+from .archive import ArchiveLimits, SubmissionError
 from .competition import CompetitionPolicy
+from .execution import BotSource
 from .match import MatchError, run_match
+from .submission import SubmissionStore
 from .tournament import run_tournament
 
 
+def _sources(args: argparse.Namespace) -> list[BotSource]:
+    sources: list[BotSource] = []
+    for bot in args.bots:
+        if bot.startswith("sha256:"):
+            if args.backend != "docker" or args.store is None:
+                raise SubmissionError(
+                    "submission_options", "submission IDs require --store and --backend docker"
+                )
+            sources.append(SubmissionStore(args.store).get(bot).source)
+        else:
+            sources.append(Path(bot))
+    return sources
+
+
 async def _run(args: argparse.Namespace) -> int:
+    if args.command == "ingest":
+        try:
+            limits = ArchiveLimits(args.max_bytes, args.max_entries, args.max_depth)
+        except ValueError as exc:
+            raise SubmissionError("archive_limits", str(exc)) from exc
+        result = await SubmissionStore(args.store).ingest(args.archive, limits=limits)
+        print(json.dumps(result.to_json()))
+        return 0
+    sources = _sources(args)
     options = {
         f.name: vars(args)[f.name]
         for f in fields(CompetitionPolicy)
@@ -25,8 +52,8 @@ async def _run(args: argparse.Namespace) -> int:
         print(f"Provisional competition policy: {policy}")
     if args.command == "match":
         game = await run_match(
-            args.bots[0],
-            args.bots[1],
+            sources[0],
+            sources[1],
             seed=args.seed,
             backend=args.backend,
             timeout=timeout,
@@ -34,7 +61,7 @@ async def _run(args: argparse.Namespace) -> int:
             replay=args.replay,
         )
         winner = game.result.winner
-        label = "draw" if winner is None else f"{winner.name} ({args.bots[winner].name})"
+        label = "draw" if winner is None else f"{winner.name} ({Path(args.bots[winner]).name})"
         if game.result.reason.value == "double_forfeit":
             label = "none"
         print(
@@ -48,7 +75,7 @@ async def _run(args: argparse.Namespace) -> int:
                 print(side, " ".join(f"{key}={value}" for key, value in stats.items()))
         return 0
     rows = await run_tournament(
-        args.bots,
+        sources,
         seed=args.seed,
         repetitions=args.repetitions,
         backend=args.backend,
@@ -72,8 +99,16 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     match = commands.add_parser("match")
     tournament = commands.add_parser("tournament")
+    ingest = commands.add_parser("ingest", help="validate a ZIP in Docker and store its revision")
+    ingest.add_argument("archive", type=Path)
+    ingest.add_argument("--store", required=True, type=Path)
+    defaults = ArchiveLimits()
+    ingest.add_argument("--max-bytes", type=int, default=defaults.max_bytes)
+    ingest.add_argument("--max-entries", type=int, default=defaults.max_entries)
+    ingest.add_argument("--max-depth", type=int, default=defaults.max_depth)
     for command in (match, tournament):
-        command.add_argument("bots", type=Path, nargs=2 if command is match else "+")
+        command.add_argument("bots", nargs=2 if command is match else "+")
+        command.add_argument("--store", type=Path, help="private store for sha256: submission IDs")
         command.add_argument(
             "--backend",
             choices=("local", "docker"),
@@ -102,10 +137,13 @@ def main() -> int:
     tournament.add_argument("--repetitions", type=int, default=1)
     tournament.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if not 0 <= args.seed < 2**63:
+    if args.command != "ingest" and not 0 <= args.seed < 2**63:
         parser.error("seed must be in [0, 2**63)")
     try:
         return asyncio.run(_run(args))
+    except SubmissionError as exc:
+        print(json.dumps({"error": exc.to_json()}), file=sys.stderr)
+        return 1
     except (MatchError, OSError, ValueError) as exc:
         print(f"{args.command} failed: {exc}", file=sys.stderr)
         return 1

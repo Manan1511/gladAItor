@@ -61,7 +61,7 @@ def test_no_links_or_special_files(tmp_path, kind):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX host")
-def test_cancel_during_create_and_retry_failed_removal(monkeypatch):
+def test_cancel_during_create_retries_failed_removal_before_returning(monkeypatch):
     started = threading.Event()
     resume = threading.Event()
     removals = []
@@ -92,11 +92,12 @@ def test_cancel_during_create_and_retry_failed_removal(monkeypatch):
         resume.set()
         with pytest.raises(asyncio.CancelledError) as caught:
             await task
-        assert isinstance(caught.value.__cause__, execution.BackendError)
+        assert caught.value.__cause__ is None
+        assert len(removals) == 2
+        assert not bot._execution.needs_cleanup
         await bot.close()
         await bot.close()
         assert len(removals) == 2
-        assert not bot._execution.needs_cleanup
         assert asyncio.all_tasks() == {asyncio.current_task()}
 
     asyncio.run(check())

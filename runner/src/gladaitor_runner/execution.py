@@ -14,7 +14,10 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Literal, Protocol
 
+from .archive import ArchiveSource
+
 Backend = Literal["local", "docker"]
+BotSource = str | Path | ArchiveSource
 IMAGE = "gladaitor-worker:dev"
 LABEL = "org.gladaitor.worker"
 _MAX_BYTES = 16 * 1024 * 1024
@@ -25,6 +28,10 @@ class BackendError(RuntimeError):
     """The execution environment could not prepare or release a worker."""
 
 
+class DockerCleanupError(BackendError):
+    """Docker worker resources remain unconfirmed after bounded cleanup."""
+
+
 class Execution(Protocol):
     """One owner per worker, including resources acquired before attachment."""
 
@@ -33,7 +40,9 @@ class Execution(Protocol):
         """Whether cleanup still needs to release a resource beyond the CLI."""
         ...
 
-    async def launch(self, path: Path, limit: int, buffer: int) -> asyncio.subprocess.Process:
+    async def launch(
+        self, path: Path | ArchiveSource, limit: int, buffer: int
+    ) -> asyncio.subprocess.Process:
         """Return an attached, non-TTY JSONL transport."""
         ...
 
@@ -72,8 +81,12 @@ class LocalExecution:
         """Check whether the process group has been released."""
         return self._group is not None
 
-    async def launch(self, path: Path, limit: int, buffer: int) -> asyncio.subprocess.Process:
+    async def launch(
+        self, path: Path | ArchiveSource, limit: int, buffer: int
+    ) -> asyncio.subprocess.Process:
         """Start the installed workspace interpreter with a minimal environment."""
+        if isinstance(path, ArchiveSource):
+            raise BackendError("ZIP submissions require Docker")
         proc = await _spawn(
             [
                 sys.executable,
@@ -200,10 +213,13 @@ class DockerExecution:
         """The attach client's exit alone does not imply container removal."""
         return self._temp is not None or self._attempted
 
-    def _create(self, path: Path, limit: int) -> None:
+    def _create(self, path: Path | ArchiveSource, limit: int) -> None:
         self._temp = tempfile.TemporaryDirectory(prefix="gladaitor-")
         root = Path(self._temp.name).resolve() / "bot"
-        _snapshot(path, root)
+        if isinstance(path, ArchiveSource):
+            path.stage(root)
+        else:
+            _snapshot(path, root)
         if any(c in str(root) for c in ',"\r\n'):
             raise BackendError("unsupported temporary mount path")
         # Docker CLI can inject proxy credentials configured on the host.
@@ -244,7 +260,9 @@ class DockerExecution:
             str(limit),
         )
 
-    async def launch(self, path: Path, limit: int, buffer: int) -> asyncio.subprocess.Process:
+    async def launch(
+        self, path: Path | ArchiveSource, limit: int, buffer: int
+    ) -> asyncio.subprocess.Process:
         """Keep ownership of a late create result even when startup is cancelled."""
         self._creating = asyncio.create_task(asyncio.to_thread(self._create, path, limit))
         await asyncio.shield(self._creating)
@@ -252,18 +270,34 @@ class DockerExecution:
             ["docker", "start", "--attach", "--interactive", self._id], buffer, None
         )
 
-    def _remove(self) -> None:
+    def _remove(self, *, reconcile: bool = False) -> None:
         if self._attempted:
-            # A client timeout may have lost the create response. Never remove by
-            # name alone, nor treat failure to contact the daemon as absence.
-            if not self._id:
-                self._id = _docker(
+            # A client timeout may have lost a create or removal response.
+            # Confirm absence by exact ownership label, and remove only by ID.
+            container = self._id
+            if reconcile or not container:
+                container = _docker(
                     "ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}={self.name}"
                 )
-            if self._id:
-                container, self._id = self._id, ""
+            if container:
+                self._id = container
                 _docker("rm", "--force", container)
+            self._id = ""
             self._attempted = False
+
+    def _remove_with_retry(self) -> None:
+        try:
+            self._remove()
+        except BackendError as first:
+            try:
+                self._remove(reconcile=True)
+            except BackendError as second:
+                identity = f"{LABEL}={self.name}"
+                if self._id:
+                    identity += f" (container {self._id})"
+                raise DockerCleanupError(
+                    f"cleanup uncertain for {identity}. First attempt: {first}. Retry: {second}"
+                ) from second
 
     async def exited(self, proc: asyncio.subprocess.Process) -> bool:
         """A disconnected attach client is not evidence of a participant crash."""
@@ -289,14 +323,23 @@ class DockerExecution:
         """Join any in-progress create before removing this specific workload."""
         if self._creating is not None:
             await asyncio.gather(self._creating, return_exceptions=True)
+        error = None
         try:
-            await asyncio.to_thread(self._remove)
-        except BackendError as exc:
-            raise BackendError(f"cleanup uncertain for {self.name}: {exc}") from exc
-        finally:
-            if self._temp is not None:
+            await asyncio.to_thread(self._remove_with_retry)
+        except DockerCleanupError as exc:
+            error = exc
+        if self._temp is not None:
+            try:
                 await asyncio.to_thread(self._temp.cleanup)
+            except OSError as exc:
+                message = f"could not clear staging for {LABEL}={self.name}: {exc}"
+                if error is None:
+                    raise DockerCleanupError(message) from exc
+                raise DockerCleanupError(f"{error}. {message}") from error
+            else:
                 self._temp = None
+        if error is not None:
+            raise error
 
 
 def execution_for(backend: Backend) -> Execution:

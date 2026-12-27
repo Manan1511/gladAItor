@@ -4,7 +4,9 @@ import asyncio
 import json
 import subprocess
 import sys
+import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 from pathlib import Path
 
@@ -150,10 +152,66 @@ def test_tournament_failure_is_not_a_loss(tmp_path):
             assert "replay" not in game and "result" not in game
             assert game["failures"][0]["kind"] == "BotLoadError"
         else:
-            assert (
-                ge.verify_replay(ge.load_replay(out / game["replay"])).to_json() == game["result"]
-            )
+            replay = ge.load_replay(out / game["replay"])
+            assert replay["seed"] == game["seed"]
+            assert ge.verify_replay(replay).to_json() == game["result"]
     with pytest.raises(ValueError, match="empty"):
+        asyncio.run(run_tournament(bots, output=out))
+
+
+def test_tournament_claim_is_exclusive_for_a_precreated_empty_directory(tmp_path, monkeypatch):
+    out = tmp_path / "cup"
+    out.mkdir()
+    barrier = threading.Barrier(2)
+    touch = Path.touch
+
+    def concurrent_claim(path, *args, **kwargs):
+        if path == out / ".gladaitor-tournament":
+            barrier.wait(timeout=5)  # both callers observed the directory empty
+        return touch(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "touch", concurrent_claim)
+    bots = [EXAMPLES / "charger", EXAMPLES / "idle"]
+
+    def play(seed):
+        try:
+            return asyncio.run(run_tournament(bots, output=out, seed=seed))
+        except ValueError as exc:
+            return exc
+
+    with ThreadPoolExecutor(2) as pool:
+        left, right = list(pool.map(play, (11, 22)))
+    assert isinstance(left, ValueError) ^ isinstance(right, ValueError)
+    winner_seed = 22 if isinstance(left, ValueError) else 11
+    assert "new or empty" in str(left if isinstance(left, ValueError) else right)
+    report = json.loads((out / "results.json").read_text())
+    (game,) = report["matches"]
+    assert report["seed"] == game["seed"] == winner_seed
+    assert game["replay"] == "match-0001.json.gz"
+    replay = ge.load_replay(out / game["replay"])
+    assert replay["seed"] == winner_seed
+    assert ge.verify_replay(replay).to_json() == game["result"]
+
+
+def test_tournament_interrupted_manifest_replacement(tmp_path, monkeypatch):
+    out = tmp_path / "cup"
+    replace = Path.replace
+
+    def interrupt_manifest(path, target):
+        if target == out / "results.json":
+            assert path.parent == out and not target.exists()
+            assert json.loads(path.read_text())["matches"][0]["replay"] == "match-0001.json.gz"
+            raise KeyboardInterrupt
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", interrupt_manifest)
+    bots = [EXAMPLES / "charger", EXAMPLES / "idle"]
+    with pytest.raises(KeyboardInterrupt):
+        asyncio.run(run_tournament(bots, output=out))
+    assert not (out / "results.json").exists()
+    assert not list(out.glob(".results-*.tmp"))
+    assert ge.verify_replay(ge.load_replay(out / "match-0001.json.gz")).turn > 0
+    with pytest.raises(ValueError, match="new or empty"):
         asyncio.run(run_tournament(bots, output=out))
 
 

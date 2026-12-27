@@ -11,8 +11,9 @@ from typing import TypeVar
 
 import gladaitor_engine as ge
 
+from .archive import ArchiveSource
 from .competition import Account, CompetitionPolicy, Status
-from .execution import Backend
+from .execution import Backend, BotSource, DockerCleanupError
 from .process import BotProcess, RequestTimeoutError, TimedFrame, WorkerExitedError
 from .protocol import WorkerExecutionError, WorkerOutputError
 
@@ -43,6 +44,13 @@ class MatchError(RuntimeError):
             " | ".join(f"{f.phase} {f.side or '-'} {f.kind}: {f.message}" for f in failures)
         )
 
+    @property
+    def cleanup_uncertain(self) -> bool:
+        """Whether a Docker worker still needs operator reconciliation."""
+        return any(
+            f.kind == DockerCleanupError.__name__ and f.phase == "cleanup" for f in self.failures
+        )
+
 
 @dataclass(frozen=True)
 class CompletedMatch:
@@ -69,19 +77,28 @@ async def _pair(
         if isinstance(value, asyncio.CancelledError):
             raise value
         if isinstance(value, BaseException):
-            failures.append(
-                Failure(
-                    phase, type(value).__name__, str(value)[:500], side.name, turn, bot.returncode
+            if isinstance(value, DockerCleanupError):
+                cleanup: Exception | None = value
+            else:
+                failures.append(
+                    Failure(
+                        phase,
+                        type(value).__name__,
+                        str(value)[:500],
+                        side.name,
+                        turn,
+                        bot.returncode,
+                    )
                 )
-            )
-            if bot.cleanup_error is not None and bot.cleanup_error is not value:
+                cleanup = bot.cleanup_error if bot.cleanup_error is not value else None
+            if cleanup is not None:
                 failures.append(
                     Failure(
                         "cleanup",
-                        type(bot.cleanup_error).__name__,
-                        str(bot.cleanup_error),
+                        type(cleanup).__name__,
+                        str(cleanup),
                         side.name,
-                        turn,
+                        None if isinstance(cleanup, DockerCleanupError) else turn,
                         bot.returncode,
                     )
                 )
@@ -92,7 +109,14 @@ async def _pair(
 
 
 async def _close(bots: list[BotProcess]) -> None:
-    task = asyncio.create_task(_pair(bots[0].close(), bots[1].close(), bots, "cleanup"))
+    task = asyncio.create_task(
+        _pair(
+            bots[0].close(retry_uncertain=False),
+            bots[1].close(retry_uncertain=False),
+            bots,
+            "cleanup",
+        )
+    )
     cancelled = None
     while not task.done():
         try:
@@ -107,18 +131,25 @@ async def _close(bots: list[BotProcess]) -> None:
 async def _resolve(bot: BotProcess, frame: TimedFrame) -> tuple[ge.Action, Status]:
     # Only known participant outcomes are eligible for penalties. Protocol,
     # transport, startup and cleanup failures propagate through _pair.
+    original: Exception
     try:
         raw = await bot.finish_frame(frame)
-    except RequestTimeoutError:
+    except RequestTimeoutError as exc:
         status: Status = "timeout"
-    except WorkerOutputError:
+        original = exc
+    except WorkerOutputError as exc:
         status = "invalid"
-    except (WorkerExecutionError, WorkerExitedError):
+        original = exc
+    except (WorkerExecutionError, WorkerExitedError) as exc:
         status = "crash"
+        original = exc
     else:
         move = ge.parse_action(raw)
         return (move, "ok") if move is not None else (_WAIT, "invalid")
-    await bot.close()
+    try:
+        await bot.close(retry_uncertain=False)
+    except Exception as cleanup:
+        raise original from cleanup
     return _WAIT, status
 
 
@@ -231,9 +262,34 @@ async def _play(
     return state.outcome
 
 
+async def _play_and_close(
+    bots: list[BotProcess], seed: int, writer: ge.ReplayWriter, accounts: dict[ge.Side, Account]
+) -> ge.MatchResult:
+    try:
+        result = await _play(bots, seed, writer, accounts)
+    except BaseException as primary:
+        try:
+            await _close(bots)
+        except MatchError as cleanup:
+            if isinstance(primary, MatchError):
+                added = [f for f in cleanup.failures if f not in primary.failures]
+                if added:
+                    raise MatchError([*primary.failures, *added]) from primary
+            elif isinstance(primary, Exception):
+                original = Failure("engine", type(primary).__name__, str(primary)[:500])
+                raise MatchError([original, *cleanup.failures]) from primary
+            else:
+                primary.add_note(str(cleanup))
+                if isinstance(primary, asyncio.CancelledError) and primary.__cause__ is None:
+                    raise primary from cleanup
+        raise
+    await _close(bots)
+    return result
+
+
 async def run_match(
-    bot_a: str | Path,
-    bot_b: str | Path,
+    bot_a: BotSource,
+    bot_b: BotSource,
     *,
     seed: int = 0,
     backend: Backend = "local",
@@ -253,22 +309,20 @@ async def run_match(
         BotProcess(bot_b, action_timeout=timeout, backend=backend),
     ]
     accounts = {side: Account(competition) for side in ge.Side} if competition else {}
-    writer = ge.ReplayWriter(
-        {"provisional_competition": asdict(competition)} if competition else None
-    )
+    meta: ge.JSONObject = {}
+    if competition:
+        meta["provisional_competition"] = asdict(competition)
+    submissions: ge.JSONObject = {
+        side: source.identifier
+        for side, source in (("A", bot_a), ("B", bot_b))
+        if isinstance(source, ArchiveSource)
+    }
+    if submissions:
+        meta["submissions"] = submissions
+    writer = ge.ReplayWriter(meta or None)
     phase = "engine"
     try:
-        try:
-            result = await _play(bots, seed, writer, accounts)
-        except BaseException as primary:
-            try:
-                await _close(bots)
-            except MatchError as cleanup:
-                primary.add_note(str(cleanup))
-                if isinstance(primary, MatchError):
-                    primary.failures.extend(cleanup.failures)
-            raise
-        await _close(bots)
+        result = await _play_and_close(bots, seed, writer, accounts)
         exits = [
             Failure(
                 "cleanup",

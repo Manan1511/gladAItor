@@ -12,7 +12,8 @@ from typing import Any, TypeVar
 
 from gladaitor_engine import InvalidLoadoutError, JSONObject, JSONValue, Loadout, parse_loadout
 
-from .execution import Backend, BackendError, execution_for
+from .archive import ArchiveSource
+from .execution import Backend, BackendError, BotSource, DockerCleanupError, execution_for
 from .protocol import (
     DEFAULT_MAX_MESSAGE_BYTES,
     MIN_WORKER_BYTES,
@@ -73,7 +74,7 @@ class BotProcess:
 
     def __init__(
         self,
-        bot_path: str | Path,
+        bot_path: BotSource,
         *,
         backend: Backend = "local",
         startup_timeout: float = 5.0,
@@ -95,9 +96,11 @@ class BotProcess:
         if type(stderr_limit) is not int or stderr_limit < 0:
             raise ValueError("stderr_limit must be a non-negative integer")
 
+        if isinstance(bot_path, ArchiveSource) and backend != "docker":
+            raise ValueError("ZIP submissions require Docker")
         self._backend = backend
         self._execution = execution_for(backend)
-        self._path = Path(bot_path).resolve()
+        self._path = bot_path if isinstance(bot_path, ArchiveSource) else Path(bot_path).resolve()
         self._startup_timeout = startup_timeout
         self._action_timeout = action_timeout
         self._shutdown_timeout = shutdown_timeout
@@ -168,7 +171,7 @@ class BotProcess:
             raise
         except BaseException as exc:
             try:
-                await self.close()
+                await self._finish_close(None)
             except Exception as cleanup:
                 exc.add_note(f"cleanup also failed: {cleanup}")
             if isinstance(exc, TimeoutError):
@@ -199,9 +202,12 @@ class BotProcess:
         if response["type"] != "ready":
             raise ProtocolError("expected ready at startup")
         try:
-            return parse_loadout(response["loadout"])
+            loadout = parse_loadout(response["loadout"])
         except InvalidLoadoutError as exc:
             raise BotLoadError("invalid worker loadout") from exc
+        if isinstance(self._path, ArchiveSource) and self._path.loadout not in (None, loadout):
+            raise BotLoadError("submission loadout differs from its validated loadout")
+        return loadout
 
     def _encode_request(self, observation: JSONObject) -> tuple[str, bytes]:
         request_id = secrets.token_hex(16)
@@ -326,16 +332,29 @@ class BotProcess:
                 self._tail.extend(chunk)
                 del self._tail[: -self._stderr_limit]
 
-    async def close(self) -> None:
-        """Reap the worker once, completing cleanup before propagating cancellation."""
-        await self._finish_close(None)
+    async def close(self, *, retry_uncertain: bool = True) -> None:
+        """Reap the worker before propagating cancellation.
 
-    async def _finish_close(self, cancelled: asyncio.CancelledError | None) -> None:
-        if self._closing is not None and self._closing.done() and self.cleanup_error:
+        An explicit close after daemon recovery can retry unresolved Docker cleanup.
+        Automated finalizers use the result of the worker's original bounded attempt.
+        """
+        await self._finish_close(None, retry_uncertain=retry_uncertain)
+
+    async def _finish_close(
+        self, cancelled: asyncio.CancelledError | None, *, retry_uncertain: bool = False
+    ) -> None:
+        if (
+            self._closing is not None
+            and self._closing.done()
+            and self.cleanup_error
+            and (retry_uncertain or not isinstance(self.cleanup_error, DockerCleanupError))
+        ):
             if not self._execution.needs_cleanup and (
                 self._proc is None or self.returncode is not None
             ):
                 # The error was already reported to the original caller.
+                if cancelled is not None:
+                    raise cancelled from self.cleanup_error
                 return
             self._closing = None  # retry a failed shutdown of a still-live worker
         if self._closing is None:
