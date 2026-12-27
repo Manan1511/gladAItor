@@ -3,9 +3,9 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from bots.careful.evaluation import payoff_matrix
 
 import gladaitor_engine as ge
+from gladaitor_kit.careful import evaluate, payoff_matrix
 
 BOTS = Path(__file__).resolve().parents[2] / "bots"
 GLADIUS = ge.parse_loadout({"weapon": "gladius", "shield": "parma"})
@@ -102,8 +102,22 @@ def test_payoffs_match_real_steps_from_both_sides() -> None:
     for i, move_a in enumerate(left.ours):
         for j, move_b in enumerate(left.theirs):
             after = ge.step(state, move_a, move_b).state
-            score = after.glad(ge.Side.A).hp - after.glad(ge.Side.B).hp
-            assert left.scores[i][j] == score == -right.scores[j][i]
+            score = evaluate(after, ge.Side.A)
+            assert left.scores[i][j] == pytest.approx(score)
+            assert left.scores[i][j] == pytest.approx(-right.scores[j][i])
     assert state == before
     assert obs_a == ge.observation(state, ge.Side.A)
     assert obs_b == ge.observation(state, ge.Side.B)
+
+
+@pytest.mark.parametrize("name", ["careful", "hybrid"])
+def test_kit_bot_folders_play_clean_reproducible_matches(name: str) -> None:
+    def play() -> ge.JSONObject:
+        writer = ge.ReplayWriter()
+        ge.play_match(ge.load_bot(BOTS / name), ge.load_bot(BOTS / "simple"), 5, replay=writer)
+        return writer.to_json()
+
+    replay = play()
+    turns = cast(list[dict[str, Any]], replay["turns"])
+    assert all(not turn.get("notes") for turn in turns)
+    assert play() == replay

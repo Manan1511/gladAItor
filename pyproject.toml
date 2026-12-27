@@ -1,10 +1,10 @@
-# Workspace root. Members: engine/ (Person 1) and runner/ (Person 3).
+# Workspace root. Members: engine/ (Person 1), kit/ (Person 2) and runner/ (Person 3).
 [project]
 name = "gladaitor-workspace"
 version = "0.0.0"
 description = "GladAItor monorepo workspace root (not a published package)."
 requires-python = ">=3.11"
-dependencies = ["gladaitor-engine", "gladaitor-runner"]
+dependencies = ["gladaitor-engine", "gladaitor-kit[gym]", "gladaitor-runner"]
 
 [dependency-groups]
 dev = [
@@ -21,17 +21,18 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["engine", "runner"]
+members = ["engine", "kit", "runner"]
 
 [tool.uv.sources]
 gladaitor-engine = { workspace = true }
+gladaitor-kit = { workspace = true }
 gladaitor-runner = { workspace = true }
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["engine/src", "runner/src", "tests"]
+src = ["engine/src", "kit/src", "runner/src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "D"]
@@ -54,8 +55,8 @@ python_version = "3.11"
 # calls, so type-check for Linux on every host. Local mypy then matches CI.
 platform = "linux"
 strict = true
-mypy_path = ["engine/src", "runner/src"]
-packages = ["gladaitor_engine", "gladaitor_runner"]
+mypy_path = ["engine/src", "kit/src", "runner/src"]
+packages = ["gladaitor_engine", "gladaitor_kit", "gladaitor_runner"]
 warn_unreachable = true
 
 # ---------------------------------------------------------------- pytest
@@ -72,7 +73,7 @@ markers = [
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
 branch = true
-source = ["gladaitor_engine"]
+source = ["gladaitor_engine", "gladaitor_kit"]
 
 [tool.coverage.report]
 fail_under = 95
