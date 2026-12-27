@@ -1,10 +1,10 @@
-# Workspace root. Members: engine/ (Person 1). bots/, kit/ and runner/ join later.
+# Workspace root. Members: engine/ (Person 1) and runner/ (Person 3).
 [project]
 name = "gladaitor-workspace"
 version = "0.0.0"
 description = "GladAItor monorepo workspace root (not a published package)."
 requires-python = ">=3.11"
-dependencies = ["gladaitor-engine"]
+dependencies = ["gladaitor-engine", "gladaitor-runner"]
 
 [dependency-groups]
 dev = [
@@ -21,16 +21,17 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["engine"]
+members = ["engine", "runner"]
 
 [tool.uv.sources]
 gladaitor-engine = { workspace = true }
+gladaitor-runner = { workspace = true }
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["engine/src", "tests"]
+src = ["engine/src", "runner/src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "D"]
@@ -50,8 +51,8 @@ convention = "google"
 [tool.mypy]
 python_version = "3.11"
 strict = true
-mypy_path = "engine/src"
-packages = ["gladaitor_engine"]
+mypy_path = ["engine/src", "runner/src"]
+packages = ["gladaitor_engine", "gladaitor_runner"]
 warn_unreachable = true
 
 # ---------------------------------------------------------------- pytest
