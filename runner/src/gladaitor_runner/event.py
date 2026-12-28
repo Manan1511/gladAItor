@@ -192,21 +192,23 @@ class Event:
         path = Path(root)
         try:
             raw = json.loads((path / "event.json").read_text(encoding="utf-8"))
-            state_raw = json.loads((path / "state.json").read_text(encoding="utf-8"))
-            ratings = Ratings.from_json(
-                json.loads((path / "ratings.json").read_text(encoding="utf-8"))
-            )
+            state, ratings = cls._read_progress(path)
         except (OSError, ValueError) as exc:
             raise EventError(f"{path} is not a readable event: {exc}") from exc
         if raw.pop("version", None) != EVENT_VERSION:
             raise EventError(f"{path} was made by an incompatible runner version")
         raw["house"] = tuple(raw.get("house", ()))
-        config = EventConfig(**raw)
+        return cls(path, EventConfig(**raw), state, ratings)
+
+    @staticmethod
+    def _read_progress(path: Path) -> tuple[State, Ratings]:
+        """What commands change: ``state.json`` and ``ratings.json``."""
+        raw = json.loads((path / "state.json").read_text(encoding="utf-8"))
+        ratings = Ratings.from_json(json.loads((path / "ratings.json").read_text(encoding="utf-8")))
         teams = {
-            name: Team(name, list(entry["submissions"]))
-            for name, entry in state_raw.pop("teams").items()
+            name: Team(name, list(entry["submissions"])) for name, entry in raw.pop("teams").items()
         }
-        return cls(path, config, State(teams=teams, **state_raw), ratings)
+        return State(teams=teams, **raw), ratings
 
     def _save(self) -> None:
         state = asdict(self.state)
@@ -217,6 +219,9 @@ class Event:
     @contextmanager
     def changing(self) -> Iterator[None]:
         """Hold the event lock while a command changes the event, then save.
+
+        The state is read again once the lock is held, so a command never overwrites what
+        another one saved after this event was opened. Check preconditions inside the block.
 
         Raises:
             EventError: If another command holds the lock.
@@ -232,12 +237,13 @@ class Event:
         try:
             os.write(fd, f"{os.getpid()} {_now()}\n".encode())
             os.close(fd)
-            yield
-        finally:
+            self.state, self.ratings = self._read_progress(self.root)
             try:
-                self._save()
+                yield
             finally:
-                lock.unlink(missing_ok=True)
+                self._save()
+        finally:
+            lock.unlink(missing_ok=True)
 
     # ------------------------------------------------------------ sources
 
@@ -268,10 +274,10 @@ class Event:
         """
         if not TEAM_NAME.fullmatch(team):
             raise EventError("team names use letters, digits, '_' and '-' (at most 40)")
-        if self.state.locked is not None:
-            raise EventError("submissions are locked")
         source = Path(path)
         with self.changing():
+            if self.state.locked is not None:
+                raise EventError("submissions are locked")
             entry = self.state.teams.get(team) or Team(team)
             number = len(entry.submissions) + 1
             record: dict[str, Any] = {"number": number, "submitted": _now()}
@@ -336,11 +342,11 @@ class Event:
         Raises:
             EventError: If the team has no submission.
         """
-        entry = self.state.teams.get(team)
-        if entry is None or entry.latest is None:
-            raise EventError(f"{team} has no submission to practise with")
-        latest = entry.latest
         with self.changing():
+            entry = self.state.teams.get(team)
+            if entry is None or entry.latest is None:
+                raise EventError(f"{team} has no submission to practise with")
+            latest = entry.latest
             self.state.practice_runs += 1
             folder = self.root / "practice" / f"{self.state.practice_runs:05}-{team}"
             folder.mkdir(parents=True)
@@ -383,7 +389,7 @@ class Event:
         sources = [self._source(entrants[n]) for n in names]
         seed = (self.config.seed + self.state.matches_played) % _SEED_SPACE
         games = repetitions * len(names) * (len(names) - 1) // 2
-        self.state.matches_played += games
+        _set_aside(folder)
         await run_tournament(
             sources,
             output=folder,
@@ -393,6 +399,9 @@ class Event:
             timeout=self.config.timeout,
             competition=self.config.policy(),
         )
+        # Counted only once the games exist, so a rerun after an interruption uses the same
+        # seeds and stopping a round robin cannot re-roll it.
+        self.state.matches_played += games
         results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
         label = {_label(s): n for s, n in zip(sources, names, strict=True)}
         for game in results["matches"]:
@@ -432,11 +441,12 @@ class Event:
         Raises:
             EventError: If submissions are already locked.
         """
-        if self.state.locked is not None:
-            raise EventError("submissions are already locked")
         with self.changing():
+            if self.state.locked is not None:
+                raise EventError("submissions are already locked")
             self.state.locked = self._latest()
-        return self.state.locked
+            locked = self.state.locked
+        return locked
 
     async def final(self) -> dict[str, Any]:
         """Play the final round robin between the locked versions.
@@ -444,11 +454,11 @@ class Event:
         Raises:
             EventError: If submissions are not locked or the final already ran.
         """
-        if self.state.locked is None:
-            raise EventError("lock submissions before the final")
-        if self.state.final is not None:
-            raise EventError("the final round robin already ran")
         with self.changing():
+            if self.state.locked is None:
+                raise EventError("lock submissions before the final")
+            if self.state.final is not None:
+                raise EventError("the final round robin already ran")
             summary = await self._round_robin(
                 self.state.locked, self.root / "final", self.config.final_repetitions
             )
@@ -463,14 +473,14 @@ class Event:
         Raises:
             EventError: If the final has not run or fewer than four teams qualified.
         """
-        if self.state.final is None or self.state.locked is None:
-            raise EventError("run the final round robin before the bracket")
-        if self.state.bracket is not None:
-            raise EventError("the bracket already ran")
-        seeds: list[str] = list(self.state.final["top4"])
-        if len(seeds) < 4:
-            raise EventError("the bracket needs four teams in the final")
         with self.changing():
+            if self.state.final is None or self.state.locked is None:
+                raise EventError("run the final round robin before the bracket")
+            if self.state.bracket is not None:
+                raise EventError("the bracket already ran")
+            seeds: list[str] = list(self.state.final["top4"])
+            if len(seeds) < 4:
+                raise EventError("the bracket needs four teams in the final")
             folder = self.root / "bracket"
             semi1 = await self._series(seeds[0], seeds[3], folder / "semi-1")
             semi2 = await self._series(seeds[1], seeds[2], folder / "semi-2")
@@ -547,6 +557,20 @@ class Event:
             "champion": None if self.state.bracket is None else self.state.bracket["champion"],
             "ratings": self.ratings.table(),
         }
+
+
+def _set_aside(folder: Path) -> None:
+    """Move an interrupted run's output out of the way, keeping its replays.
+
+    Only call this for a step the state does not record as done: the tournament needs an empty
+    folder, so the leftovers would otherwise block that step for good.
+    """
+    if not folder.exists() or not any(folder.iterdir()):
+        return
+    number = 1
+    while (spare := folder.with_name(f"{folder.name}.interrupted-{number}")).exists():
+        number += 1
+    folder.rename(spare)
 
 
 def _label(source: BotSource) -> str:

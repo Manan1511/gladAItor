@@ -243,7 +243,7 @@ def test_cli_house_list_record_and_train(tmp_path, capsys):
 
 def test_cli_balance_writes_reports_and_checks(tmp_path, monkeypatch):
     monkeypatch.setattr(balance, "schedule", lambda g, s: [balance.Game("trick:turtle", "0", 1)])
-    js, md = tmp_path / "b.json", tmp_path / "b.md"
+    js, md = tmp_path / "new" / "b.json", tmp_path / "other" / "b.md"
     argv = ["balance", "--workers", "1", "--json", str(js), "--markdown", str(md)]
     assert main(argv) == EXIT_OK
     assert json.loads(js.read_text())["games"] == 1 and md.read_text().startswith("Balance")

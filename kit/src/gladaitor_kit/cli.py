@@ -122,6 +122,9 @@ def _rules(path: Path | None, settings: Sequence[str]) -> ge.Rules:
 
 def _balance(args: argparse.Namespace) -> int:
     rules = _rules(args.rules, args.set)
+    for path in (args.json, args.markdown):  # fail now, not after a long run
+        if path:
+            path.parent.mkdir(parents=True, exist_ok=True)
     report = balance.run(args.games, seed=args.seed, workers=args.workers, rules=rules)
     text = report.to_markdown()
     print(text, end="")

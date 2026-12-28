@@ -317,3 +317,46 @@ def test_cli_runs_an_event(tmp_path):
         check=False,
     )
     assert done.returncode == 0 and (tmp_path / "bk" / "state.json").exists()
+
+
+# ---------------------------------------------------------------- recovery
+
+
+def test_a_command_opened_earlier_does_not_overwrite_later_changes(tmp_path):
+    Event.create(tmp_path / "event", _config())
+    first, second = Event.open(tmp_path / "event"), Event.open(tmp_path / "event")
+    asyncio.run(first.submit("alpha", BOTS / "random_bot"))
+    asyncio.run(second.submit("beta", EXAMPLES / "idle"))
+    assert sorted(Event.open(tmp_path / "event").state.teams) == ["alpha", "beta"]
+
+    first.lock()
+    with pytest.raises(EventError, match="locked"):
+        asyncio.run(second.submit("gamma", BOTS / "random_bot"))
+    with pytest.raises(EventError, match="already locked"):
+        second.lock()
+
+
+@pytest.mark.parametrize("step", ["checkpoint", "final"])
+def test_an_interrupted_round_robin_can_run_again(tmp_path, monkeypatch, step):
+    event = Event.create(tmp_path / "event", _config())
+    asyncio.run(event.submit("alpha", BOTS / "random_bot"))
+    asyncio.run(event.submit("beta", EXAMPLES / "idle"))
+    event.lock()
+    played = event.state.matches_played
+
+    async def interrupted(*_args: object, output: Path, **_kwargs: object) -> None:
+        output.mkdir(parents=True)
+        (output / "match-000001.json.gz").write_bytes(b"partial")
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr("gladaitor_runner.event.run_tournament", interrupted)
+        for _ in range(2):
+            with pytest.raises(KeyboardInterrupt):
+                asyncio.run(getattr(event, step)())
+    assert Event.open(tmp_path / "event").state.matches_played == played
+
+    asyncio.run(getattr(Event.open(tmp_path / "event"), step)())
+    folders = sorted(p.name for p in (tmp_path / "event").rglob("*.interrupted-*"))
+    assert len(folders) == 2  # both partial runs are kept
+    assert Event.open(tmp_path / "event").state.matches_played == played + 1

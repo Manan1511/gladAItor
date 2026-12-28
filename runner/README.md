@@ -159,6 +159,9 @@ The same IDs can be given to `tournament` with `--store`, `--backend docker`, `-
 one event folder. Every match seed comes from the event seed plus a counter in
 `state.json`, so an event replays exactly. Only one command may change an event at a time.
 A `.lock` file guards it, and an interrupted command says so instead of corrupting state.
+If a `checkpoint` or `final` is interrupted, run it again: its partial output is kept as
+`<folder>.interrupted-N` and the rerun uses the same seeds. After a hard kill, delete `.lock`
+first.
 
 ```sh
 .venv/bin/gladaitor-kit house replays/house                 # the house league as bot folders
