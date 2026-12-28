@@ -552,7 +552,7 @@ Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Perso
 - [ ] Mirror test passes, and the side-bias test passes.
 - [ ] ≥ 95% branch coverage, `mypy --strict` and `ruff` clean, zero runtime dependencies.
 - [ ] The engine wheel installs with plain `pip`, offline.
-- [ ] Persons 2 and 3 have signed off that their code runs on the real engine.
+- [x] Persons 2 and 3 have signed off that their code runs on the real engine.
 
 ---
 

@@ -1,6 +1,6 @@
 # ADR 0001: Rules v1 and engine foundations
 
-- **Status:** Proposed. To be confirmed or amended at the interface meeting (Persons 1, 2, 3).
+- **Status:** Accepted. Persons 1, 2 and 3 signed off on Dec 28.
 - **Context:** The track proposal fixes the numbers but leaves the turn order and many edge
   cases open. The engine cannot be written without answering them, and every answer changes
   balance, so the answers must be explicit, testable and recorded.

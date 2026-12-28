@@ -6,6 +6,8 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
+Persons 1, 2 and 3 signed off on the rules (ADRs 0001 and 0002) on Dec 28.
+
 ## [0.2.0] - 2026-12-28
 
 Balance pass 1 and the integration fixes. Rules defaults are still proposed (ADRs 0001 and

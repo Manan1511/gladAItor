@@ -1,10 +1,10 @@
-# GladAItor rules (v0)
+# GladAItor rules (v1)
 
-> **Status: v0, proposed.** These are the recommended defaults from the Person 1 plan (§2), to
-> be confirmed at the interface meeting. The decisions are recorded in
-> [ADR 0001](adr/0001-rules-v1.md). Once confirmed, this file is the canonical rulebook: the
-> engine implements it, and every rule here is pinned by tests named `test_rNN_*` in
-> `tests/engine/rules/`. Every number lives in `gladaitor_engine.config.Rules`.
+> **Status: v1, accepted.** Persons 1, 2 and 3 signed off on Dec 28. The decisions are
+> recorded in [ADR 0001](adr/0001-rules-v1.md) and
+> [ADR 0002](adr/0002-balance-pass-1.md). This file is the canonical rulebook: every rule is
+> pinned by tests named `test_rNN_*` in `tests/engine/rules/`, and every number lives in
+> `gladaitor_engine.config.Rules`. A change needs a new decision.
 
 ## 1. The arena
 

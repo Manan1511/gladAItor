@@ -1,7 +1,6 @@
 # ADR 0002: Balance pass 1 (brace 6, fire ring every 10 turns)
 
-- **Status:** Proposed. Needs Persons 1, 2 and 3 to agree (plan §12.5), then a minor version
-  bump of `gladaitor-engine`.
+- **Status:** Accepted. Persons 1, 2 and 3 signed off on Dec 28. Shipped in `engine-v0.2.0`.
 - **Context:** After the integration, the first balance runs on the real engine missed the
   doc's targets. The axe won 42% overall, but only 17% against a spear with a parma and 18%
   against a spear with a scutum. Matches also ran long: 90% ended by turn 158, against the
