@@ -2,7 +2,7 @@
 
 from typing import Final
 
-ENGINE_VERSION: Final = "0.1.0"
+ENGINE_VERSION: Final = "0.2.0"
 """SemVer of the engine package (tags are ``engine-vX.Y.Z``)."""
 
 SCHEMA_VERSION: Final = 1

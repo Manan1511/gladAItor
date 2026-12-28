@@ -6,6 +6,11 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+Balance pass 1 and the integration fixes. Rules defaults are still proposed (ADRs 0001 and
+0002) until all three people confirm them.
+
 ### Changed
 
 - Balance pass 1 ([ADR 0002](docs/adr/0002-balance-pass-1.md)), from the first balance runs
@@ -102,5 +107,6 @@ Found in code review and edge-case testing before the first tag:
     replays, `verify` checks every file, and a bare `random`/`idle` that is also a
     folder is an error.
 
-[Unreleased]: https://github.com/Manan1511/gladAItor/compare/engine-v0.1.0...HEAD
+[Unreleased]: https://github.com/Manan1511/gladAItor/compare/engine-v0.2.0...HEAD
+[0.2.0]: https://github.com/Manan1511/gladAItor/compare/engine-v0.1.0...engine-v0.2.0
 [0.1.0]: https://github.com/Manan1511/gladAItor/releases/tag/engine-v0.1.0

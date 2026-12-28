@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = { text = "Proprietary" }
 # Bots built on the kit must run in the match sandbox, which ships only the engine and the
 # kit, so the core kit adds no third-party dependency. Gymnasium is opt-in.
-dependencies = ["gladaitor-engine>=0.1,<0.2"]
+dependencies = ["gladaitor-engine>=0.2,<0.3"]
 classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
