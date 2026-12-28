@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ApiError, api, onChange } from ".";
+
+function answer(status: number, body: string) {
+  const mock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(body, { status })));
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+test("a refusal carries the server's own words", async () => {
+  answer(401, '{"error": "wrong team name or join code"}');
+  await expect(api.signInTeam("red", "x")).rejects.toMatchObject({
+    status: 401,
+    message: "wrong team name or join code",
+  });
+});
+
+test("an answer that is not JSON never reaches the page", async () => {
+  answer(502, "<h1>nginx /srv/app</h1>");
+  await expect(api.standings()).rejects.toMatchObject({
+    status: 502,
+    message: "Something went wrong. Try again.",
+  });
+});
+
+test("no connection is reported as status 0", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("failed")));
+  await expect(api.team()).rejects.toBeInstanceOf(ApiError);
+  await expect(api.team()).rejects.toMatchObject({ status: 0 });
+});
+
+test("a ZIP is sent as it is, and names are escaped in paths", async () => {
+  const mock = answer(200, "{}");
+  const zip = new Blob(["PK"]);
+  await api.upload(zip);
+  expect(mock.mock.calls[0]?.[1]?.body).toBe(zip);
+  await api.resetCode("a/../b");
+  expect(mock.mock.calls[1]?.[0]).toBe("/api/admin/teams/a%2F..%2Fb/code");
+});
+
+class FakeSource {
+  static readonly CLOSED = 2;
+  static all: FakeSource[] = [];
+  readyState = 1;
+  onmessage: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor() {
+    FakeSource.all.push(this);
+  }
+  close() {
+    this.readyState = FakeSource.CLOSED;
+  }
+}
+
+beforeEach(() => {
+  FakeSource.all = [];
+});
+
+test("live updates start again after the server refuses them", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("EventSource", FakeSource);
+  const changed = vi.fn();
+  const stop = onChange(changed);
+  FakeSource.all[0]?.onmessage?.();
+  expect(changed).toHaveBeenCalledTimes(1);
+
+  FakeSource.all[0]?.onerror?.(); // a dropped line: the browser reconnects by itself
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSource.all).toHaveLength(1);
+
+  FakeSource.all[0]?.close();
+  FakeSource.all[0]?.onerror?.(); // a refusal
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSource.all).toHaveLength(2);
+  expect(changed).toHaveBeenCalledTimes(2);
+  stop();
+  expect(FakeSource.all[1]?.readyState).toBe(FakeSource.CLOSED);
+});

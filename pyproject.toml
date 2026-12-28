@@ -1,10 +1,17 @@
-# Workspace root. Members: engine/ (Person 1), kit/ (Person 2) and runner/ (Person 3).
+# Workspace root. Members: engine/ (Person 1), kit/ (Person 2), runner/ (Person 3), and the web
+# app: server/ (public website) and host/ (match machine agent).
 [project]
 name = "gladaitor-workspace"
 version = "0.0.0"
 description = "GladAItor monorepo workspace root (not a published package)."
 requires-python = ">=3.11"
-dependencies = ["gladaitor-engine", "gladaitor-kit[gym]", "gladaitor-runner"]
+dependencies = [
+    "gladaitor-engine",
+    "gladaitor-host",
+    "gladaitor-kit[gym]",
+    "gladaitor-runner",
+    "gladaitor-server",
+]
 
 [dependency-groups]
 dev = [
@@ -21,18 +28,20 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["engine", "kit", "runner"]
+members = ["engine", "host", "kit", "runner", "server"]
 
 [tool.uv.sources]
 gladaitor-engine = { workspace = true }
+gladaitor-host = { workspace = true }
 gladaitor-kit = { workspace = true }
 gladaitor-runner = { workspace = true }
+gladaitor-server = { workspace = true }
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-src = ["engine/src", "kit/src", "runner/src", "tests"]
+src = ["engine/src", "host/src", "kit/src", "runner/src", "server/src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "D"]
@@ -55,15 +64,25 @@ python_version = "3.11"
 # calls, so type-check for Linux on every host. Local mypy then matches CI.
 platform = "linux"
 strict = true
-mypy_path = ["engine/src", "kit/src", "runner/src"]
-packages = ["gladaitor_engine", "gladaitor_kit", "gladaitor_runner"]
+mypy_path = ["engine/src", "host/src", "kit/src", "runner/src", "server/src"]
+packages = [
+    "gladaitor_engine",
+    "gladaitor_host",
+    "gladaitor_kit",
+    "gladaitor_runner",
+    "gladaitor_server",
+]
 warn_unreachable = true
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-ra", "-m", "not slow and not bench and not fuzz"]
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # Starlette's test client still supports httpx, which the match machine agent uses.
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
 markers = [
     "slow: long-running statistical tests (nightly)",
     "bench: benchmarks (informational, never gate CI)",

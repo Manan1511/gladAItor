@@ -360,3 +360,27 @@ def test_an_interrupted_round_robin_can_run_again(tmp_path, monkeypatch, step):
     folders = sorted(p.name for p in (tmp_path / "event").rglob("*.interrupted-*"))
     assert len(folders) == 2  # both partial runs are kept
     assert Event.open(tmp_path / "event").state.matches_played == played + 1
+
+
+@pytest.mark.parametrize("partial", [True, False], ids=["partial-replays", "empty-folder"])
+def test_practice_runs_again_after_a_hard_kill(tmp_path, partial):
+    """A killed process never saves the state, so the next run picks the same folder."""
+    root = tmp_path / "event"
+    event = Event.create(root, _config())
+    asyncio.run(event.submit("alpha", BOTS / "random_bot"))
+    asyncio.run(event.submit("beta", EXAMPLES / "idle"))
+    left_behind = root / "practice" / "00001-alpha"
+    left_behind.mkdir(parents=True)
+    if partial:
+        (left_behind / "match-0001.json.gz").write_bytes(b"partial")
+
+    summary = asyncio.run(Event.open(root).practice("alpha"))
+
+    assert [game["replay"] for game in summary["matches"]] == [
+        "match-0001.json.gz",
+        "match-0002.json.gz",
+    ]
+    assert ge.load_replay(left_behind / "match-0001.json.gz")
+    kept = root / "practice" / "00001-alpha.interrupted-1" / "match-0001.json.gz"
+    assert kept.exists() is partial
+    assert Event.open(root).state.practice_runs == 1

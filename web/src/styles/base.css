@@ -1,0 +1,8 @@
+/* Owned by Person B: every page loads this file. The real style sheet replaces it. */
+body {
+  margin: 2rem;
+}
+
+.number {
+  text-align: right;
+}

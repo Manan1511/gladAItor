@@ -1,0 +1,5 @@
+{
+  "down": ["body", "crest", "shield", "weapon"],
+  "right": ["body", "crest", "shield", "weapon"],
+  "up": ["weapon", "shield", "body", "crest"]
+}
