@@ -6,7 +6,16 @@ tags named `engine-vX.Y.Z`.
 
 ## [Unreleased]
 
-Persons 1, 2 and 3 signed off on the rules (ADRs 0001 and 0002) on Dec 28.
+## [1.0.0] - 2026-12-28
+
+API freeze (M4). The engine code and rules are the same as 0.2.0 (rules hash
+`75ec00f2caa70330`). From this version, a breaking API change needs a new major version.
+
+### Changed
+
+- Persons 1, 2 and 3 signed off on the rules (ADRs 0001 and 0002).
+- `docs/api.md` now covers every public name.
+- The kit requires `gladaitor-engine>=1.0,<2`.
 
 ## [0.2.0] - 2026-12-28
 
@@ -109,6 +118,7 @@ Found in code review and edge-case testing before the first tag:
     replays, `verify` checks every file, and a bare `random`/`idle` that is also a
     folder is an error.
 
-[Unreleased]: https://github.com/Manan1511/gladAItor/compare/engine-v0.2.0...HEAD
+[Unreleased]: https://github.com/Manan1511/gladAItor/compare/engine-v1.0.0...HEAD
+[1.0.0]: https://github.com/Manan1511/gladAItor/compare/engine-v0.2.0...engine-v1.0.0
 [0.2.0]: https://github.com/Manan1511/gladAItor/compare/engine-v0.1.0...engine-v0.2.0
 [0.1.0]: https://github.com/Manan1511/gladAItor/releases/tag/engine-v0.1.0

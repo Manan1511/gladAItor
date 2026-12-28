@@ -1,8 +1,10 @@
-# gladaitor-engine API (v0.1)
+# gladaitor-engine API (v1.0)
 
 The engine is a pure-Python 3.11+ library with **no runtime dependencies**. Everything below
 is importable from `gladaitor_engine`. Anything not in `gladaitor_engine.__all__` is internal.
 The game rules are in [rules.md](rules.md), and the JSON contracts are in [`schemas/`](../schemas).
+
+The API is frozen from 1.0.0: a breaking change to anything here needs a new major version.
 
 ```python
 import gladaitor_engine as ge
@@ -88,11 +90,20 @@ def act(observation):
   `state.validate()` runs the same checks, and `step` runs them on its input, so a
   broken state is refused rather than played.
 - `MatchResult(winner, reason, turn, hp, detail)`, where `reason` is one of `knockout`,
-  `double_knockout`, `timeout_hp`, `tiebreak_damage`, `tie`, `forfeit`, `double_forfeit`.
+  `double_knockout`, `timeout_hp`, `tiebreak_damage`, `tie`, `forfeit`, `double_forfeit`. The
+  enum is `ResultReason`.
+- `Gladiator` is one fighter in `MatchState.gladiators`: `side`, `loadout`, `pos`, `hp`,
+  `max_hp`, cooldown and effect turns, `damage_dealt` and `last_action`. `state.glad(side)`
+  returns it. `Gift(kind, pos)` is `MatchState.floor_gift` and `IncomingGift(kind, pos,
+  lands_on)` is `MatchState.incoming_gift`; each is `None` when there is none.
+- `JSONValue` and `JSONObject` are the type aliases for plain JSON data.
+- `ENGINE_VERSION` is this package's SemVer string. `SCHEMA_VERSION` is the version of the
+  JSON contracts, carried by observations and replays.
 
 ## Events
 
-`step` returns `Event(kind, turn, side, data)` objects in resolution order. Their JSON form
+`step` returns `Event(kind, turn, side, data)` objects in resolution order. `kind` is an
+`EventKind`, a string enum with the values below. Their JSON form
 is flat: `{"kind", "turn", "side"?, ...data}`. Events are immutable and hashable:
 `data` is a read-only `EventData` mapping that compares equal to a plain `dict` and
 returns a copy of each value, so changing what you read never changes the event.
@@ -134,6 +145,9 @@ ge.verify_replay(ge.load_replay("match.json.gz"))  # raises ReplayMismatchError 
 for every weapon pairing. Two of them also contain illegal actions, crash and invalid
 notes, and a forfeit. Read them with `gladaitor show tests/engine/golden/axe-v-spear.json.gz`,
 or with `gzip` and any JSON reader. They are the reference input for the replay viewer.
+
+`ge.save_replay(doc, path)` writes a replay document atomically (gzip if the path ends in
+`.gz`). `writer.save` uses it.
 
 A runner drives the writer itself:
 

@@ -520,7 +520,7 @@ No dates. Each milestone is a list of tasks in dependency order; a later task ma
 | --- | --- | --- |
 | **M2. API freeze candidate** | `loader.py` and `gladaitor play` on bot folders, `state_from_observation`, the `verify` command, golden replays, the full property suite and pair matrix, schema tests in CI, Windows CI. Fix whatever breaks for Persons 2 and 3 porting onto the real engine. | `engine-v0.2.0`. Person 2's careful bot runs on the real `step`. Person 3's runner uses the real engine. |
 | **M3. Balance and speed** | Support the first balance run on the real engine. If `gladaitor-sim` is available, compare its latest balance numbers with the real engine's and explain any gap. If not, agree a **new** balance baseline with Person 2 and treat the doc's percentages as a target, not a regression test. Triage rule bugs vs. balance changes. Run the side-bias test. Profile-driven optimisation using Person 3's in-container timings until the §9 targets are hit. Secondary tiebreak behind a flag, so the playtest can try it. Finish `docs/rules.md` and `docs/api.md` (with examples), since the kit walkthrough depends on them. Help Person 2 package the engine into the kit and check it installs with plain `pip`, offline. | Balance numbers within the doc's targets or ADRs filed for changes. Side-bias test passes. Benchmarks meet the targets on a reference laptop. Kit installs the engine on Windows, macOS and Linux. |
-| **M4. API frozen** | Full dry-run support (zip to saved replay). Nightly 10,000-match fuzz green for 3 nights in a row. Bug bash. Nothing new. **Go or no-go.** | 0 open engine bugs labelled `blocker`. Tag `engine-v1.0.0`. §13 definition of done. |
+| **M4. API frozen** | Full dry-run support (zip to saved replay). The nightly checks (10,000-match fuzz, side bias) green once on the release commit. Bug bash. Nothing new. **Go or no-go.** | 0 open engine bugs labelled `blocker`. Tag `engine-v1.0.0`. §13 definition of done. |
 
 Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Person 1 brings: what changed in the engine, what's planned, and any contract question.
 
@@ -545,13 +545,13 @@ Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Perso
 - [ ] Rules decisions recorded in ADR 0001, `docs/rules.md` v1 and `docs/api.md` published.
 
 **M4, API frozen (`engine-v1.0.0`):**
-- [ ] API matches `docs/api.md`. No public signature has changed since `v0.2.0` without an ADR.
-- [ ] 10,000 random matches, including not-legal-now-move bots, with no crash. Nightly green 3 nights in a row.
-- [ ] Same seed gives the same replay: 300+ seeds byte-identical on Linux and Windows, and the golden replays verify.
-- [ ] §9 speed targets met and recorded in the baseline file.
-- [ ] Mirror test passes, and the side-bias test passes.
-- [ ] ≥ 95% branch coverage, `mypy --strict` and `ruff` clean, zero runtime dependencies.
-- [ ] The engine wheel installs with plain `pip`, offline.
+- [x] API matches `docs/api.md`. No public signature has changed since `v0.2.0` without an ADR.
+- [x] 10,000 random matches, including not-legal-now-move bots, with no crash, and the side-bias test passes, both on the release commit. (Changed on Dec 28 from "nightly green 3 nights in a row": the nightly seeds are fixed, so more nights on the same code play the same games.)
+- [x] Same seed gives the same replay: 300+ seeds byte-identical on Linux and Windows, and the golden replays verify.
+- [x] §9 speed targets met and recorded in the baseline file.
+- [x] Mirror test passes, and the side-bias test passes.
+- [x] ≥ 95% branch coverage, `mypy --strict` and `ruff` clean, zero runtime dependencies.
+- [x] The engine wheel installs with plain `pip`, offline.
 - [x] Persons 2 and 3 have signed off that their code runs on the real engine.
 
 ---

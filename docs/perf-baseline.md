@@ -11,6 +11,10 @@ uv run pytest -m bench -s
 uv run gladaitor bench --matches 500
 ```
 
+## engine-v1.0.0 (API freeze)
+
+Same engine code as 0.2.0 (only the version number changed), so its numbers below stand.
+
 ## engine-v0.2.0 (balance pass 1, no speed work)
 
 Machine: the same laptop, Windows 11, CPython 3.11.9, one core. Medians of three runs.
