@@ -6,6 +6,8 @@ import type {
   Match,
   MatchPage,
   Session,
+  Stage,
+  StageOrder,
   Standings,
   Team,
   TeamPage,
@@ -60,6 +62,8 @@ export const api = {
   signInTeam: (team: string, code: string) =>
     ask<Session>("POST", "/api/session/team", { team, code }),
   signInAdmin: (password: string) => ask<Session>("POST", "/api/session/admin", { password }),
+  /** The TV signs in with the organisers' password. Its session can only watch the stage. */
+  signInScreen: (password: string) => ask<Session>("POST", "/api/session/screen", { password }),
   signOut: () => ask<Session>("DELETE", "/api/session"),
 
   standings: () => ask<Standings>("GET", "/api/standings"),
@@ -71,6 +75,9 @@ export const api = {
 
   team: () => ask<TeamPage>("GET", "/api/team"),
   upload: (zip: Blob) => ask<{ id: string; received: string }>("POST", "/api/team/uploads", zip),
+
+  stage: () => ask<Stage>("GET", "/api/stage"),
+  orderStage: (order: StageOrder) => ask<Stage>("POST", "/api/admin/stage", order),
 
   admin: () => ask<AdminPage>("GET", "/api/admin"),
   adminMatches: () => ask<AdminMatch[]>("GET", "/api/admin/matches"),

@@ -16,7 +16,7 @@ export function StandingsTable(props: { caption: string; rows: StandingRow[]; la
   return <Table {...props} columns={COLUMNS} rowKey={(row) => row.team} />;
 }
 
-const SERIES: [SeriesName, string][] = [
+export const SERIES: [SeriesName, string][] = [
   ["semi-1", "First semi-final"],
   ["semi-2", "Second semi-final"],
   ["final", "Final"],

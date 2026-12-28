@@ -19,6 +19,9 @@
 }
 .roman * {
   box-sizing: border-box;
+  /* Pixelify Sans joins "fi" into a shape that reads as "A", as in "final". Every "font:"
+     shorthand would switch that on again. */
+  font-variant-ligatures: none !important;
 }
 .roman :is(button, input, select) {
   font: inherit;

@@ -7,6 +7,7 @@ import gzip
 import io
 import json
 import zipfile
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -317,6 +318,22 @@ def test_tournament_steps_only_run_in_order(site):
     assert site.control("nonsense").status_code == 422
     assert site.control("lock").status_code == 201
     assert site.control("lock").status_code == 409
+
+
+def test_organisers_see_how_long_the_running_job_needs(site):
+    site.upload(site.team("red"))
+    site.run_submit()
+    job = site.next_job()
+
+    def seconds_left():
+        return site.admin.get("/api/admin").json()["seconds_left"]
+
+    assert seconds_left() is None
+    site.arena.running.started = "2020-01-01T00:00:00+00:00"
+    url = f"/api/host/jobs/{job['id']}/progress"
+    site.public.post(url, json={"done": 30, "total": 40}, headers=HOST)
+    spent = (datetime.now(UTC) - datetime(2020, 1, 1, tzinfo=UTC)).total_seconds()
+    assert seconds_left() == pytest.approx(spent / 3, rel=0.01)
 
 
 def test_restarts_and_repeated_reports_lose_nothing(site):

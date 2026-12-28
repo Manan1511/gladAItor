@@ -86,6 +86,7 @@ class Job:
     team: str | None = None
     upload: str | None = None
     label: str | None = None
+    started: str | None = None
     finished: str | None = None
     error: str = ""
     done: int = 0
@@ -388,7 +389,7 @@ class Arena:
             interrupted = self.running
             if interrupted is not None:  # only when a leftover lock must be cleared first
                 interrupted.state = "waiting"
-            job.state = "running"
+            job.state, job.started = "running", _now()
             self.save("public", f"team:{job.team}")
         return job
 
@@ -659,6 +660,14 @@ class Arena:
             for run, match in self.matches(Viewer("admin"))
         ]
 
+    def _seconds_left(self) -> int | None:
+        """A guess for the running job from its matches so far."""
+        job = self.running
+        if job is None or job.started is None or not job.done or not job.total:
+            return None
+        spent = (datetime.now(UTC) - datetime.fromisoformat(job.started)).total_seconds()
+        return round(spent / job.done * max(job.total - job.done, 0))
+
     def admin_page(self) -> dict[str, Any]:
         """Everything an organiser needs to run the event."""
         waiting = [j.id for j in self._waiting()]
@@ -667,6 +676,7 @@ class Arena:
             "uploads": [asdict(u) for u in reversed(self.state.uploads.values())],
             "jobs": [asdict(j) for j in reversed(self.state.jobs)],
             "queue": waiting,
+            "seconds_left": self._seconds_left(),
             "controls": {kind: self.refusal(kind) for kind in ADMIN_KINDS},
             "steps": self.state.steps,
             "reveal": self.reveal_page(),

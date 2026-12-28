@@ -78,6 +78,13 @@ test("live updates start again after the server refuses them", () => {
   vi.advanceTimersByTime(60_000);
   expect(FakeSource.all).toHaveLength(2);
   expect(changed).toHaveBeenCalledTimes(2);
+  const also = vi.fn();
+  const stopAlso = onChange(also);
+  expect(FakeSource.all).toHaveLength(2); // the page shares one connection
   stop();
+  FakeSource.all[1]?.onmessage?.();
+  expect(also).toHaveBeenCalledOnce();
+  expect(changed).toHaveBeenCalledTimes(2);
+  stopAlso();
   expect(FakeSource.all[1]?.readyState).toBe(FakeSource.CLOSED);
 });

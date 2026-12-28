@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, type Match } from "../api";
-import { loadReplay, mountViewer, type Viewer, type ViewerOptions } from "../viewer";
+import { loadReplay, mountViewer, type Replay, type Viewer, type ViewerOptions } from "../viewer";
 import { Loading, Notice } from "./basics";
 
 /** Loads a match's replay and mounts the viewer. Use `onReady` to play, seek or listen. */
@@ -8,15 +8,19 @@ export function ReplayFrame(props: {
   match: Pick<Match, "id" | "A" | "B">;
   mode: ViewerOptions["mode"];
   onReady?: (viewer: Viewer) => void;
+  /** Where the replay comes from, for a page that loads it ahead of time. */
+  load?: (id: string) => Promise<Replay>;
 }) {
   const { mode } = props;
   const { id, A, B } = props.match;
   const placeRef = useRef<HTMLDivElement>(null);
   const readyRef = useRef(props.onReady);
+  const loadRef = useRef(props.load);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     readyRef.current = props.onReady;
+    loadRef.current = props.load;
   });
 
   useEffect(() => {
@@ -27,7 +31,7 @@ export function ReplayFrame(props: {
     const start = async () => {
       setState("loading");
       try {
-        const replay = await loadReplay(api.replayUrl(id));
+        const replay = await (loadRef.current?.(id) ?? loadReplay(api.replayUrl(id)));
         if (gone) return;
         await viewer.load(replay, { A, B });
         setState("ready");

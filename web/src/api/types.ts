@@ -9,7 +9,7 @@ export interface Loadout {
 }
 
 export interface Session {
-  role: "public" | "team" | "admin";
+  role: "public" | "team" | "screen" | "admin";
   team: string | null;
 }
 
@@ -152,6 +152,7 @@ export interface Job {
   team: string | null;
   upload: string | null;
   label: string | null;
+  started: string | null;
   finished: string | null;
   error: string;
   done: number;
@@ -165,9 +166,18 @@ export interface AdminPage {
   jobs: Job[];
   /** IDs of waiting jobs in the order they will run. */
   queue: string[];
+  /** A guess for the running job, once some of its matches are done. */
+  seconds_left: number | null;
   /** Why each control cannot be used now, or null if it can. */
   controls: Record<ControlKind, string | null>;
   steps: string[];
+  reveal: {
+    /** Steps shown so far. */
+    done: number;
+    total: number;
+    /** What the next step does, in words. Null if there is nothing to reveal yet or any more. */
+    next: string | null;
+  };
   submissions_closed: boolean;
   host: { connected: boolean; problem: string | null; last_backup: string | null };
   runs: {
@@ -186,6 +196,42 @@ export interface AdminPage {
     } | null;
   }[];
 }
+
+export type Scene = "idle" | "intro" | "match" | "result" | "standings" | "bracket" | "champion";
+
+export interface StageMatch extends Match {
+  kind: RunKind;
+  series: SeriesName | null;
+}
+
+/** What the screens in the hall show, at the moment the server answered. */
+export interface Stage {
+  scene: Scene;
+  /** The match on stage, or the public one an idle stage loops. */
+  match: StageMatch | null;
+  turns: number;
+  /** Turns played so far, with a fraction. */
+  turn: number;
+  /** How long the whole match scene lasts at 1x speed. */
+  match_seconds: number;
+  playing: boolean;
+  speed: number;
+  /** Seconds until the scene changes by itself. */
+  ends_in: number | null;
+  /** The match to load ahead of time. */
+  next: StageMatch | null;
+  /** Organisers only. */
+  playlist?: StageMatch[];
+}
+
+export type StageOrder =
+  | { action: "play" | "add" | "remove"; match: string }
+  | { action: "pause" | "resume" | "restart" | "skip" }
+  | { action: "speed"; speed: number }
+  /** Leaves the match on stage without making it public. */
+  | { action: "show"; scene: "idle" | "standings" | "bracket" | "champion" }
+  /** `step` is `reveal.done + 1`, so pressing twice reveals one thing. */
+  | { action: "reveal"; step: number };
 
 /** Every match, unrevealed ones included. */
 export interface AdminMatch extends Match {

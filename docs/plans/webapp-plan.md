@@ -38,7 +38,7 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | --- | --- | --- |
 | public | `GET /api/session`, `POST /api/session/team`, `POST /api/session/admin`, `DELETE /api/session` | Who am I, sign in (rate limited) and out |
 | public | `GET /api/standings` | Practice Elo, latest checkpoint, revealed part of the final and bracket |
-| public | `GET /api/runs/{checkpoint or final}/matches`, `GET /api/matches/{id}` | Released matches of a round robin; one match |
+| public | `GET /api/runs/{checkpoint or final}/matches`, `GET /api/matches/{id}` | Released matches of a round robin (one shown on stage early counts as released); one match |
 | public | `GET /api/matches/{id}/replay` | Released, or your own, or admin |
 | public | `GET /api/events` (SSE) | "Something you may see changed" |
 | public | `GET /api/example.zip` | Example submission |
@@ -54,8 +54,9 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | host | `GET /api/host/uploads/{id}` | The ZIP. Its SHA-256 comes with the job |
 | host | `POST /api/host/jobs/{id}/progress`, `.../result` | Idempotent by job ID; progress also shows the host is alive |
 | host | `PUT /api/host/jobs/{id}/replays/{name}` | Idempotent by job and file name |
-| screen, admin | `GET /api/stage` | What `/tv` shows: *step 5, not built* |
-| admin | `POST /api/admin/stage` | Play, playlist, controls, reveal: *step 5, not built* |
+| public | `POST /api/session/screen` | The organisers' password, for a session that can only watch the stage |
+| screen, admin | `GET /api/stage` | What `/tv` shows; organisers also get the playlist |
+| admin | `POST /api/admin/stage` | One order: `play`, `add`, `remove`, `pause`, `resume`, `restart`, `skip`, `speed`, `show`, `reveal` |
 
 With `--web web/dist` the server also serves the built pages at `/`, `/standings`, `/match`,
 `/admin` and `/tv`.
@@ -69,12 +70,11 @@ One data folder; every file is written to a temporary name, then renamed.
 
 | File | Holds |
 | --- | --- |
-| `state.json` | Teams and join codes, uploads, job queue, event progress. One file, so a change to several of them is atomic |
+| `state.json` | Teams and join codes, uploads, job queue, event progress, stage, what is revealed. One file, so a change to several of them is atomic |
 | `uploads/{id}.zip` | Uploaded bytes |
 | `runs/{job}.json` | Results of one practice, checkpoint, final or bracket, with its match IDs |
 | `replays/{job}/{name}` | Replay copies |
 | `sessions.json` | Hashed session tokens and expiry |
-| `stage.json` | Scene, match, turn, speed, playlist, what is revealed (step 5) |
 
 The host keeps the event folder (the source of truth) and an `outbox/` of results the server
 has not confirmed yet.

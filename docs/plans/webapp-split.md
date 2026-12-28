@@ -1,6 +1,6 @@
 # Web app: work split for two people
 
-Status: **approved 2026-12-28. Phase 0 is done: both people can start.** [webapp-prompt.md](webapp-prompt.md) says what to
+Status: **approved 2026-12-28. Done: A1 to A3, B1. Built and waiting for review: A5 to A7.** [webapp-prompt.md](webapp-prompt.md) says what to
 build and [webapp-plan.md](webapp-plan.md) says how the server works. This file says who builds
 which part, what they agree on first, and how the parts are joined.
 
@@ -26,7 +26,10 @@ Neither A nor B edits it. Both work against a stand-in until it is ready.
 - `host/`: the match machine agent, tested with real Docker.
 - Pixel art in `web/art/` and `web/public/atlas/`.
 
-Not built: any web page, stage control, reveals, deployment.
+- Stage control, reveals, `/admin` and `/tv`, on the stand-in viewer.
+- The Roman style sheet, `web/src/styles/roman.css` (B1).
+
+Not built: `/`, `/standings` and `/match` (B3 to B7), browser tests, runner changes, deployment.
 
 ## Phase 0: before the work divides
 
@@ -120,7 +123,10 @@ The viewer's test page moves from `index.html` to `dev.html`, because `/` is the
 
 ### 5. Shared parts: `web/src/ui/`, owned by B
 
-A builds `/admin` and `/tv` from these and adds no styles of its own for them:
+A builds `/admin` and `/tv` from these and adds only layout of its own, in `admin.css` and `tv.css`.
+`ReplayFrame` takes an optional `load`, so `/tv` can fetch replays ahead of time. `/tv` uses
+`web/src/pages/team/b1/art/arena.webp`: update `tv.css` if that file moves.
+
 
 - **Basics:** `Panel`, `Button`, `Field`, `Table`, `Dialog` (with a confirm version), `Tabs`,
   `Status` (icon and word, never colour alone), `Progress`, `Notice`, `Loading`, `Empty`.
@@ -133,12 +139,12 @@ A builds `/admin` and `/tv` from these and adds no styles of its own for them:
 | # | Work | Done when |
 | --- | --- | --- |
 | A1 | Phase 0 | **Done.** B can run `npm run dev` with demo data and see all five empty pages |
-| A2 | The "reveal next" action (what each step shows is built and tested) | Tests show no public or team request can reach an unrevealed result at any reveal step |
-| A3 | Stage state, playlist and *screen* session (contract 3) | Server restart in mid-match resumes at the right turn |
+| A2 | **Done.** The "reveal next" action (what each step shows is built and tested) | Tests show no public or team request can reach an unrevealed result at any reveal step |
+| A3 | **Done.** Stage state, playlist and *screen* session (contract 3) | Server restart in mid-match resumes at the right turn |
 | A4 | Runner changes, once decided (see below) | Runner tests pass on Windows and in WSL2 with Docker |
-| A5 | `/admin`: teams and join codes, tournament controls, queue with progress, host status and backup, clear lock | Every step that cannot be undone asks first; disabled buttons say why |
-| A6 | `/admin`: browse and preview matches, play now, playlist, pause, speed, skip, reveal next | An organiser can run the whole closing show from this page |
-| A7 | `/tv`: all scenes, preloading the next match, quiet reconnect | Two screens show the same turn; a lost connection does not stop the match |
+| A5 | **Built.** `/admin`: teams and join codes, tournament controls, queue with progress, host status and backup, clear lock | Every step that cannot be undone asks first; disabled buttons say why |
+| A6 | **Built.** `/admin`: browse and preview matches, play now, playlist, pause, speed, skip, reveal next | An organiser can run the whole closing show from this page |
+| A7 | **Built.** `/tv`: all scenes, preloading the next match, quiet reconnect | Two screens show the same turn; a lost connection does not stop the match |
 | A8 | One-command start, HTTPS deployment files, fallback on the match machine, re-sending uploads after moving to the backup machine | Tested on this PC; nothing is deployed or paid for without approval |
 | A9 | Rehearsal script and organiser runbook | The script goes from creating teams to a revealed champion |
 
@@ -148,7 +154,7 @@ A2 to A4 need no shared parts, so A is not held up while B builds them.
 
 | # | Work | Done when |
 | --- | --- | --- |
-| B1 | Style sheet of the shared parts, and mocks of the upload and standings pages | **@Manan1511 has approved them** |
+| B1 | **Done** (`npm run dev -- --mode b1`). Style sheet of the shared parts, and mocks of the upload and standings pages | **@Manan1511 has approved them** |
 | B2 | Shared parts (contract 5), basics first, on a `/styles.html` page used only in development | A can build `/admin` from them |
 | B3 | `/` signed out: the gate, with team name and join code | Wrong code and too many attempts give clear messages |
 | B4 | `/` signed in: drag-and-drop upload, layout help, example ZIP, steps from received to done | Every state in the demo data is shown, including "waiting for the match machine" |
@@ -165,7 +171,7 @@ A2 to A4 need no shared parts, so A is not held up while B builds them.
 | --- | --- |
 | `server/`, `host/`, `tests/server/`, `tests/host/`, `scripts/demo.py` | A |
 | `web/` settings files, `web/src/api/` | A |
-| `web/src/pages/admin/`, `web/src/pages/tv/` | A |
+| `web/src/pages/admin/`, `web/src/pages/tv/`, `web/src/stage/` | A |
 | `web/src/ui/`, `web/src/styles/` | B |
 | `web/src/pages/team/`, `web/src/pages/standings/`, `web/src/pages/match/`, `web/e2e/` | B |
 | `web/src/viewer/`, `web/art/`, `web/public/atlas/`, `scripts/build_sprites.py` | Viewer owner |

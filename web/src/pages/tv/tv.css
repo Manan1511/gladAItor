@@ -1,0 +1,125 @@
+/* Layout of the big screen only. The look comes from roman.css. */
+body:has(.tv) {
+  margin: 0;
+  background: #311e26;
+}
+.tv {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4vh;
+  padding: 4vh 4vw;
+  cursor: none;
+  text-align: center;
+  /* Sized by the smaller edge, so an ultrawide screen does not overflow. */
+  font-size: min(1.55vw, 2.75vh);
+  background: center/cover #735752 url("../team/b1/art/arena.webp");
+  background-blend-mode: multiply;
+  image-rendering: pixelated;
+}
+.tv.tv-setup {
+  cursor: auto;
+  font-size: 1.1rem;
+}
+.tv h1 {
+  margin: 0;
+  font: 700 3.6em/1.1 var(--pixel);
+  color: #ffe9bd;
+  text-shadow: 0.08em 0.08em 0 #170b0b;
+}
+.tv .panel {
+  max-width: 100%;
+}
+.tv .panel p {
+  margin: 0;
+  font-size: 1.3em;
+}
+.tv caption {
+  font-size: 1.9em;
+}
+.tv .table-large {
+  font-size: 1.25em;
+}
+.tv .table-large :is(th, td) {
+  padding: 0.35em 0.75em;
+}
+.tv :is(td, .banner) {
+  overflow-wrap: break-word;
+}
+.tv .banner {
+  min-width: 0;
+  max-width: 100%;
+}
+.tv-duel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6vw;
+  width: 100%;
+}
+.tv-fighter {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3vh;
+}
+.tv .banner-large {
+  font: 700 3em/1.15 var(--pixel);
+}
+.tv-fighter .weapon {
+  font-size: 1.7em;
+  font-weight: 700;
+  padding: 0.3em 0.7em;
+  background: var(--light);
+  border: 2px solid var(--ink);
+}
+.tv-fighter .weapon::before {
+  width: 1.4em;
+  height: 1.6em;
+}
+.tv-winner,
+.tv-crown {
+  margin: 0;
+}
+.tv-crown {
+  font: 700 5em/1.1 var(--pixel);
+  color: var(--gold);
+  text-shadow: 0.06em 0.06em 0 #170b0b;
+  overflow-wrap: anywhere;
+}
+.tv-crown .laurel {
+  color: var(--ink);
+  background-color: var(--light);
+  text-shadow: none;
+}
+.tv-pair {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  align-items: center;
+  gap: 2.5vw;
+  width: 100%;
+}
+.tv-pair .table-large {
+  font-size: 1em;
+}
+.tv .bracket-large {
+  font-size: 1.35em;
+  min-width: 70vw;
+}
+.tv .bracket-large h3 {
+  font-size: 1em;
+}
+.tv .replay-frame {
+  width: 100%;
+}
+/* The stand-in viewer has no look of its own. The real one replaces it. */
+.tv .viewer-stand-in {
+  font-size: 1.6em;
+  padding: 1.5em;
+  color: var(--ink);
+  background: var(--paper);
+  border: 4px solid var(--ink);
+}

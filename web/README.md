@@ -6,8 +6,8 @@ The team, standings, match, organiser and TV pages, and the replay viewer they s
   [webapp-split.md](../docs/plans/webapp-split.md)
 - The replay viewer and its art: [frontend-handoff.md](../docs/plans/frontend-handoff.md)
 
-**State:** the pages are empty, `src/ui/` has plain first versions of the shared parts, and
-`src/viewer/` is a stand-in that only counts turns.
+**State:** `/admin` and `/tv` work; `/`, `/standings` and `/match` are empty. `src/viewer/` is a
+stand-in that only counts turns. `npm run dev -- --mode b1` shows the design preview at `/`.
 
 ## Run it
 
@@ -25,7 +25,8 @@ npm run dev                          # http://localhost:5173
 ```
 
 `demo.py --reveal 7` shows a finished event at reveal step 7, and `--host-offline` shows what
-teams see when the match machine is away. The data is made afresh on every start.
+teams see when the match machine is away. To try the show, start it with `--reveal 0`, then open
+`/admin` and `/tv`; both take the organisers' password. The data is made afresh on every start.
 
 ## Before you push
 
@@ -44,6 +45,7 @@ open http://127.0.0.1:8000.
 | `src/api/`              | The only code that talks to the server: `api.standings()`, `useLive(api.standings)` |
 | `src/ui/`               | Shared parts. Build pages from these                                                |
 | `src/styles/`           | The style sheet every page loads                                                    |
+| `src/stage/`            | Keeping a page in step with the server's stage clock                                |
 | `src/pages/`            | One folder per page, each with a `main.tsx`                                         |
 | `src/viewer/`           | The replay viewer                                                                   |
 | `art/`, `public/atlas/` | Sprite sources, and the atlases built from them                                     |
