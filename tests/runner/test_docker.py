@@ -1,6 +1,7 @@
 """Real opt-in Docker Desktop / Linux checks. Build runner/Dockerfile first."""
 
 import asyncio
+import errno
 import json
 import os
 import subprocess
@@ -99,7 +100,10 @@ def act(obs):
             assert info["nets"] == ["lo"] and info["unreachable"]
             assert info["caps"] == info["bound"] == 0 and info["nnp"] == 1
             assert not info["leaked"]
-            assert info["writes"] == {"/submission/main.py": 30, "/opt/probe": 30, "/tmp/test": 0}
+            # A read-only bind mount refuses with EACCES when the file mode already denies the
+            # worker (seen with a Linux runner host) and with EROFS otherwise. Both refuse it.
+            assert info["writes"].pop("/submission/main.py") in (errno.EACCES, errno.EROFS)
+            assert info["writes"] == {"/opt/probe": errno.EROFS, "/tmp/test": 0}
             assert info["full"]
             cpu = info["resources"].pop("cpu.max").split()
             assert int(cpu[0]) == int(cpu[1])
