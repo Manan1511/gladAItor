@@ -19,6 +19,8 @@ class Settings:
     data: Path
     admin_password: str = field(repr=False)
     host_token: str = field(repr=False)
+    web: Path | None = None
+    """The built site (``web/dist``). Without it the server only answers the API."""
     secure_cookies: bool = True
     """Off only for development over plain HTTP."""
     max_upload: int = 6 * 1024**2
@@ -34,10 +36,16 @@ class Settings:
             raise SettingsError("GLADAITOR_ADMIN_PASSWORD needs at least 12 characters")
         if len(self.host_token) < 32:
             raise SettingsError("GLADAITOR_HOST_TOKEN needs at least 32 characters")
+        if self.web is not None and not (self.web / "index.html").is_file():
+            raise SettingsError(f"{self.web} has no index.html: build the site first")
 
 
 def from_environment(
-    data: Path, *, development: bool = False, environ: Mapping[str, str] = os.environ
+    data: Path,
+    *,
+    web: Path | None = None,
+    development: bool = False,
+    environ: Mapping[str, str] = os.environ,
 ) -> Settings:
     """Read the secrets from the environment.
 
@@ -48,5 +56,6 @@ def from_environment(
         data=data,
         admin_password=environ.get("GLADAITOR_ADMIN_PASSWORD", ""),
         host_token=environ.get("GLADAITOR_HOST_TOKEN", ""),
+        web=web,
         secure_cookies=not development,
     )

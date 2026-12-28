@@ -13,9 +13,10 @@ from fastapi.testclient import TestClient
 
 from gladaitor_runner.event import TEAM_NAME as RUNNER_TEAM_NAME
 from gladaitor_server.access import Limiter, Viewer
-from gladaitor_server.app import COOKIE, create_app
+from gladaitor_server.app import COOKIE, PAGES, create_app
 from gladaitor_server.arena import MAX_UNCHECKED, TEAM_NAME
 from gladaitor_server.live import Hub
+from gladaitor_server.reveal import step_count
 from gladaitor_server.settings import Settings, SettingsError, from_environment
 
 PASSWORD = "correct horse battery"
@@ -368,10 +369,142 @@ def test_final_and_bracket_results_never_reach_the_public(site):
     assert len(secret) == 2
     for browser in (site.public, *browsers.values()):
         for match in secret:
+            assert browser.get(f"/api/matches/{match}").status_code == 404
             assert browser.get(f"/api/matches/{match}/replay").status_code == 404
+        assert browser.get("/api/runs/final/matches").json() == []
     pages = json.dumps([b.get("/api/team").json() for b in browsers.values()])
     assert "gold-secret" not in pages and "final" not in pages
     assert site.admin.get(f"/api/matches/{secret[0]}/replay").status_code == 200
+
+
+# ---------------------------------------------------------------- revealing
+
+FIVE = ("one", "two", "three", "four", "five")
+
+
+def finished_event(site):
+    """Five teams, a final, and a bracket with a tied game: 'one' beats 'three'."""
+    for name in FIVE:
+        site.upload(site.team(name), name)
+        site.run_submit()
+    site.control("lock")
+    site.finish(site.next_job())
+    site.control("final")
+    site.run_games("final", ("one", "two"), standings=table(*FIVE))
+    site.control("bracket")
+    job = site.next_job()
+    played = [
+        ("semi-1", "one", "four", "A"),
+        ("semi-1", "four", "one", "B"),
+        ("semi-2", "two", "three", None),
+        ("semi-2", "two", "three", "B"),
+        ("semi-2", "three", "two", "A"),
+        ("final", "one", "three", "A"),
+        ("final", "three", "one", "B"),
+    ]
+    matches = [
+        {"A": a, "B": b, "series": s, "result": {"winner": w}, "replay": f"g{n}.json.gz"}
+        for n, (s, a, b, w) in enumerate(played)
+    ]
+    matches.insert(2, {"A": "two", "B": "three", "series": "semi-2", "result": None})  # aborted
+    series = {
+        "semi-1": {"high": "one", "low": "four", "wins": {}, "winner": "one"},
+        "semi-2": {"high": "two", "low": "three", "wins": {}, "winner": "three"},
+        "final": {"high": "one", "low": "three", "wins": {}, "winner": "one"},
+    }
+    site.finish(job, {"matches": matches, "bracket": {"champion": "one", "series": series}})
+
+
+def test_each_reveal_step_shows_one_more_thing(site):
+    finished_event(site)
+    runs = {kind: site.arena._latest(kind) for kind in ("final", "bracket")}
+    assert step_count(*runs.values()) == 5 + 7
+    shown = []
+    for step in range(13):
+        site.arena.state.revealed = step
+        page = site.public.get("/api/standings").json()
+        places = [row["rank"] for row in (page["final"] or {"standings": []})["standings"]]
+        series = (page["bracket"] or {"series": {}})["series"]
+        games = [m for s in series.values() for m in s["games"]]
+        shown.append((places, len(games)))
+        # Nothing public hints at a result that has not been shown.
+        assert (page["bracket"] is None) == (step < 5)
+        assert bool(site.public.get("/api/runs/final/matches").json()) == (step >= 5)
+        public = {m["id"] for m in games}
+        for match in runs["bracket"]["matches"]:
+            answer = site.public.get(f"/api/matches/{match['id']}")
+            assert answer.is_success == (match["id"] in public)
+        if step >= 5:
+            assert series["semi-1"]["winner"] == ("one" if step >= 7 else None)
+            assert series["semi-2"]["winner"] == ("three" if step >= 10 else None)
+            assert series["final"]["high"] == ("one" if step >= 7 else None)
+            assert series["final"]["low"] == ("three" if step >= 10 else None)
+            assert page["bracket"]["champion"] == ("one" if step == 12 else None)
+    assert [p for p, _ in shown[:6]] == [[], [5], [4, 5], [3, 4, 5], [2, 3, 4, 5], [1, 2, 3, 4, 5]]
+    assert [n for _, n in shown] == [0] * 6 + [1, 2, 3, 4, 5, 6, 7]
+
+
+def test_a_tied_game_counts_for_nobody(site):
+    finished_event(site)
+    site.arena.state.revealed = 5 + 3
+    semi = site.public.get("/api/standings").json()["bracket"]["series"]["semi-2"]
+    assert semi["wins"] == {"two": 0, "three": 0}
+    assert len(semi["games"]) == 1
+
+
+def test_a_disqualified_team_leaves_the_revealed_results(site):
+    finished_event(site)
+    site.arena.state.revealed = 12
+    site.admin.post("/api/admin/teams/three/disqualify", json={"disqualified": True})
+    page = site.public.get("/api/standings").json()
+    assert "three" not in json.dumps(page)
+    assert page["bracket"]["champion"] == "one"
+
+
+def test_a_match_page_shows_bot_health_only_to_its_own_team(site):
+    red, blue = site.team("red"), site.team("blue")
+    for browser, name in ((red, "red"), (blue, "blue")):
+        site.upload(browser, name)
+        site.run_submit()
+    site.control("checkpoint")
+    site.run_games("checkpoint", ("red", "blue"), standings=table("red", "blue"))
+    match = site.public.get("/api/runs/checkpoint/matches").json()[0]
+    url = f"/api/matches/{match['id']}"
+    assert "my_bot" not in site.public.get(url).json()
+    assert red.get(url).json()["my_bot"] == {"crash": 1}
+    assert blue.get(url).json()["my_bot"] == {"crash": 2}
+
+
+# ---------------------------------------------------------------- pages
+
+
+def test_the_built_site_is_served_beside_the_api(tmp_path):
+    web = tmp_path / "dist"
+    (web / "assets").mkdir(parents=True)
+    for page in ("index", *PAGES):
+        (web / f"{page}.html").write_text(f"<title>{page}</title>")
+    (web / "assets" / "main-1a2b.js").write_text("1")
+    site = Site(tmp_path, web=web)
+    for path, title in (("/", "index"), *((f"/{page}", page) for page in PAGES)):
+        answer = site.public.get(path)
+        assert title in answer.text
+        assert answer.headers["cache-control"] == "no-cache"
+        assert "default-src 'self'" in answer.headers["content-security-policy"]
+    script = site.public.get("/assets/main-1a2b.js")
+    assert script.headers["content-type"].startswith("text/javascript")
+    assert "immutable" in script.headers["cache-control"]
+    assert site.public.get("/assets/gone.js").headers["cache-control"] == "no-cache"
+    assert site.public.get("/api/standings").headers["cache-control"] == "no-store"
+    for path in ("/..%2Fdata%2Fstate.json", "/state.json", "/api/nothing"):
+        assert site.public.get(path).status_code == 404
+
+
+def test_the_server_refuses_a_site_that_was_not_built(tmp_path):
+    with pytest.raises(SettingsError, match="build the site"):
+        Settings(tmp_path, PASSWORD, TOKEN, web=tmp_path)
+
+
+# ---------------------------------------------------------------- disqualified
 
 
 def test_disqualified_teams_leave_public_pages(site):
@@ -382,7 +515,7 @@ def test_disqualified_teams_leave_public_pages(site):
     site.control("checkpoint")
     elo = [{"name": "red", "elo": 1510}, {"name": "blue", "elo": 1490}]
     site.run_games("checkpoint", ("red", "blue"), standings=table("red", "blue"), ratings=elo)
-    match = site.public.get("/api/standings").json()["checkpoint"]["matches"][0]
+    match = site.public.get("/api/runs/checkpoint/matches").json()[0]
     assert site.public.get(f"/api/matches/{match['id']}/replay").status_code == 200
 
     site.admin.post("/api/admin/teams/red/disqualify", json={"disqualified": True})
@@ -390,6 +523,7 @@ def test_disqualified_teams_leave_public_pages(site):
     assert "red" not in json.dumps(page)
     assert page["checkpoint"]["standings"][0]["rank"] == 1
     assert site.public.get(f"/api/matches/{match['id']}/replay").status_code == 404
+    assert site.public.get("/api/runs/checkpoint/matches").json() == []
     assert site.upload(red, "more").status_code == 403
 
 

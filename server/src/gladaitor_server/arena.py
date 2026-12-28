@@ -14,7 +14,7 @@ import re
 import secrets
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +23,7 @@ from typing import Any, Final, Literal
 from .access import Viewer, new_join_code, normalise_code, same_secret
 from .files import read_json, write_bytes, write_json
 from .live import Hub
+from .reveal import Revealed, reveal
 
 TEAM_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 REPLAY_NAME: Final = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}\.json\.gz")
@@ -114,6 +115,8 @@ class State:
     """No more uploads: an organiser asked for the lock."""
     steps: list[str] = field(default_factory=list)
     """Tournament steps the match machine has finished."""
+    revealed: int = 0
+    """How many steps of the final and bracket results the public has been shown."""
     elo: list[dict[str, Any]] = field(default_factory=list)
     """Public ratings. The final's results never reach this, or the table would give them away."""
 
@@ -453,22 +456,49 @@ class Arena:
         team = self.state.teams.get(name)
         return team is not None and team.disqualified
 
-    def may_watch(self, viewer: Viewer, run: dict[str, Any], match: dict[str, Any]) -> bool:
-        """Whether ``viewer`` may see this match. The final and bracket stay admin-only."""
+    def _latest(self, kind: str) -> dict[str, Any] | None:
+        return next((r for r in reversed(self.runs.values()) if r["kind"] == kind), None)
+
+    def _revealed(self) -> Revealed:
+        hidden = {name for name in self.state.teams if self._hidden(name)}
+        return reveal(self._latest("final"), self._latest("bracket"), self.state.revealed, hidden)
+
+    def _may_watch(
+        self, viewer: Viewer, run: dict[str, Any], match: dict[str, Any], released: Set[str]
+    ) -> bool:
+        """Whether ``viewer`` may see this match. ``released``: final and bracket ones."""
         if viewer.role == "admin":
             return True
         if run["kind"] not in ("practice", *_PUBLIC_RUNS):
-            return False
+            return match["id"] in released
         if viewer.team is not None and viewer.team in (match["A"], match["B"]):
             return True
         return run["kind"] in _PUBLIC_RUNS and not any(self._hidden(match[s]) for s in "AB")
 
     def matches(self, viewer: Viewer) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Every match ``viewer`` may see, with its run, oldest run first."""
+        released = self._revealed().matches
         for run in self.runs.values():
             for match in run["matches"]:
-                if self.may_watch(viewer, run, match):
+                if self._may_watch(viewer, run, match, released):
                     yield run, match
+
+    def match_page(self, viewer: Viewer, match_id: str) -> dict[str, Any]:
+        """One match ``viewer`` may see.
+
+        Raises:
+            ArenaError: 404 for a hidden match too, so an answer never confirms it exists.
+        """
+        for run, match in self.matches(viewer):
+            if match["id"] == match_id:
+                own = viewer.team if viewer.team in (match["A"], match["B"]) else None
+                return {**_match_view(match, own), "kind": run["kind"], "label": run["label"]}
+        raise ArenaError(404, "no such match")
+
+    def run_page(self, kind: str) -> list[dict[str, Any]]:
+        """The released matches of the latest checkpoint or of the final."""
+        latest = self._latest(kind)
+        return [_match_view(m, None) for run, m in self.matches(Viewer()) if run is latest]
 
     def replay_path(self, viewer: Viewer, match_id: str) -> Path:
         """The replay of a match ``viewer`` may see.
@@ -485,7 +515,7 @@ class Arena:
 
     def standings_page(self) -> dict[str, Any]:
         """What everyone may see."""
-        latest = next((r for r in reversed(self.runs.values()) if r["kind"] == "checkpoint"), None)
+        latest = self._latest("checkpoint")
         checkpoint = None
         if latest is not None:
             rows = [r for r in latest["standings"] if not self._hidden(r["team"])]
@@ -493,15 +523,16 @@ class Arena:
                 "label": latest["label"],
                 "finished": latest["finished"],
                 "standings": [{**r, "rank": n} for n, r in enumerate(rows, 1)],
-                "matches": [
-                    _match_view(m, None)
-                    for m in latest["matches"]
-                    if self.may_watch(Viewer(), latest, m)
-                ],
             }
+        revealed = self._revealed()
+        if (bracket := revealed.bracket) is not None:
+            for series in bracket["series"].values():
+                series["games"] = [_match_view(m, None) for m in series["games"]]
         return {
             "elo": [row for row in self.state.elo if not self._hidden(row["name"])],
             "checkpoint": checkpoint,
+            "final": revealed.final,
+            "bracket": bracket,
             "submissions_closed": self.state.closed,
         }
 
@@ -537,6 +568,16 @@ class Arena:
                 if name in (m["A"], m["B"])
             ][::-1],
         }
+
+    def admin_matches(self) -> list[dict[str, Any]]:
+        """Every match, unrevealed ones included, with both bots' health."""
+        return [
+            _match_view(match, None)
+            | {"kind": run["kind"], "label": run["label"], "job": run["job"]}
+            | {"series": match.get("series"), "stats": match.get("stats")}
+            | {"failures": match.get("failures", [])}
+            for run, match in self.matches(Viewer("admin"))
+        ]
 
     def admin_page(self) -> dict[str, Any]:
         """Everything an organiser needs to run the event."""

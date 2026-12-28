@@ -5,10 +5,13 @@
 import asyncio
 import io
 import json
+import mimetypes
 import time
 import zipfile
 from collections.abc import Callable
 from dataclasses import asdict
+from http import HTTPStatus
+from pathlib import Path
 from typing import Annotated, Any, Final, Literal, TypeVar
 from urllib.parse import urlsplit
 
@@ -17,6 +20,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .access import PUBLIC, Limiter, Sessions, Viewer, same_secret
@@ -26,6 +30,8 @@ from .settings import Settings
 
 COOKIE: Final = "gladaitor_session"
 SMALL_BODY: Final = 16 * 1024
+PAGES: Final = ("standings", "match", "admin", "tv")
+"""Pages besides the team page at ``/``, each built to one HTML file."""
 RESULT_BODY: Final = 64 * 1024**2
 REPLAY_BODY: Final = 8 * 1024**2
 _SECURITY_HEADERS: Final = {
@@ -123,6 +129,15 @@ async def read_model(request: Request, model: type[Body]) -> Body:
         raise ArenaError(422, "the request is not valid") from exc
 
 
+def _cache_rule(path: str, status: int) -> str:
+    if path.startswith("/api/"):
+        return "no-store"
+    # The build puts a hash of the content in these names. Everything else is checked again.
+    if path.startswith("/assets/") and status == HTTPStatus.OK:
+        return "public, max-age=31536000, immutable"
+    return "no-cache"
+
+
 class Guard:
     """Refuse cross-site changes and add the security headers to every response.
 
@@ -144,8 +159,7 @@ class Guard:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers.update(_SECURITY_HEADERS)
-                if scope["path"].startswith("/api/"):
-                    headers["Cache-Control"] = "no-store"
+                headers["Cache-Control"] = _cache_rule(scope["path"], message["status"])
             await send(message)
 
         asked = Headers(scope=scope)
@@ -278,6 +292,14 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
     async def standings() -> dict[str, Any]:
         return arena.standings_page()
 
+    @app.get("/api/runs/{kind}/matches")
+    async def run_matches(kind: Literal["checkpoint", "final"]) -> list[dict[str, Any]]:
+        return arena.run_page(kind)
+
+    @app.get("/api/matches/{match_id}")
+    async def match(match_id: str, who: Asking) -> dict[str, Any]:
+        return arena.match_page(who, match_id)
+
     @app.get("/api/matches/{match_id}/replay")
     async def replay(match_id: str, who: Asking) -> Response:
         return FileResponse(arena.replay_path(who, match_id), media_type="application/gzip")
@@ -345,11 +367,8 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         return asdict(arena.retry(job_id))
 
     @app.get("/api/admin/matches", dependencies=admins)
-    async def all_matches(who: Asking) -> list[dict[str, Any]]:
-        return [
-            {**match, "kind": run["kind"], "label": run["label"], "job": run["job"]}
-            for run, match in arena.matches(who)
-        ]
+    async def all_matches() -> list[dict[str, Any]]:
+        return arena.admin_matches()
 
     @app.get("/api/admin/uploads/{upload_id}", dependencies=admins)
     async def submitted_code(upload_id: str) -> Response:
@@ -400,4 +419,21 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         arena.finish(job_id, outcome)
         return {"ok": True}
 
+    if settings.web is not None:
+        _serve_pages(app, settings.web)
     return app
+
+
+def _serve_pages(app: FastAPI, web: Path) -> None:
+    """Serve the built site. Added last, so it never hides an API route."""
+    # Windows takes this type from the registry, where other programs often break it.
+    mimetypes.add_type("text/javascript", ".js")
+
+    def add(page: str) -> None:
+        @app.get(f"/{page}")
+        async def show() -> Response:
+            return FileResponse(web / f"{page}.html")
+
+    for page in PAGES:
+        add(page)
+    app.mount("/", StaticFiles(directory=web, html=True))

@@ -19,6 +19,7 @@ def main() -> int:
         description="Secrets come from GLADAITOR_ADMIN_PASSWORD and GLADAITOR_HOST_TOKEN.",
     )
     parser.add_argument("data", type=Path, help="folder for uploads, results and sessions")
+    parser.add_argument("--web", type=Path, help="the built site to serve, usually web/dist")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
@@ -29,7 +30,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        app = create_app(from_environment(args.data, development=args.dev))
+        app = create_app(from_environment(args.data, web=args.web, development=args.dev))
     except SettingsError as exc:
         print(f"cannot start: {exc}", file=sys.stderr)
         return 1
