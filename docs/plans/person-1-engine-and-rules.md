@@ -568,7 +568,7 @@ Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Perso
 | Contract drift between engine, bots and runner | Medium | High | JSON Schemas as source of truth, schema tests on the engine and the stub, versions and `rules_hash` in every message. |
 | Bots predicting gifts by cloning state | Medium | Medium | Bots never get a real state, and `state_from_observation` uses a dummy PRNG (R25). |
 | Balance changes after the rules lock causing churn | High | Medium | All numbers in `Rules`, the §12 change process, golden replays flag every behaviour change. |
-| Fire defaults (R20) are guesses and change match length | High | Medium | Mark them as placeholders in `docs/rules.md`, and have Person 2's first balance run test them. |
+| Fire defaults (R20) are guesses and change match length | High | Medium | Mark them as placeholders in `docs/rules.md`, and have Person 2's first balance run test them. **Closed:** set by ADR 0002. |
 | Person 1 as the only person who knows the engine | Medium | High | `docs/rules.md`, `docs/api.md`, ADRs, small modules, every PR reviewed by Person 2 or 3. |
 | Rules-lock overload | Medium | High | M1 split into dependency-ordered steps (§11), with a cut list that never cuts rule tests or the replay format. |
 | The doc lists "API frozen" at two points | Certain | Low | Read as freeze **candidate** (M2) and **hard** freeze (M4) (§11). Confirm at the interface meeting. |
@@ -578,11 +578,14 @@ Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Perso
 ## 15. Open questions for Manan
 
 1. **The `gladaitor-sim` repo** (`bots.py`, `solver.py`, `oppmodel.py`, the Dec 17 and 22 balance runs) isn't in this workspace. Its exact turn order and edge-case handling should seed §2 and §5 so the real engine reproduces the balance numbers. Can you share it, or add it under `reference/`?
+   - **Resolved (Dec 28): not needed.** The sim was never shared, so plan §11 M3's fallback applies. The first real-engine balance run is the new baseline, and the doc's percentages are targets ([ADR 0002](../adr/0002-balance-pass-1.md), [`docs/balance/balance-pass-1.md`](../balance/balance-pass-1.md)).
 2. **The "GladAItor build plan"** the build-split tab points to for step-by-step build order isn't in the Google Doc. Is there one, or does this file replace it?
 3. Is the **repo host** GitHub (for Actions, CODEOWNERS and branch protection on `main`)? Is the uv workspace layout fine for Persons 2 and 3?
 4. Fire defaults (R20: ring every 15 turns, 5 damage) are placeholders, because the doc gives neither. Do you have numbers from the rough sim?
+   - **Resolved (Dec 28):** the balance runs set the ring interval to **10** and kept the damage at **5**. 90% of matches end by turn 135, against the doc's 132 ([ADR 0002](../adr/0002-balance-pass-1.md)).
 5. R29 puts each gladiator's last action in the observation, so the hybrid bot's opponent predictor has something to learn from. Is that visible information in your mind, or should it stay hidden?
 6. Should the engine's `play` command load bots in-process (proposed), or should it already speak Person 3's JSON-lines protocol so local runs match the arena more closely? Proposed: in-process now, with a `--subprocess` flag added after Person 3's protocol is final (M3).
+   - **Resolved (Dec 28): no `--subprocess` flag.** Person 3's runner already plays local matches over the real JSON-lines protocol: `python -m gladaitor_runner match BOT BOT` (`--backend local`, or `--backend docker` for the sandbox, with `--competition` for the arena clock). `gladaitor play` stays in-process for quick development runs. A second protocol client in the engine would duplicate the runner and could drift from it.
 
 ---
 
