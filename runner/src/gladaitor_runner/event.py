@@ -349,7 +349,8 @@ class Event:
             latest = entry.latest
             self.state.practice_runs += 1
             folder = self.root / "practice" / f"{self.state.practice_runs:05}-{team}"
-            folder.mkdir(parents=True)
+            _set_aside(folder)  # a hard kill leaves this folder but not the new count
+            folder.mkdir(parents=True, exist_ok=True)
             mine = self._source(latest)
             opponents = self._house_sources() + [
                 (name, self._source(sub)) for name, sub in self._latest().items() if name != team
