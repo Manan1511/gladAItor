@@ -1,0 +1,209 @@
+"""The loop that keeps the match machine and the web server in step."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import tempfile
+import time
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+import httpx
+
+from gladaitor_runner.backup import backup
+from gladaitor_runner.event import write_json
+from gladaitor_runner.match import MatchError
+
+from .work import JSON, Outcome, Work, perform
+
+log = logging.getLogger("gladaitor_host")
+PROGRESS_EVERY: Final = 10.0
+BACKUP_EVERY: Final = 3600.0
+
+
+class AgentStoppedError(Exception):
+    """The agent cannot go on without an organiser."""
+
+
+class Agent:
+    """Runs one job at a time and keeps every result until the server confirms it."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        event: Path,
+        *,
+        backups: Path | None = None,
+        retry_delay: float = 5.0,
+    ) -> None:
+        """Work for the event in ``event``. The outbox sits beside it, so backups skip it."""
+        self._client = client
+        self._event = event
+        self._backups = backups
+        self._retry_delay = retry_delay
+        self._outbox = event.with_name(f"{event.name}.outbox")
+        self._last_backup: str | None = None
+        self._next_backup = 0.0
+        self._stopping = asyncio.Event()
+
+    def stop(self) -> None:
+        """Finish the running job, then stop. Interrupting a bracket would replay it."""
+        self._stopping.set()
+
+    async def run(self) -> None:
+        """Work until :meth:`stop`.
+
+        Raises:
+            AgentStoppedError: If the token is wrong or a match left something behind.
+        """
+        while not self._stopping.is_set():
+            for path in sorted(self._outbox.glob("*.json")):
+                await self._deliver(path)
+            await self._hourly_backup()
+            job = await self._next_job()
+            if job is not None:
+                await self._do(job)
+
+    # ------------------------------------------------------------ jobs
+
+    async def _next_job(self) -> JSON | None:
+        hello = {"problem": self._problem(), "last_backup": self._last_backup}
+        ask = asyncio.create_task(self._send("POST", "/api/host/jobs/next", json=hello))
+        stop = asyncio.create_task(self._stopping.wait())
+        await asyncio.wait({ask, stop}, return_when=asyncio.FIRST_COMPLETED)
+        stop.cancel()
+        if not ask.done():
+            ask.cancel()  # a job handed over in this instant is handed over again next time
+            return None
+        job: JSON | None = ask.result().json()["job"]
+        if job is None and hello["problem"]:
+            await self._pause()
+        return job
+
+    def _problem(self) -> str | None:
+        """No job is running here, so a lock in the event folder was left by a crash."""
+        lock = self._event / ".lock"
+        if not lock.exists():
+            return None
+        return (
+            "A match run was interrupted and left the event locked "
+            f"({lock.read_text(encoding='utf-8').strip()}). Make sure no other runner is using "
+            "this event, then clear the lock. The interrupted job runs again."
+        )
+
+    async def _do(self, job: JSON) -> None:
+        log.info("job %s: %s %s", job["id"], job["kind"], job["team"] or job["label"] or "")
+        work = Work()
+        reporter = asyncio.create_task(self._report_progress(job["id"], work))
+        fatal = None
+        try:
+            outcome = await self._perform(job, work)
+        except Exception as exc:
+            log.exception("job %s failed", job["id"])
+            outcome = Outcome({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            if isinstance(exc, MatchError) and exc.cleanup_uncertain:
+                fatal = AgentStoppedError(
+                    f"a bot container may still be running, check Docker: {exc}"
+                )
+        finally:
+            reporter.cancel()
+        path = self._outbox / f"{job['id']}.json"
+        self._outbox.mkdir(parents=True, exist_ok=True)
+        write_json(path, asdict(outcome))
+        await self._deliver(path)
+        if fatal is not None:
+            raise fatal
+
+    async def _perform(self, job: JSON, work: Work) -> Outcome:
+        if job["kind"] == "backup":
+            if self._backups is None:
+                raise ValueError("this match machine was started without --backup")
+            await self._back_up(self._backups)
+            return Outcome({"ok": True})
+        if job["upload"] is None or job["kind"] != "submit":
+            return await perform(self._event, job, None, work)
+        response = await self._send("GET", f"/api/host/uploads/{job['upload']}")
+        if hashlib.sha256(response.content).hexdigest() != job["sha256"]:
+            raise ValueError("the downloaded ZIP does not match its checksum")
+        with tempfile.TemporaryDirectory(prefix="gladaitor-upload-") as folder:
+            archive = Path(folder) / "upload.zip"
+            archive.write_bytes(response.content)
+            return await perform(self._event, job, archive, work)
+
+    async def _report_progress(self, job_id: str, work: Work) -> None:
+        """Also tells the server this machine is alive during a long run."""
+        while True:
+            progress = {"done": work.done, "total": work.total}
+            try:
+                await self._client.post(f"/api/host/jobs/{job_id}/progress", json=progress)
+            except httpx.HTTPError:
+                log.warning("the web server is unreachable; the job goes on")
+            await asyncio.sleep(PROGRESS_EVERY)
+
+    async def _deliver(self, path: Path) -> None:
+        """Send a finished job. Replays go first, so a match is never listed without one."""
+        saved: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        job = f"/api/host/jobs/{path.stem}"
+        try:
+            for name, replay in saved["replays"].items():
+                await self._send("PUT", f"{job}/replays/{name}", content=Path(replay).read_bytes())
+            await self._send("POST", f"{job}/result", json=saved["report"])
+        except httpx.HTTPStatusError as exc:
+            # The server will never take it. Keep it for an organiser and go on.
+            log.error("the server refused job %s: %s", path.stem, exc.response.text[:500])
+            path.replace(path.with_suffix(".refused"))
+        else:
+            path.unlink()
+
+    # ------------------------------------------------------------ backups
+
+    async def _hourly_backup(self) -> None:
+        """Between jobs only: copying files would disturb the bots' clocks."""
+        if self._backups is None or time.monotonic() < self._next_backup:
+            return
+        try:
+            await self._back_up(self._backups)
+        except (OSError, ValueError):
+            log.exception("the hourly backup failed; trying again in an hour")
+            self._next_backup = time.monotonic() + BACKUP_EVERY
+
+    async def _back_up(self, destination: Path) -> None:
+        await asyncio.to_thread(backup, self._event, destination)
+        self._next_backup = time.monotonic() + BACKUP_EVERY
+        self._last_backup = datetime.now(UTC).isoformat(timespec="seconds")
+
+    # ------------------------------------------------------------ requests
+
+    async def _send(self, method: str, path: str, **content: Any) -> httpx.Response:
+        """Repeat a request until the server answers.
+
+        Raises:
+            httpx.HTTPStatusError: If the server refuses the request itself.
+            AgentStoppedError: If the token is wrong.
+        """
+        while True:
+            try:
+                response = await self._client.request(method, path, **content)
+            except httpx.TransportError as exc:
+                log.warning("the web server is unreachable (%s), trying again", type(exc).__name__)
+            else:
+                if response.status_code == httpx.codes.UNAUTHORIZED:
+                    raise AgentStoppedError("the web server does not accept GLADAITOR_HOST_TOKEN")
+                if response.status_code < httpx.codes.INTERNAL_SERVER_ERROR:
+                    return response.raise_for_status()
+                log.warning("the web server answered %s, trying again", response.status_code)
+            await self._pause()
+
+    async def _pause(self) -> None:
+        """Wait before asking again, but notice a stop at once."""
+        try:
+            await asyncio.wait_for(self._stopping.wait(), self._retry_delay)
+        except TimeoutError:
+            return
+        if self._stopping.is_set():
+            raise AgentStoppedError("stopped while waiting for the web server; results are kept")

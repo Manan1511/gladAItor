@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gladaitor-server"
+version = "0.1.0"
+description = "GladAItor web server: uploads, job queue, standings and the stage."
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.115", "uvicorn>=0.30"]
+
+[project.scripts]
+gladaitor-server = "gladaitor_server.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gladaitor_server"]

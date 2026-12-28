@@ -1,0 +1,587 @@
+"""The event as the web server sees it: teams, uploads, the job queue and results.
+
+The match machine runs one job at a time and holds the real event. This module decides what
+it does next, keeps copies of what it reports, and decides who may see them. Every change is
+saved before the caller is told about it. All methods run on the server's one event loop, so
+they never interleave.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+import secrets
+import time
+import zipfile
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final, Literal
+
+from .access import Viewer, new_join_code, normalise_code, same_secret
+from .files import read_json, write_bytes, write_json
+from .live import Hub
+
+TEAM_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+REPLAY_NAME: Final = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}\.json\.gz")
+HOST_SILENT_AFTER: Final = 45.0
+MAX_UNCHECKED: Final = 5
+
+JobKind = Literal[
+    "clear_lock", "submit", "checkpoint", "lock", "final", "bracket", "backup", "practice"
+]
+STAGES: Final = ("checkpoint", "lock", "final", "bracket")
+"""Tournament steps, in event order."""
+ADMIN_KINDS: Final = (*STAGES, "backup", "clear_lock")
+_RANK: Final = {"clear_lock": 0, "submit": 1, **dict.fromkeys(STAGES, 2), "backup": 3}
+_PUBLIC_RUNS: Final = ("checkpoint",)
+
+
+class ArenaError(Exception):
+    """A request the event's state does not allow, with an HTTP status and a plain message."""
+
+    def __init__(self, status: int, message: str) -> None:
+        """Keep the status beside the message."""
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass
+class Team:
+    """A team and the join code that lets it sign in."""
+
+    name: str
+    code: str
+    disqualified: bool = False
+
+
+@dataclass
+class Upload:
+    """One ZIP a team handed in."""
+
+    id: str
+    team: str
+    received: str
+    sha256: str
+    size: int
+    status: Literal["received", "accepted", "rejected"] = "received"
+    reason: str = ""
+    version: int | None = None
+    weapon: str | None = None
+
+
+@dataclass
+class Job:
+    """One thing for the match machine to do."""
+
+    id: str
+    kind: JobKind
+    created: str
+    state: Literal["waiting", "running", "done", "failed", "cancelled"] = "waiting"
+    team: str | None = None
+    upload: str | None = None
+    label: str | None = None
+    finished: str | None = None
+    error: str = ""
+    done: int = 0
+    total: int | None = None
+
+
+@dataclass
+class HostStatus:
+    """What the match machine last said. Not saved: it speaks again after a restart."""
+
+    seen: float | None = None
+    problem: str | None = None
+    last_backup: str | None = None
+
+    @property
+    def connected(self) -> bool:
+        """Whether it spoke recently."""
+        return self.seen is not None and time.monotonic() - self.seen < HOST_SILENT_AFTER
+
+
+@dataclass
+class State:
+    """Everything that must change together, saved as one file."""
+
+    teams: dict[str, Team] = field(default_factory=dict)
+    uploads: dict[str, Upload] = field(default_factory=dict)
+    jobs: list[Job] = field(default_factory=list)
+    closed: bool = False
+    """No more uploads: an organiser asked for the lock."""
+    steps: list[str] = field(default_factory=list)
+    """Tournament steps the match machine has finished."""
+    elo: list[dict[str, Any]] = field(default_factory=list)
+    """Public ratings. The final's results never reach this, or the table would give them away."""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class Arena:
+    """The server's copy of the event."""
+
+    def __init__(self, root: Path, hub: Hub) -> None:
+        """Load the state saved under ``root``."""
+        self.root = root
+        self.hub = hub
+        self.host = HostStatus()
+        self.state = State()
+        saved = root / "state.json"
+        if saved.exists():
+            raw = read_json(saved)
+            self.state = State(
+                teams={n: Team(**t) for n, t in raw.pop("teams").items()},
+                uploads={i: Upload(**u) for i, u in raw.pop("uploads").items()},
+                jobs=[Job(**j) for j in raw.pop("jobs")],
+                **raw,
+            )
+        self.runs: dict[str, dict[str, Any]] = {}
+        for job in self.state.jobs:
+            path = root / "runs" / f"{job.id}.json"
+            if job.state == "done" and path.exists():
+                self.runs[job.id] = read_json(path)
+
+    def _save(self, *audiences: str) -> None:
+        write_json(self.root / "state.json", asdict(self.state))
+        self.hub.publish({"admin", *audiences})
+
+    # ------------------------------------------------------------ teams
+
+    def team(self, name: str) -> Team:
+        """Find a team.
+
+        Raises:
+            ArenaError: If there is none.
+        """
+        if (team := self.state.teams.get(name)) is None:
+            raise ArenaError(404, "no such team")
+        return team
+
+    def create_team(self, name: str) -> Team:
+        """Add a team with a fresh join code."""
+        if not TEAM_NAME.fullmatch(name):
+            raise ArenaError(422, "team names use letters, digits, '_' and '-' (at most 40)")
+        if name.lower() in (known.lower() for known in self.state.teams):
+            raise ArenaError(409, "that team name is taken")
+        team = self.state.teams[name] = Team(name, new_join_code())
+        self._save()
+        return team
+
+    def reset_code(self, name: str) -> Team:
+        """Replace a team's join code."""
+        team = self.team(name)
+        team.code = new_join_code()
+        self._save()
+        return team
+
+    def set_disqualified(self, name: str, disqualified: bool) -> Team:
+        """Hide a team from public pages, or bring it back. Results are not rewritten."""
+        team = self.team(name)
+        team.disqualified = disqualified
+        self._save("public", f"team:{name}")
+        return team
+
+    def sign_in(self, name: str, code: str) -> Team | None:
+        """The team, if the join code is right."""
+        known = next((t for n, t in self.state.teams.items() if n.lower() == name.lower()), None)
+        expected = known.code if known else new_join_code()
+        matches = same_secret(normalise_code(code), normalise_code(expected))
+        return known if matches else None
+
+    # ------------------------------------------------------------ uploads
+
+    def check_may_upload(self, name: str) -> None:
+        """Refuse an upload before its body is read.
+
+        Raises:
+            ArenaError: If the team may not upload now.
+        """
+        if self.team(name).disqualified:
+            raise ArenaError(403, "this team can no longer submit")
+        if self.state.closed:
+            raise ArenaError(409, "submissions are closed")
+        unchecked = sum(j.kind == "submit" and j.team == name for j in self._waiting())
+        if unchecked >= MAX_UNCHECKED:
+            raise ArenaError(429, f"{unchecked} of your uploads are still waiting to be checked")
+
+    def receive_upload(self, name: str, data: bytes) -> Upload:
+        """Store a ZIP and queue it for checking. It is never unpacked here."""
+        self.check_may_upload(name)
+        if not zipfile.is_zipfile(io.BytesIO(data)):
+            raise ArenaError(422, "that file is not a ZIP")
+        digest = hashlib.sha256(data).hexdigest()
+        upload = Upload(secrets.token_hex(8), name, _now(), digest, len(data))
+        write_bytes(self._stored(upload.id), data)
+        self.state.uploads[upload.id] = upload
+        self._queue("submit", team=name, upload=upload.id)
+        self._save(f"team:{name}")
+        return upload
+
+    def upload_path(self, upload_id: str) -> Path:
+        """Where a known upload is stored.
+
+        Raises:
+            ArenaError: If the ID is unknown, so a path never comes from a client.
+        """
+        if upload_id not in self.state.uploads:
+            raise ArenaError(404, "no such upload")
+        return self._stored(upload_id)
+
+    def _stored(self, upload_id: str) -> Path:
+        return self.root / "uploads" / f"{upload_id}.zip"
+
+    # ------------------------------------------------------------ queue
+
+    def _queue(self, kind: JobKind, **details: Any) -> Job:
+        job = Job(secrets.token_hex(8), kind, _now(), **details)
+        self.state.jobs.append(job)
+        return job
+
+    def _waiting(self) -> list[Job]:
+        """Waiting jobs in the order they will run; the sort keeps arrival order within a rank."""
+        waiting = [j for j in self.state.jobs if j.state == "waiting"]
+        return sorted(waiting, key=lambda j: _RANK.get(j.kind, 4))
+
+    @property
+    def running(self) -> Job | None:
+        """The job the match machine has now."""
+        return next((j for j in self.state.jobs if j.state == "running"), None)
+
+    def job(self, job_id: str) -> Job:
+        """Find a job.
+
+        Raises:
+            ArenaError: If there is none.
+        """
+        for job in self.state.jobs:
+            if job.id == job_id:
+                return job
+        raise ArenaError(404, "no such job")
+
+    def position(self, job: Job) -> int:
+        """How many jobs run before ``job``."""
+        return self._waiting().index(job) + (self.running is not None)
+
+    def refusal(self, kind: str) -> str | None:  # noqa: PLR0911 - a list of rules
+        """Why an organiser cannot queue ``kind`` now, or ``None`` if they can."""
+        steps = self.state.steps
+        pending = [j for j in self.state.jobs if j.state in ("waiting", "running")]
+        if any(j.kind == kind for j in pending):
+            return "already queued"
+        if kind == "clear_lock":
+            return None if self.host.problem else "the match machine reports no leftover lock"
+        if kind not in STAGES:
+            return None
+        if any(j.kind in STAGES for j in pending):
+            return "another tournament step is queued"
+        if kind in steps and kind != "checkpoint":
+            return "already done"
+        ready = {u.team for u in self.state.uploads.values() if u.status == "accepted"}
+        reasons = {
+            "checkpoint": "submissions are closed" if self.state.closed else None,
+            "final": None if "lock" in steps else "lock submissions first",
+            "bracket": None if "final" in steps else "play the final round robin first",
+        }
+        if (reason := reasons.get(kind)) is not None:
+            return reason
+        needed = 4 if kind == "bracket" else 2
+        # A lock may come before the last uploads are checked, so only the runs need teams.
+        if kind != "lock" and len(ready) < needed:
+            return f"needs {needed} teams with an accepted bot"
+        return None
+
+    def request(self, kind: str) -> Job:
+        """Queue an organiser's job. Asking for the lock closes submissions at once."""
+        if kind not in ADMIN_KINDS:
+            raise ArenaError(422, "unknown job")
+        if (reason := self.refusal(kind)) is not None:
+            raise ArenaError(409, reason)
+        label = None
+        if kind == "checkpoint":
+            label = f"checkpoint-{sum(j.kind == kind for j in self.state.jobs) + 1:02}"
+        job = self._queue(kind, label=label)  # type: ignore[arg-type]
+        if kind == "lock":
+            self.state.closed = True
+            for practice in self._waiting():
+                if practice.kind == "practice":
+                    practice.state = "cancelled"
+        self._save("public", *self._team_audiences())
+        return job
+
+    def cancel(self, job_id: str) -> Job:
+        """Drop a job that is not running. Dropping the lock opens submissions again."""
+        job = self.job(job_id)
+        if job.state not in ("waiting", "failed"):
+            raise ArenaError(409, f"this job is {job.state}")
+        job.state = "cancelled"
+        if job.kind == "submit" and job.upload:
+            upload = self.state.uploads[job.upload]
+            upload.status, upload.reason = "rejected", "an organiser cancelled this upload"
+        if job.kind == "lock" and "lock" not in self.state.steps:
+            self.state.closed = any(
+                j.kind == "lock" and j.state in ("waiting", "running", "failed")
+                for j in self.state.jobs
+            )
+        self._save("public", *self._team_audiences())
+        return job
+
+    def retry(self, job_id: str) -> Job:
+        """Queue a failed job again."""
+        job = self.job(job_id)
+        if job.state != "failed":
+            raise ArenaError(409, f"this job is {job.state}")
+        if job.kind in STAGES and (reason := self.refusal(job.kind)) is not None:
+            raise ArenaError(409, reason)
+        job.state, job.error, job.done, job.finished = "waiting", "", 0, None
+        self._save(f"team:{job.team}")
+        return job
+
+    # ------------------------------------------------------------ match machine
+
+    def next_job(self, problem: str | None, last_backup: str | None) -> Job | None:
+        """The job to run now. A machine that restarted gets its unfinished job again."""
+        was = (self.host.connected, self.host.problem, self.host.last_backup)
+        self.host = HostStatus(time.monotonic(), problem, last_backup)
+        if was != (True, problem, last_backup):
+            self.hub.publish({"admin", *self._team_audiences()})
+        waiting = self._waiting()
+        if problem:
+            job = next((j for j in waiting if j.kind == "clear_lock"), None)
+        else:
+            job = self.running or next((j for j in waiting if self._may_start(j)), None)
+        if job is not None and job.state != "running":
+            interrupted = self.running
+            if interrupted is not None:  # only when a leftover lock must be cleared first
+                interrupted.state = "waiting"
+            job.state = "running"
+            self._save("public", f"team:{job.team}")
+        return job
+
+    def _may_start(self, job: Job) -> bool:
+        """Hold the lock back while an upload that beat it could not be checked."""
+        return job.kind != "lock" or not any(
+            j.kind == "submit" and j.state == "failed" for j in self.state.jobs
+        )
+
+    def progress(self, job_id: str, done: int, total: int | None) -> None:
+        """Note how far the running job is. Kept in memory only."""
+        job = self.job(job_id)
+        self.host.seen = time.monotonic()
+        if job.state == "running" and (job.done, job.total) != (done, total):
+            job.done, job.total = done, total
+            # The bracket's match count would give its length away, so only admins hear it.
+            self.hub.publish({"admin"} | ({f"team:{job.team}"} if job.team else set()))
+
+    def save_replay(self, job_id: str, name: str, data: bytes) -> None:
+        """Store one replay of the running job. Sending it twice changes nothing."""
+        job = self.job(job_id)
+        self.host.seen = time.monotonic()
+        if not REPLAY_NAME.fullmatch(name) or not data.startswith(b"\x1f\x8b"):
+            raise ArenaError(422, "not a replay")
+        if job.state == "running":
+            write_bytes(self.root / "replays" / job.id / name, data)
+
+    def finish(self, job_id: str, outcome: dict[str, Any]) -> None:
+        """Record a job's outcome. A repeated report is accepted and ignored."""
+        job = self.job(job_id)
+        self.host.seen = time.monotonic()
+        if job.state in ("done", "failed", "cancelled"):
+            return
+        if job.state != "running":
+            raise ArenaError(409, "this job was not started")
+        job.finished = _now()
+        if not outcome.get("ok"):
+            job.state, job.error = "failed", str(outcome.get("error", "unknown error"))[:1000]
+            self._save(f"team:{job.team}")
+            return
+        result = outcome.get("result") or {}
+        if job.kind == "submit":
+            self._finish_submit(job, result)
+        elif job.kind in ("practice", "checkpoint", "final", "bracket"):
+            self._finish_run(job, result)
+        if job.kind in STAGES and job.kind not in self.state.steps:
+            self.state.steps.append(job.kind)
+        job.state = "done"
+        job.done = job.total or job.done  # the last progress report came before the end
+        self._save("public", *self._team_audiences())
+
+    def _finish_submit(self, job: Job, result: dict[str, Any]) -> None:
+        assert job.upload is not None and job.team is not None
+        upload = self.state.uploads[job.upload]
+        if result["status"] == "rejected":
+            upload.status, upload.reason = "rejected", _plain(result["reason"])
+            return
+        upload.status, upload.version = "accepted", int(result["version"])
+        upload.weapon = str(result["weapon"])
+        if self.state.closed:
+            return
+        for older in self._waiting():
+            if older.kind == "practice" and older.team == job.team:
+                older.state = "cancelled"
+        self._queue("practice", team=job.team, upload=upload.id)
+
+    def _finish_run(self, job: Job, result: dict[str, Any]) -> None:
+        # Random IDs: counting them must not reveal how many games a series took.
+        matches = [{**m, "id": secrets.token_urlsafe(9)} for m in result["matches"]]
+        run = {
+            "job": job.id,
+            "kind": job.kind,
+            "label": job.label,
+            "team": job.team,
+            "upload": job.upload,
+            "finished": job.finished,
+            "standings": result.get("standings"),
+            "bracket": result.get("bracket"),
+            "matches": matches,
+        }
+        write_json(self.root / "runs" / f"{job.id}.json", run)
+        self.runs[job.id] = run
+        if job.kind in ("practice", "checkpoint"):
+            self.state.elo = result["ratings"]
+
+    # ------------------------------------------------------------ who sees what
+
+    def _team_audiences(self) -> set[str]:
+        return {f"team:{name}" for name in self.state.teams}
+
+    def _hidden(self, name: str) -> bool:
+        team = self.state.teams.get(name)
+        return team is not None and team.disqualified
+
+    def may_watch(self, viewer: Viewer, run: dict[str, Any], match: dict[str, Any]) -> bool:
+        """Whether ``viewer`` may see this match. The final and bracket stay admin-only."""
+        if viewer.role == "admin":
+            return True
+        if run["kind"] not in ("practice", *_PUBLIC_RUNS):
+            return False
+        if viewer.team is not None and viewer.team in (match["A"], match["B"]):
+            return True
+        return run["kind"] in _PUBLIC_RUNS and not any(self._hidden(match[s]) for s in "AB")
+
+    def matches(self, viewer: Viewer) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
+        """Every match ``viewer`` may see, with its run, oldest run first."""
+        for run in self.runs.values():
+            for match in run["matches"]:
+                if self.may_watch(viewer, run, match):
+                    yield run, match
+
+    def replay_path(self, viewer: Viewer, match_id: str) -> Path:
+        """The replay of a match ``viewer`` may see.
+
+        Raises:
+            ArenaError: 404 for a hidden match too, so an answer never confirms it exists.
+        """
+        for run, match in self.matches(viewer):
+            if match["id"] == match_id and match.get("replay"):
+                return self.root / "replays" / str(run["job"]) / str(match["replay"])
+        raise ArenaError(404, "no such match")
+
+    # ------------------------------------------------------------ pages
+
+    def standings_page(self) -> dict[str, Any]:
+        """What everyone may see."""
+        latest = next((r for r in reversed(self.runs.values()) if r["kind"] == "checkpoint"), None)
+        checkpoint = None
+        if latest is not None:
+            rows = [r for r in latest["standings"] if not self._hidden(r["team"])]
+            checkpoint = {
+                "label": latest["label"],
+                "finished": latest["finished"],
+                "standings": [{**r, "rank": n} for n, r in enumerate(rows, 1)],
+                "matches": [
+                    _match_view(m, None)
+                    for m in latest["matches"]
+                    if self.may_watch(Viewer(), latest, m)
+                ],
+            }
+        return {
+            "elo": [row for row in self.state.elo if not self._hidden(row["name"])],
+            "checkpoint": checkpoint,
+            "submissions_closed": self.state.closed,
+        }
+
+    def team_page(self, name: str) -> dict[str, Any]:
+        """A team's own versions, queue and matches."""
+        team = self.team(name)
+        jobs = {(j.upload, j.kind): j for j in self.state.jobs if j.team == name}
+        uploads = []
+        for upload in reversed(self.state.uploads.values()):
+            if upload.team != name:
+                continue
+            steps = {}
+            for kind in ("submit", "practice"):
+                if (job := jobs.get((upload.id, kind))) is not None:
+                    steps[kind] = {
+                        "state": job.state,
+                        "ahead": self.position(job) if job.state == "waiting" else None,
+                        "done": job.done,
+                        "total": job.total,
+                    }
+            shown = {k: v for k, v in asdict(upload).items() if k != "team"}
+            uploads.append({**shown, "steps": steps})
+        own = Viewer("team", name)
+        return {
+            "team": name,
+            "disqualified": team.disqualified,
+            "submissions_closed": self.state.closed,
+            "match_machine_connected": self.host.connected,
+            "uploads": uploads,
+            "matches": [
+                {**_match_view(m, name), "kind": run["kind"], "finished": run["finished"]}
+                for run, m in self.matches(own)
+                if name in (m["A"], m["B"])
+            ][::-1],
+        }
+
+    def admin_page(self) -> dict[str, Any]:
+        """Everything an organiser needs to run the event."""
+        waiting = [j.id for j in self._waiting()]
+        return {
+            "teams": [asdict(t) for t in self.state.teams.values()],
+            "uploads": [asdict(u) for u in reversed(self.state.uploads.values())],
+            "jobs": [asdict(j) for j in reversed(self.state.jobs)],
+            "queue": waiting,
+            "controls": {kind: self.refusal(kind) for kind in ADMIN_KINDS},
+            "steps": self.state.steps,
+            "submissions_closed": self.state.closed,
+            "host": {
+                "connected": self.host.connected,
+                "problem": self.host.problem,
+                "last_backup": self.host.last_backup,
+            },
+            "runs": [
+                {k: v for k, v in run.items() if k != "matches"} | {"games": len(run["matches"])}
+                for run in reversed(self.runs.values())
+            ],
+        }
+
+
+def _plain(text: object) -> str:
+    """Text that came from a bot: one short line with no control characters."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())[:500]
+
+
+def _match_view(match: dict[str, Any], team: str | None) -> dict[str, Any]:
+    """A match for display, with bot health only for ``team``'s own bot."""
+    view: dict[str, Any] = {
+        "id": match["id"],
+        "A": match["A"],
+        "B": match["B"],
+        "weapons": match.get("weapons"),
+        "result": match.get("result"),
+        "has_replay": bool(match.get("replay")),
+    }
+    if team is not None:
+        side = "A" if match["A"] == team else "B"
+        view["my_bot"] = (match.get("stats") or {}).get(side)
+        view["my_failures"] = [
+            {"kind": f["kind"], "turn": f.get("turn")}
+            for f in match.get("failures", ())
+            if f.get("side") == side
+        ]
+    return view

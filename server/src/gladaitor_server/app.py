@@ -1,0 +1,403 @@
+"""The HTTP API. Every rule about who may do what is enforced here or in :mod:`.arena`."""
+
+# No ``from __future__ import annotations``: FastAPI must see the real parameter types, and
+# the dependencies below are defined inside ``create_app``.
+import asyncio
+import io
+import json
+import time
+import zipfile
+from collections.abc import Callable
+from dataclasses import asdict
+from typing import Annotated, Any, Final, Literal, TypeVar
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field, ValidationError
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from .access import PUBLIC, Limiter, Sessions, Viewer, same_secret
+from .arena import Arena, ArenaError
+from .live import Hub
+from .settings import Settings
+
+COOKIE: Final = "gladaitor_session"
+SMALL_BODY: Final = 16 * 1024
+RESULT_BODY: Final = 64 * 1024**2
+REPLAY_BODY: Final = 8 * 1024**2
+_SECURITY_HEADERS: Final = {
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'self'",
+    "Referrer-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+}
+_EXAMPLE_BOT: Final = '''"""Example bot: walk to the enemy and swing. Now make it smarter."""
+
+LOADOUT = {"weapon": "axe"}
+
+
+def act(observation):
+    x, y = observation["you"]["pos"]
+    u, v = observation["enemy"]["pos"]
+    if abs(u - x) + abs(v - y) == 1:
+        return {"type": "wait" if observation["you"]["attack_ready_in"] else "attack"}
+    if x != u:
+        return {"type": "move", "dir": "E" if u > x else "W"}
+    return {"type": "move", "dir": "S" if v > y else "N"}
+'''
+
+
+class TeamSignIn(BaseModel):
+    """A team's name and join code."""
+
+    team: str = Field(max_length=40)
+    code: str = Field(max_length=40)
+
+
+class AdminSignIn(BaseModel):
+    """The organisers' password."""
+
+    password: str = Field(max_length=200)
+
+
+class NewTeam(BaseModel):
+    """A team to create."""
+
+    name: str = Field(max_length=40)
+
+
+class Disqualify(BaseModel):
+    """Whether a team is out."""
+
+    disqualified: bool
+
+
+class NewJob(BaseModel):
+    """An organiser's job."""
+
+    kind: Literal["checkpoint", "lock", "final", "bracket", "backup", "clear_lock"]
+
+
+class HostHello(BaseModel):
+    """What the match machine says when it asks for work."""
+
+    problem: str | None = Field(default=None, max_length=1000)
+    last_backup: str | None = Field(default=None, max_length=40)
+
+
+class Progress(BaseModel):
+    """How far the running job is."""
+
+    done: int = Field(ge=0)
+    total: int | None = Field(default=None, ge=0)
+
+
+Body = TypeVar("Body", bound=BaseModel)
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    """Read a body, giving up as soon as it is over ``limit``.
+
+    Raises:
+        ArenaError: If it is too large.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise ArenaError(413, f"the upload is larger than {limit // 1024} KiB")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise ArenaError(413, f"the upload is larger than {limit // 1024} KiB")
+    return bytes(data)
+
+
+async def read_model(request: Request, model: type[Body]) -> Body:
+    """Read a small JSON body."""
+    try:
+        return model.model_validate_json(await read_body(request, SMALL_BODY))
+    except ValidationError as exc:
+        raise ArenaError(422, "the request is not valid") from exc
+
+
+class Guard:
+    """Refuse cross-site changes and add the security headers to every response.
+
+    Plain ASGI: Starlette's ``BaseHTTPMiddleware`` gets in the way of dropped connections,
+    which the live updates and the long poll rely on.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        """Wrap ``app``."""
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Handle one request."""
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_safely(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers.update(_SECURITY_HEADERS)
+                if scope["path"].startswith("/api/"):
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        asked = Headers(scope=scope)
+        origin = asked.get("origin")
+        cross_site = origin is not None and urlsplit(origin).netloc != asked.get("host")
+        if cross_site and scope["method"] not in ("GET", "HEAD"):
+            refusal = JSONResponse({"error": "cross-site request refused"}, 403)
+            await refusal(scope, receive, send_safely)
+            return
+        await self._app(scope, receive, send_safely)
+
+
+def example_zip() -> bytes:
+    """A working submission that shows the required layout."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("main.py", _EXAMPLE_BOT)
+    return buffer.getvalue()
+
+
+def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list of routes
+    """Build the application around one data folder."""
+    # No interactive docs: they load scripts from a CDN and list every endpoint.
+    app = FastAPI(title="GladAItor", docs_url=None, redoc_url=None, openapi_url=None)
+    hub = Hub()
+    arena = Arena(settings.data, hub)
+    sessions = Sessions(settings.data / "sessions.json")
+    app.state.arena, app.state.hub = arena, hub
+    # Venue Wi-Fi puts many teams behind one address, so the limit per address is generous
+    # and the tight one is per address and team. Only failures count.
+    failures, address_failures = Limiter(8, 300), Limiter(100, 300)
+    uploads = Limiter(1, settings.upload_interval)
+
+    # ------------------------------------------------------------ who is asking
+
+    def viewer(request: Request) -> Viewer:
+        found = sessions.viewer(request.cookies.get(COOKIE))
+        if found.team is not None and found.team not in arena.state.teams:
+            return PUBLIC
+        return found
+
+    def team_name(who: Annotated[Viewer, Depends(viewer)]) -> str:
+        if who.team is None:
+            raise ArenaError(401, "sign in as a team first")
+        return who.team
+
+    def admin(who: Annotated[Viewer, Depends(viewer)]) -> None:
+        if who.role != "admin":
+            raise ArenaError(401 if who.role == "public" else 403, "organisers only")
+
+    def host(request: Request) -> None:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not same_secret(token, settings.host_token):
+            raise ArenaError(401, "wrong match machine token")
+
+    Asking = Annotated[Viewer, Depends(viewer)]  # noqa: N806 - a type
+    TeamName = Annotated[str, Depends(team_name)]  # noqa: N806 - a type
+    admins, hosts = [Depends(admin)], [Depends(host)]
+
+    # ------------------------------------------------------------ every request
+
+    app.add_middleware(Guard)
+
+    @app.exception_handler(ArenaError)
+    async def refused(_request: Request, exc: ArenaError) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, exc.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"error": "the request is not valid"}, 422)
+
+    # ------------------------------------------------------------ sign in and out
+
+    def start_session(who: Viewer) -> JSONResponse:
+        response = JSONResponse({"role": who.role, "team": who.team})
+        response.set_cookie(
+            COOKIE,
+            sessions.create(who),
+            httponly=True,
+            samesite="strict",
+            secure=settings.secure_cookies,
+        )
+        return response
+
+    def check_attempts(request: Request, account: str) -> Callable[[], None]:
+        address = request.client.host if request.client else "unknown"
+        key = f"{address} {account.lower()}"
+        if failures.blocked(key) or address_failures.blocked(address):
+            raise ArenaError(429, "too many wrong attempts, try again in a few minutes")
+
+        def failed() -> None:
+            failures.record(key)
+            address_failures.record(address)
+
+        return failed
+
+    @app.get("/api/session")
+    async def session(who: Asking) -> dict[str, Any]:
+        return {"role": who.role, "team": who.team}
+
+    @app.post("/api/session/team")
+    async def team_sign_in(request: Request) -> Response:
+        body = await read_model(request, TeamSignIn)
+        failed = check_attempts(request, f"team {body.team}")
+        team = arena.sign_in(body.team, body.code)
+        if team is None:
+            failed()
+            raise ArenaError(401, "wrong team name or join code")
+        return start_session(Viewer("team", team.name))
+
+    @app.post("/api/session/admin")
+    async def admin_sign_in(request: Request) -> Response:
+        body = await read_model(request, AdminSignIn)
+        failed = check_attempts(request, "admin")
+        if not same_secret(body.password, settings.admin_password):
+            failed()
+            raise ArenaError(401, "wrong password")
+        return start_session(Viewer("admin"))
+
+    @app.delete("/api/session")
+    async def sign_out(request: Request) -> Response:
+        sessions.end(request.cookies.get(COOKIE))
+        response = JSONResponse({"role": "public", "team": None})
+        response.delete_cookie(COOKIE)
+        return response
+
+    # ------------------------------------------------------------ public
+
+    @app.get("/api/standings")
+    async def standings() -> dict[str, Any]:
+        return arena.standings_page()
+
+    @app.get("/api/matches/{match_id}/replay")
+    async def replay(match_id: str, who: Asking) -> Response:
+        return FileResponse(arena.replay_path(who, match_id), media_type="application/gzip")
+
+    @app.get("/api/events")
+    async def events(who: Asking) -> Response:
+        if hub.full:
+            raise ArenaError(503, "too many live viewers, refresh to update")
+        return StreamingResponse(hub.stream(who.audiences), media_type="text/event-stream")
+
+    @app.get("/api/example.zip")
+    async def example() -> Response:
+        return Response(
+            example_zip(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="example-bot.zip"'},
+        )
+
+    # ------------------------------------------------------------ teams
+
+    @app.get("/api/team")
+    async def team_page(name: TeamName) -> dict[str, Any]:
+        return arena.team_page(name)
+
+    @app.post("/api/team/uploads", status_code=201)
+    async def upload(request: Request, name: TeamName) -> dict[str, Any]:
+        arena.check_may_upload(name)
+        if uploads.blocked(name):
+            raise ArenaError(429, f"wait {settings.upload_interval:.0f} seconds between uploads")
+        uploads.record(name)
+        received = arena.receive_upload(name, await read_body(request, settings.max_upload))
+        return {"id": received.id, "received": received.received}
+
+    # ------------------------------------------------------------ organisers
+
+    @app.get("/api/admin", dependencies=admins)
+    async def admin_page() -> dict[str, Any]:
+        return arena.admin_page()
+
+    @app.post("/api/admin/teams", dependencies=admins, status_code=201)
+    async def create_team(request: Request) -> dict[str, Any]:
+        return asdict(arena.create_team((await read_model(request, NewTeam)).name))
+
+    @app.post("/api/admin/teams/{name}/code", dependencies=admins)
+    async def reset_code(name: str) -> dict[str, Any]:
+        team = arena.reset_code(name)
+        sessions.end_team(name)
+        return asdict(team)
+
+    @app.post("/api/admin/teams/{name}/disqualify", dependencies=admins)
+    async def disqualify(name: str, request: Request) -> dict[str, Any]:
+        body = await read_model(request, Disqualify)
+        return asdict(arena.set_disqualified(name, body.disqualified))
+
+    @app.post("/api/admin/jobs", dependencies=admins, status_code=201)
+    async def request_job(request: Request) -> dict[str, Any]:
+        return asdict(arena.request((await read_model(request, NewJob)).kind))
+
+    @app.delete("/api/admin/jobs/{job_id}", dependencies=admins)
+    async def cancel_job(job_id: str) -> dict[str, Any]:
+        return asdict(arena.cancel(job_id))
+
+    @app.post("/api/admin/jobs/{job_id}/retry", dependencies=admins)
+    async def retry_job(job_id: str) -> dict[str, Any]:
+        return asdict(arena.retry(job_id))
+
+    @app.get("/api/admin/matches", dependencies=admins)
+    async def all_matches(who: Asking) -> list[dict[str, Any]]:
+        return [
+            {**match, "kind": run["kind"], "label": run["label"], "job": run["job"]}
+            for run, match in arena.matches(who)
+        ]
+
+    @app.get("/api/admin/uploads/{upload_id}", dependencies=admins)
+    async def submitted_code(upload_id: str) -> Response:
+        path = arena.upload_path(upload_id)
+        return FileResponse(path, media_type="application/zip", filename=path.name)
+
+    # ------------------------------------------------------------ match machine
+
+    @app.post("/api/host/jobs/next", dependencies=hosts)
+    async def next_job(request: Request) -> dict[str, Any]:
+        hello = await read_model(request, HostHello)
+        deadline = time.monotonic() + settings.long_poll
+        while True:
+            job = arena.next_job(hello.problem, hello.last_backup)
+            if job is not None or time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(0.25)
+            if await request.is_disconnected():
+                break
+        if job is None:
+            return {"job": None}
+        digest = arena.state.uploads[job.upload].sha256 if job.upload else None
+        return {"job": {**asdict(job), "sha256": digest}}
+
+    @app.get("/api/host/uploads/{upload_id}", dependencies=hosts)
+    async def host_upload(upload_id: str) -> Response:
+        return FileResponse(arena.upload_path(upload_id), media_type="application/zip")
+
+    @app.post("/api/host/jobs/{job_id}/progress", dependencies=hosts)
+    async def progress(job_id: str, request: Request) -> dict[str, bool]:
+        body = await read_model(request, Progress)
+        arena.progress(job_id, body.done, body.total)
+        return {"ok": True}
+
+    @app.put("/api/host/jobs/{job_id}/replays/{name}", dependencies=hosts)
+    async def put_replay(job_id: str, name: str, request: Request) -> dict[str, bool]:
+        arena.save_replay(job_id, name, await read_body(request, REPLAY_BODY))
+        return {"ok": True}
+
+    @app.post("/api/host/jobs/{job_id}/result", dependencies=hosts)
+    async def result(job_id: str, request: Request) -> dict[str, bool]:
+        try:
+            outcome = json.loads(await read_body(request, RESULT_BODY))
+        except ValueError as exc:
+            raise ArenaError(422, "the result is not JSON") from exc
+        if not isinstance(outcome, dict):
+            raise ArenaError(422, "the result is not an object")
+        arena.finish(job_id, outcome)
+        return {"ok": True}
+
+    return app
