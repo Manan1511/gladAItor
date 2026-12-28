@@ -1,6 +1,6 @@
 # Web app: work split for two people
 
-Status: **approved 2026-12-28; Phase 0 under way.** [webapp-prompt.md](webapp-prompt.md) says what to
+Status: **approved 2026-12-28. Phase 0 is done: both people can start.** [webapp-prompt.md](webapp-prompt.md) says what to
 build and [webapp-plan.md](webapp-plan.md) says how the server works. This file says who builds
 which part, what they agree on first, and how the parts are joined.
 
@@ -30,17 +30,17 @@ Not built: any web page, stage control, reveals, deployment.
 
 ## Phase 0: before the work divides
 
-**A does these, in order, then tells B the branch is ready:**
+**Done by A.** `glad-ai-tor-devspace.md` must never be committed and git does not ignore it, so
+always add files by name.
 
-1. Commit and push `feat/webapp`. Add files by name: `glad-ai-tor-devspace.md` must never be
-   committed, and git does not ignore it.
+1. Pushed `feat/webapp`.
 2. Set up `web/`: Vite, strict TypeScript, Preact, ESLint, Prettier and Vitest, with one HTML
    file per page (`index`, `standings`, `match`, `admin`, `tv`) and `dev.html` for the viewer owner.
 3. Make the server serve `web/dist` at `/`, `/standings`, `/match`, `/admin` and `/tv`.
 4. Write `web/src/api/` (contract 1), the stand-in viewer (contract 4) and empty versions of the
    shared parts (contract 5), so both can import them from the first day.
-5. Write `scripts/demo_data.py`: fills a data folder with teams, uploads in every state, a
-   checkpoint, and a final and bracket at a chosen reveal step, using the golden replays.
+5. Write `scripts/demo.py`: serves the API with teams, uploads in every state, a checkpoint, and
+   on request a final and bracket at a chosen reveal step, using the golden replays.
 6. Add a CI job for `web/`: lint, type check, test, build.
 
 **B does not wait for this.** B starts with the style sheet and the upload and standings mocks as
@@ -62,15 +62,14 @@ Changing one needs both people's agreement and is its own small pull request.
 
 The full endpoint list is in [webapp-plan.md](webapp-plan.md#api).
 
-### 2. Revealed results in `GET /api/standings`: built by A, shown by B
+### 2. Revealed results in `GET /api/standings`: built, shown by B
 
-The endpoint exists, but today returns only `elo`, `checkpoint` and `submissions_closed`. A adds:
+The server already sends these. Only the action that moves to the next step is missing (A2).
 
 ```ts
 final: null | {
   complete: boolean;               // every place revealed
   standings: StandingRow[];        // revealed rows only, each with its true rank
-  matches: Match[];                // empty until complete
 }
 bracket: null | {                  // null until the final is complete
   series: Record<"semi-1" | "semi-2" | "final", {
@@ -83,6 +82,10 @@ bracket: null | {                  // null until the final is complete
   champion: string | null;
 }
 ```
+
+A final can have over 4,000 matches, so match lists are fetched only when needed, from
+`GET /api/runs/checkpoint/matches` and `GET /api/runs/final/matches` (empty until complete).
+`GET /api/matches/{id}` describes one match for `/match?id=...`.
 
 The page always says "best of 3", never "game 2 of 2": the count would give away the winner.
 A tied game counts for nobody and is played again, so a series can show more than three games.
@@ -129,8 +132,8 @@ A builds `/admin` and `/tv` from these and adds no styles of its own for them:
 
 | # | Work | Done when |
 | --- | --- | --- |
-| A1 | Phase 0 | B can run `npm run dev` with demo data and see all five empty pages |
-| A2 | Reveal state and contract 2 | Tests show no public or team request can reach an unrevealed result at any reveal step |
+| A1 | Phase 0 | **Done.** B can run `npm run dev` with demo data and see all five empty pages |
+| A2 | The "reveal next" action (what each step shows is built and tested) | Tests show no public or team request can reach an unrevealed result at any reveal step |
 | A3 | Stage state, playlist and *screen* session (contract 3) | Server restart in mid-match resumes at the right turn |
 | A4 | Runner changes, once decided (see below) | Runner tests pass on Windows and in WSL2 with Docker |
 | A5 | `/admin`: teams and join codes, tournament controls, queue with progress, host status and backup, clear lock | Every step that cannot be undone asks first; disabled buttons say why |
@@ -160,7 +163,7 @@ A2 to A4 need no shared parts, so A is not held up while B builds them.
 
 | Path | Owner |
 | --- | --- |
-| `server/`, `host/`, `tests/server/`, `tests/host/`, `scripts/demo_data.py` | A |
+| `server/`, `host/`, `tests/server/`, `tests/host/`, `scripts/demo.py` | A |
 | `web/` settings files, `web/src/api/` | A |
 | `web/src/pages/admin/`, `web/src/pages/tv/` | A |
 | `web/src/ui/`, `web/src/styles/` | B |

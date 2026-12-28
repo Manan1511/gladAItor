@@ -37,7 +37,8 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | Who | Method and path | Purpose |
 | --- | --- | --- |
 | public | `GET /api/session`, `POST /api/session/team`, `POST /api/session/admin`, `DELETE /api/session` | Who am I, sign in (rate limited) and out |
-| public | `GET /api/standings` | Practice Elo and latest checkpoint. Revealed final and bracket: *step 5* |
+| public | `GET /api/standings` | Practice Elo, latest checkpoint, revealed part of the final and bracket |
+| public | `GET /api/runs/{checkpoint or final}/matches`, `GET /api/matches/{id}` | Released matches of a round robin; one match |
 | public | `GET /api/matches/{id}/replay` | Released, or your own, or admin |
 | public | `GET /api/events` (SSE) | "Something you may see changed" |
 | public | `GET /api/example.zip` | Example submission |
@@ -55,6 +56,9 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | host | `PUT /api/host/jobs/{id}/replays/{name}` | Idempotent by job and file name |
 | screen, admin | `GET /api/stage` | What `/tv` shows: *step 5, not built* |
 | admin | `POST /api/admin/stage` | Play, playlist, controls, reveal: *step 5, not built* |
+
+With `--web web/dist` the server also serves the built pages at `/`, `/standings`, `/match`,
+`/admin` and `/tv`.
 
 The host repeats a result until the server confirms it. Before running a job it checks its
 journal and the event state, so a restart cannot submit a version or run a checkpoint twice.
@@ -143,5 +147,5 @@ has not confirmed yet.
 
 ## Shared with the viewer owner
 
-The viewer has no TypeScript yet. Before step 3, agree who creates the Vite project in `web/`,
-the `mountViewer` signature including team names, and the pixel font and shared styles.
+The Vite project exists, with a stand-in viewer. Still to agree with its owner: the two additions
+to `mountViewer` (contract 4 in [webapp-split.md](webapp-split.md)) and the pixel font.
