@@ -529,10 +529,11 @@ def test_disqualified_teams_leave_public_pages(site):
 
 def test_submitted_code_is_only_for_organisers(site):
     red, blue = site.team("red"), site.team("blue")
-    upload = site.upload(red).json()["id"]
+    archive = bot_zip()
+    upload = red.post("/api/team/uploads", content=archive).json()["id"]
     for browser in (site.public, red, blue):
         assert browser.get(f"/api/admin/uploads/{upload}").status_code in (401, 403)
-    assert site.admin.get(f"/api/admin/uploads/{upload}").content == bot_zip()
+    assert site.admin.get(f"/api/admin/uploads/{upload}").content == archive
     assert site.admin.get("/api/admin/uploads/..%2Fstate").status_code == 404
 
 
