@@ -20,17 +20,17 @@ _CODE_ALPHABET: Final = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # nothing that reads 
 
 @dataclass(frozen=True)
 class Viewer:
-    """The signed-in user, or the public."""
+    """The signed-in user, or the public. A ``screen`` is the TV in the hall."""
 
-    role: Literal["public", "team", "admin"] = "public"
+    role: Literal["public", "team", "screen", "admin"] = "public"
     team: str | None = None
 
     @property
     def audiences(self) -> frozenset[str]:
         """The live-update channels this viewer may hear."""
         names = {"public"}
-        if self.role == "admin":
-            names.add("admin")
+        if self.role in ("admin", "screen"):
+            names.add(self.role)
         if self.team is not None:
             names.add(f"team:{self.team}")
         return frozenset(names)

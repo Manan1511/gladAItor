@@ -15,7 +15,7 @@ import secrets
 import time
 import zipfile
 from collections.abc import Iterator, Set
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -23,13 +23,15 @@ from typing import Any, Final, Literal
 from .access import Viewer, new_join_code, normalise_code, same_secret
 from .files import read_json, write_bytes, write_json
 from .live import Hub
-from .reveal import Revealed, reveal
+from .reveal import Revealed, Upcoming, reveal, step_count, upcoming
 
 TEAM_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 REPLAY_NAME: Final = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}\.json\.gz")
 HOST_SILENT_AFTER: Final = 45.0
 MAX_UNCHECKED: Final = 5
 
+JSON = dict[str, Any]
+Scene = Literal["idle", "intro", "match", "result", "standings", "bracket", "champion"]
 JobKind = Literal[
     "clear_lock", "submit", "checkpoint", "lock", "final", "bracket", "backup", "practice"
 ]
@@ -105,6 +107,23 @@ class HostStatus:
 
 
 @dataclass
+class Stage:
+    """What the screens in the hall show. :mod:`.stage` runs it."""
+
+    scene: Scene = "idle"
+    match: str | None = None
+    playlist: list[str] = field(default_factory=list)
+    shown: list[str] = field(default_factory=list)
+    """Matches that ended on stage. Everyone may watch them from then on."""
+    playing: bool = True
+    speed: float = 1.0
+    at: float = 0.0
+    """Seconds into the scene at ``since``. During a match, at normal speed."""
+    since: float = 0.0
+    """Unix time of the last change, so the clock keeps going while the server restarts."""
+
+
+@dataclass
 class State:
     """Everything that must change together, saved as one file."""
 
@@ -117,6 +136,7 @@ class State:
     """Tournament steps the match machine has finished."""
     revealed: int = 0
     """How many steps of the final and bracket results the public has been shown."""
+    stage: Stage = field(default_factory=Stage)
     elo: list[dict[str, Any]] = field(default_factory=list)
     """Public ratings. The final's results never reach this, or the table would give them away."""
 
@@ -141,15 +161,22 @@ class Arena:
                 teams={n: Team(**t) for n, t in raw.pop("teams").items()},
                 uploads={i: Upload(**u) for i, u in raw.pop("uploads").items()},
                 jobs=[Job(**j) for j in raw.pop("jobs")],
+                stage=Stage(**raw.pop("stage", {})),
                 **raw,
             )
         self.runs: dict[str, dict[str, Any]] = {}
+        self._index: dict[str, tuple[JSON, JSON]] = {}
         for job in self.state.jobs:
             path = root / "runs" / f"{job.id}.json"
             if job.state == "done" and path.exists():
-                self.runs[job.id] = read_json(path)
+                self._add_run(read_json(path))
 
-    def _save(self, *audiences: str) -> None:
+    def _add_run(self, run: JSON) -> None:
+        self.runs[run["job"]] = run
+        self._index |= {match["id"]: (run, match) for match in run["matches"]}
+
+    def save(self, *audiences: str) -> None:
+        """Write the state, then tell organisers and ``audiences`` that something changed."""
         write_json(self.root / "state.json", asdict(self.state))
         self.hub.publish({"admin", *audiences})
 
@@ -172,21 +199,21 @@ class Arena:
         if name.lower() in (known.lower() for known in self.state.teams):
             raise ArenaError(409, "that team name is taken")
         team = self.state.teams[name] = Team(name, new_join_code())
-        self._save()
+        self.save()
         return team
 
     def reset_code(self, name: str) -> Team:
         """Replace a team's join code."""
         team = self.team(name)
         team.code = new_join_code()
-        self._save()
+        self.save()
         return team
 
     def set_disqualified(self, name: str, disqualified: bool) -> Team:
         """Hide a team from public pages, or bring it back. Results are not rewritten."""
         team = self.team(name)
         team.disqualified = disqualified
-        self._save("public", f"team:{name}")
+        self.save("public", f"team:{name}")
         return team
 
     def sign_in(self, name: str, code: str) -> Team | None:
@@ -222,7 +249,7 @@ class Arena:
         write_bytes(self._stored(upload.id), data)
         self.state.uploads[upload.id] = upload
         self._queue("submit", team=name, upload=upload.id)
-        self._save(f"team:{name}")
+        self.save(f"team:{name}")
         return upload
 
     def upload_path(self, upload_id: str) -> Path:
@@ -313,7 +340,7 @@ class Arena:
             for practice in self._waiting():
                 if practice.kind == "practice":
                     practice.state = "cancelled"
-        self._save("public", *self._team_audiences())
+        self.save("public", *self._team_audiences())
         return job
 
     def cancel(self, job_id: str) -> Job:
@@ -330,7 +357,7 @@ class Arena:
                 j.kind == "lock" and j.state in ("waiting", "running", "failed")
                 for j in self.state.jobs
             )
-        self._save("public", *self._team_audiences())
+        self.save("public", *self._team_audiences())
         return job
 
     def retry(self, job_id: str) -> Job:
@@ -341,7 +368,7 @@ class Arena:
         if job.kind in STAGES and (reason := self.refusal(job.kind)) is not None:
             raise ArenaError(409, reason)
         job.state, job.error, job.done, job.finished = "waiting", "", 0, None
-        self._save(f"team:{job.team}")
+        self.save(f"team:{job.team}")
         return job
 
     # ------------------------------------------------------------ match machine
@@ -362,7 +389,7 @@ class Arena:
             if interrupted is not None:  # only when a leftover lock must be cleared first
                 interrupted.state = "waiting"
             job.state = "running"
-            self._save("public", f"team:{job.team}")
+            self.save("public", f"team:{job.team}")
         return job
 
     def _may_start(self, job: Job) -> bool:
@@ -400,7 +427,7 @@ class Arena:
         job.finished = _now()
         if not outcome.get("ok"):
             job.state, job.error = "failed", str(outcome.get("error", "unknown error"))[:1000]
-            self._save(f"team:{job.team}")
+            self.save(f"team:{job.team}")
             return
         result = outcome.get("result") or {}
         if job.kind == "submit":
@@ -411,7 +438,7 @@ class Arena:
             self.state.steps.append(job.kind)
         job.state = "done"
         job.done = job.total or job.done  # the last progress report came before the end
-        self._save("public", *self._team_audiences())
+        self.save("public", *self._team_audiences())
 
     def _finish_submit(self, job: Job, result: dict[str, Any]) -> None:
         assert job.upload is not None and job.team is not None
@@ -443,7 +470,7 @@ class Arena:
             "matches": matches,
         }
         write_json(self.root / "runs" / f"{job.id}.json", run)
-        self.runs[job.id] = run
+        self._add_run(run)
         if job.kind in ("practice", "checkpoint"):
             self.state.elo = result["ratings"]
 
@@ -452,16 +479,46 @@ class Arena:
     def _team_audiences(self) -> set[str]:
         return {f"team:{name}" for name in self.state.teams}
 
-    def _hidden(self, name: str) -> bool:
+    def hidden(self, name: str) -> bool:
+        """Whether a team is kept off public pages and the stage."""
         team = self.state.teams.get(name)
         return team is not None and team.disqualified
 
-    def _latest(self, kind: str) -> dict[str, Any] | None:
+    def latest(self, kind: str) -> dict[str, Any] | None:
+        """The newest run of a kind."""
         return next((r for r in reversed(self.runs.values()) if r["kind"] == kind), None)
 
     def _revealed(self) -> Revealed:
-        hidden = {name for name in self.state.teams if self._hidden(name)}
-        return reveal(self._latest("final"), self._latest("bracket"), self.state.revealed, hidden)
+        hidden = {name for name in self.state.teams if self.hidden(name)}
+        shown = reveal(self.latest("final"), self.latest("bracket"), self.state.revealed, hidden)
+        on_stage = {i for i in self.state.stage.shown if not self.has_hidden_team(i)}
+        return replace(shown, matches=shown.matches | on_stage)
+
+    def has_hidden_team(self, match_id: str) -> bool:
+        """Whether a disqualified team played in a match."""
+        _, match = self.find(match_id)
+        return any(self.hidden(match[side]) for side in "AB")
+
+    def upcoming(self) -> Upcoming | None:
+        """The next reveal step."""
+        return upcoming(self.latest("final"), self.latest("bracket"), self.state.revealed)
+
+    def reveal_page(self) -> JSON:
+        """How far the reveal is, for organisers."""
+        coming = self.upcoming()
+        return {
+            "done": self.state.revealed,
+            "total": step_count(self.latest("final"), self.latest("bracket")),
+            "next": coming.title if coming else None,
+        }
+
+    def released(self) -> Set[str]:
+        """Final, bracket and stage matches that anyone may watch."""
+        return self._revealed().matches
+
+    def bracket_page(self) -> JSON | None:
+        """The revealed part of the bracket."""
+        return self._revealed().bracket
 
     def _may_watch(
         self, viewer: Viewer, run: dict[str, Any], match: dict[str, Any], released: Set[str]
@@ -469,11 +526,30 @@ class Arena:
         """Whether ``viewer`` may see this match. ``released``: final and bracket ones."""
         if viewer.role == "admin":
             return True
+        if match["id"] in released:
+            return True
+        if viewer.role == "screen" and match["id"] in self._due_on_stage():
+            return True
         if run["kind"] not in ("practice", *_PUBLIC_RUNS):
-            return match["id"] in released
+            return False
         if viewer.team is not None and viewer.team in (match["A"], match["B"]):
             return True
-        return run["kind"] in _PUBLIC_RUNS and not any(self._hidden(match[s]) for s in "AB")
+        return run["kind"] in _PUBLIC_RUNS and not any(self.hidden(match[s]) for s in "AB")
+
+    def _due_on_stage(self) -> set[str | None]:
+        """The match on stage and the ones a screen may load ahead of time."""
+        stage, coming = self.state.stage, self.upcoming()
+        return {stage.match, *stage.playlist[:1], coming.match if coming else None}
+
+    def find(self, match_id: str) -> tuple[JSON, JSON]:
+        """Any match, with its run. The caller must check who is asking.
+
+        Raises:
+            ArenaError: If there is none.
+        """
+        if (found := self._index.get(match_id)) is None:
+            raise ArenaError(404, "no such match")
+        return found
 
     def matches(self, viewer: Viewer) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Every match ``viewer`` may see, with its run, oldest run first."""
@@ -489,16 +565,20 @@ class Arena:
         Raises:
             ArenaError: 404 for a hidden match too, so an answer never confirms it exists.
         """
-        for run, match in self.matches(viewer):
-            if match["id"] == match_id:
-                own = viewer.team if viewer.team in (match["A"], match["B"]) else None
-                return {**_match_view(match, own), "kind": run["kind"], "label": run["label"]}
-        raise ArenaError(404, "no such match")
+        run, match = self._find_for(viewer, match_id)
+        own = viewer.team if viewer.team in (match["A"], match["B"]) else None
+        return {**match_view(match, own), "kind": run["kind"], "label": run["label"]}
+
+    def _find_for(self, viewer: Viewer, match_id: str) -> tuple[JSON, JSON]:
+        run, match = self.find(match_id)
+        if not self._may_watch(viewer, run, match, self.released()):
+            raise ArenaError(404, "no such match")
+        return run, match
 
     def run_page(self, kind: str) -> list[dict[str, Any]]:
         """The released matches of the latest checkpoint or of the final."""
-        latest = self._latest(kind)
-        return [_match_view(m, None) for run, m in self.matches(Viewer()) if run is latest]
+        latest = self.latest(kind)
+        return [match_view(m, None) for run, m in self.matches(Viewer()) if run is latest]
 
     def replay_path(self, viewer: Viewer, match_id: str) -> Path:
         """The replay of a match ``viewer`` may see.
@@ -506,19 +586,19 @@ class Arena:
         Raises:
             ArenaError: 404 for a hidden match too, so an answer never confirms it exists.
         """
-        for run, match in self.matches(viewer):
-            if match["id"] == match_id and match.get("replay"):
-                return self.root / "replays" / str(run["job"]) / str(match["replay"])
-        raise ArenaError(404, "no such match")
+        run, match = self._find_for(viewer, match_id)
+        if not match.get("replay"):
+            raise ArenaError(404, "this match has no replay")
+        return self.root / "replays" / str(run["job"]) / str(match["replay"])
 
     # ------------------------------------------------------------ pages
 
     def standings_page(self) -> dict[str, Any]:
         """What everyone may see."""
-        latest = self._latest("checkpoint")
+        latest = self.latest("checkpoint")
         checkpoint = None
         if latest is not None:
-            rows = [r for r in latest["standings"] if not self._hidden(r["team"])]
+            rows = [r for r in latest["standings"] if not self.hidden(r["team"])]
             checkpoint = {
                 "label": latest["label"],
                 "finished": latest["finished"],
@@ -527,9 +607,9 @@ class Arena:
         revealed = self._revealed()
         if (bracket := revealed.bracket) is not None:
             for series in bracket["series"].values():
-                series["games"] = [_match_view(m, None) for m in series["games"]]
+                series["games"] = [match_view(m, None) for m in series["games"]]
         return {
-            "elo": [row for row in self.state.elo if not self._hidden(row["name"])],
+            "elo": [row for row in self.state.elo if not self.hidden(row["name"])],
             "checkpoint": checkpoint,
             "final": revealed.final,
             "bracket": bracket,
@@ -563,7 +643,7 @@ class Arena:
             "match_machine_connected": self.host.connected,
             "uploads": uploads,
             "matches": [
-                {**_match_view(m, name), "kind": run["kind"], "finished": run["finished"]}
+                {**match_view(m, name), "kind": run["kind"], "finished": run["finished"]}
                 for run, m in self.matches(own)
                 if name in (m["A"], m["B"])
             ][::-1],
@@ -572,7 +652,7 @@ class Arena:
     def admin_matches(self) -> list[dict[str, Any]]:
         """Every match, unrevealed ones included, with both bots' health."""
         return [
-            _match_view(match, None)
+            match_view(match, None)
             | {"kind": run["kind"], "label": run["label"], "job": run["job"]}
             | {"series": match.get("series"), "stats": match.get("stats")}
             | {"failures": match.get("failures", [])}
@@ -589,6 +669,7 @@ class Arena:
             "queue": waiting,
             "controls": {kind: self.refusal(kind) for kind in ADMIN_KINDS},
             "steps": self.state.steps,
+            "reveal": self.reveal_page(),
             "submissions_closed": self.state.closed,
             "host": {
                 "connected": self.host.connected,
@@ -607,7 +688,7 @@ def _plain(text: object) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())[:500]
 
 
-def _match_view(match: dict[str, Any], team: str | None) -> dict[str, Any]:
+def match_view(match: dict[str, Any], team: str | None) -> dict[str, Any]:
     """A match for display, with bot health only for ``team``'s own bot."""
     view: dict[str, Any] = {
         "id": match["id"],

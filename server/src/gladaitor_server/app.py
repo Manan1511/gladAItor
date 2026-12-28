@@ -8,7 +8,8 @@ import json
 import mimetypes
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from http import HTTPStatus
 from pathlib import Path
@@ -18,7 +19,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, RootModel, ValidationError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -27,6 +28,7 @@ from .access import PUBLIC, Limiter, Sessions, Viewer, same_secret
 from .arena import Arena, ArenaError
 from .live import Hub
 from .settings import Settings
+from .stage import MAX_SPEED, MIN_SPEED, Director
 
 COOKIE: Final = "gladaitor_session"
 SMALL_BODY: Final = 16 * 1024
@@ -85,6 +87,45 @@ class NewJob(BaseModel):
     """An organiser's job."""
 
     kind: Literal["checkpoint", "lock", "final", "bracket", "backup", "clear_lock"]
+
+
+class PlayMatch(BaseModel):
+    """Do something with one match."""
+
+    action: Literal["play", "add", "remove"]
+    match: str = Field(max_length=40)
+
+
+class ControlMatch(BaseModel):
+    """Steer the match on stage."""
+
+    action: Literal["pause", "resume", "restart", "skip"]
+
+
+class SetSpeed(BaseModel):
+    """How fast matches play."""
+
+    action: Literal["speed"]
+    speed: float = Field(ge=MIN_SPEED, le=MAX_SPEED)
+
+
+class ShowScene(BaseModel):
+    """Show something other than a match."""
+
+    action: Literal["show"]
+    scene: Literal["idle", "standings", "bracket", "champion"]
+
+
+class RevealNext(BaseModel):
+    """Reveal one more step."""
+
+    action: Literal["reveal"]
+    step: int = Field(ge=1)
+    """The step to reveal, so pressing twice reveals one thing."""
+
+
+class StageOrder(RootModel[PlayMatch | ControlMatch | SetSpeed | ShowScene | RevealNext]):
+    """One thing an organiser does to the stage."""
 
 
 class HostHello(BaseModel):
@@ -182,12 +223,22 @@ def example_zip() -> bytes:
 
 def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list of routes
     """Build the application around one data folder."""
-    # No interactive docs: they load scripts from a CDN and list every endpoint.
-    app = FastAPI(title="GladAItor", docs_url=None, redoc_url=None, openapi_url=None)
     hub = Hub()
     arena = Arena(settings.data, hub)
+    director = Director(arena)
+
+    @asynccontextmanager
+    async def show(_app: FastAPI) -> AsyncIterator[None]:
+        running = asyncio.create_task(director.run())
+        yield
+        running.cancel()
+        with suppress(asyncio.CancelledError):
+            await running
+
+    # No interactive docs: they load scripts from a CDN and list every endpoint.
+    app = FastAPI(title="GladAItor", docs_url=None, redoc_url=None, openapi_url=None, lifespan=show)
     sessions = Sessions(settings.data / "sessions.json")
-    app.state.arena, app.state.hub = arena, hub
+    app.state.arena, app.state.director = arena, director
     # Venue Wi-Fi puts many teams behind one address, so the limit per address is generous
     # and the tight one is per address and team. Only failures count.
     failures, address_failures = Limiter(8, 300), Limiter(100, 300)
@@ -210,6 +261,11 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         if who.role != "admin":
             raise ArenaError(401 if who.role == "public" else 403, "organisers only")
 
+    def screen(who: Annotated[Viewer, Depends(viewer)]) -> Viewer:
+        if who.role not in ("screen", "admin"):
+            raise ArenaError(401, "sign in as a screen first")
+        return who
+
     def host(request: Request) -> None:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not same_secret(token, settings.host_token):
@@ -217,6 +273,7 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
 
     Asking = Annotated[Viewer, Depends(viewer)]  # noqa: N806 - a type
     TeamName = Annotated[str, Depends(team_name)]  # noqa: N806 - a type
+    Watching = Annotated[Viewer, Depends(screen)]  # noqa: N806 - a type
     admins, hosts = [Depends(admin)], [Depends(host)]
 
     # ------------------------------------------------------------ every request
@@ -270,14 +327,23 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
             raise ArenaError(401, "wrong team name or join code")
         return start_session(Viewer("team", team.name))
 
-    @app.post("/api/session/admin")
-    async def admin_sign_in(request: Request) -> Response:
+    async def check_password(request: Request) -> None:
         body = await read_model(request, AdminSignIn)
         failed = check_attempts(request, "admin")
         if not same_secret(body.password, settings.admin_password):
             failed()
             raise ArenaError(401, "wrong password")
+
+    @app.post("/api/session/admin")
+    async def admin_sign_in(request: Request) -> Response:
+        await check_password(request)
         return start_session(Viewer("admin"))
+
+    @app.post("/api/session/screen")
+    async def screen_sign_in(request: Request) -> Response:
+        # The TV stands in the open, so its session can only look at the stage.
+        await check_password(request)
+        return start_session(Viewer("screen"))
 
     @app.delete("/api/session")
     async def sign_out(request: Request) -> Response:
@@ -317,6 +383,38 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
             media_type="application/zip",
             headers={"Content-Disposition": 'attachment; filename="example-bot.zip"'},
         )
+
+    # ------------------------------------------------------------ stage
+
+    @app.get("/api/stage")
+    async def stage(who: Watching) -> dict[str, Any]:
+        director.tick()
+        return director.page(who)
+
+    @app.post("/api/admin/stage", dependencies=admins)
+    async def order_stage(request: Request, who: Watching) -> dict[str, Any]:
+        order = (await read_model(request, StageOrder)).root
+        director.tick()
+        match order:
+            case PlayMatch(action="play"):
+                director.play(order.match)
+            case PlayMatch(action="add"):
+                director.add(order.match)
+            case PlayMatch():
+                director.remove(order.match)
+            case ControlMatch(action="restart"):
+                director.restart()
+            case ControlMatch(action="skip"):
+                director.skip()
+            case ControlMatch():
+                director.set_playing(order.action == "resume")
+            case SetSpeed():
+                director.set_speed(order.speed)
+            case ShowScene():
+                director.show(order.scene)
+            case RevealNext():
+                director.reveal_next(order.step)
+        return director.page(who)
 
     # ------------------------------------------------------------ teams
 

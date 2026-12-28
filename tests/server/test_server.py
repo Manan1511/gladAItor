@@ -55,6 +55,11 @@ class Site:
         assert browser.post("/api/session/team", json={"team": name, "code": code}).is_success
         return browser
 
+    def screen(self):
+        browser = self.browser()
+        assert browser.post("/api/session/screen", json={"password": PASSWORD}).is_success
+        return browser
+
     def next_job(self, **hello):
         answer = self.public.post("/api/host/jobs/next", json=hello, headers=HOST)
         assert answer.is_success
@@ -86,6 +91,9 @@ class Site:
         self.finish(job, {"matches": matches, "ratings": [], **extra})
         return job
 
+    def order(self, action, **details):
+        return self.admin.post("/api/admin/stage", json={"action": action, **details})
+
     def control(self, kind):
         return self.admin.post("/api/admin/jobs", json={"kind": kind})
 
@@ -103,10 +111,11 @@ def table(*teams):
 
 
 def test_every_private_endpoint_rejects_the_wrong_user(site):
-    team = site.team("red")
+    team, screen = site.team("red"), site.screen()
     admin_calls = [
         ("GET", "/api/admin"),
         ("GET", "/api/admin/matches"),
+        ("POST", "/api/admin/stage"),
         ("GET", "/api/admin/uploads/0000000000000000"),
         ("POST", "/api/admin/teams"),
         ("POST", "/api/admin/teams/red/code"),
@@ -134,6 +143,7 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
     for method, url in admin_calls:
         assert site.public.request(method, url).status_code == 401, url
         assert team.request(method, url).status_code == 403, url
+        assert screen.request(method, url).status_code == 403, url
     for method, url in host_calls:
         for browser in (site.public, team, site.admin):
             assert browser.request(method, url).status_code == 401, url
@@ -142,6 +152,10 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
     for method, url in team_calls:
         assert site.public.request(method, url).status_code == 401
         assert site.admin.request(method, url).status_code == 401
+        assert screen.request(method, url).status_code == 401
+    assert site.public.get("/api/stage").status_code == 401
+    assert team.get("/api/stage").status_code == 401
+    assert screen.get("/api/stage").status_code == site.admin.get("/api/stage").status_code == 200
 
 
 def test_sign_in_is_limited_and_a_reset_code_signs_the_team_out(site):
@@ -417,7 +431,7 @@ def finished_event(site):
 
 def test_each_reveal_step_shows_one_more_thing(site):
     finished_event(site)
-    runs = {kind: site.arena._latest(kind) for kind in ("final", "bracket")}
+    runs = {kind: site.arena.latest(kind) for kind in ("final", "bracket")}
     assert step_count(*runs.values()) == 5 + 7
     shown = []
     for step in range(13):

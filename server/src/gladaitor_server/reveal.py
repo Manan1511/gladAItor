@@ -12,6 +12,7 @@ from typing import Any, Final
 
 JSON = dict[str, Any]
 SERIES: Final = ("semi-1", "semi-2", "final")
+_TITLES: Final = {"semi-1": "semi-final 1", "semi-2": "semi-final 2", "final": "the final"}
 _ONE_BY_ONE: Final = 4
 """Places revealed on their own."""
 
@@ -46,6 +47,29 @@ def step_count(final: JSON | None, bracket: JSON | None) -> int:
     if final is None:
         return 0
     return len(_places(final)) + (len(_games(bracket)) if bracket is not None else 0)
+
+
+@dataclass(frozen=True)
+class Upcoming:
+    """What the next reveal step does."""
+
+    title: str
+    """For organisers. It never says who won or how many games are left."""
+    match: str | None = None
+    """The bracket game to play, or ``None`` if the step uncovers places."""
+
+
+def upcoming(final: JSON | None, bracket: JSON | None, step: int) -> Upcoming | None:
+    """The step after ``step``, or ``None`` if there is nothing more to show yet."""
+    if final is None or step >= step_count(final, bracket):
+        return None
+    places = _places(final)
+    if step < len(places):
+        best = min(int(row["rank"]) for row in places[step])
+        return Upcoming(f"Show place {best}" + (" and below" if best > _ONE_BY_ONE else ""))
+    assert bracket is not None
+    game = _games(bracket)[step - len(places)]
+    return Upcoming(f"Play the next game of {_TITLES[game['series']]}", game["id"])
 
 
 def reveal(final: JSON | None, bracket: JSON | None, step: int, hidden: Set[str]) -> Revealed:

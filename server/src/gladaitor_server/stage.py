@@ -1,0 +1,306 @@
+"""What the screens in the hall show, and when.
+
+The server keeps the time, so a refreshed screen resumes at the right turn and two screens
+agree. A match becomes public when it ends here, never when it starts: its replay contains
+its own result.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from typing import Any, Final
+
+from .access import Viewer
+from .arena import Arena, ArenaError, Scene, Stage, match_view
+
+JSON = dict[str, Any]
+BEAT: Final = 0.6
+"""Seconds per turn at normal speed. The same as ``BEAT_MS`` in ``web/src/viewer/``."""
+INTRO: Final = 6.0
+HOLD: Final = 2.5
+"""Seconds the arena stays in view after the last turn."""
+RESULT: Final = 10.0
+MIN_SPEED: Final = 0.25
+MAX_SPEED: Final = 8.0
+MAX_PLAYLIST: Final = 50
+_FEATURED: Final = 8
+_TICK: Final = 0.2
+_log = logging.getLogger(__name__)
+
+
+class Director:
+    """Runs the stage. Its state lives in the arena's, so a reveal is saved in one step."""
+
+    def __init__(self, arena: Arena, clock: Callable[[], float] = time.time) -> None:
+        """Take over the stage where it was left."""
+        self._arena = arena
+        self._clock = clock
+
+    @property
+    def _stage(self) -> Stage:
+        return self._arena.state.stage
+
+    async def run(self) -> None:
+        """Move the show along for as long as the server runs."""
+        while True:
+            try:
+                self.tick()
+            except Exception:  # the show must go on, for example after a full disk
+                _log.exception("the stage could not move on")
+            await asyncio.sleep(_TICK)
+
+    # ------------------------------------------------------------ time
+
+    def _match_seconds(self, match_id: str) -> float:
+        return self._turns(match_id) * BEAT + HOLD
+
+    def _turns(self, match_id: str) -> int:
+        _, match = self._arena.find(match_id)
+        return int((match.get("result") or {}).get("turn", 0))
+
+    def _elapsed(self) -> float:
+        """Seconds into the scene; a match counts them at normal speed."""
+        stage = self._stage
+        if not stage.playing:
+            return stage.at
+        return stage.at + max(self._clock() - stage.since, 0.0) * self._rate()
+
+    def _rate(self) -> float:
+        return self._stage.speed if self._stage.scene == "match" else 1.0
+
+    def _left(self) -> float | None:
+        """Seconds until the scene ends by itself, or ``None`` if it does not."""
+        stage = self._stage
+        if stage.match is None or not stage.playing:
+            return None
+        lengths = {
+            "intro": INTRO,
+            "match": self._match_seconds(stage.match),
+            "result": RESULT,
+        }
+        if stage.scene not in lengths:
+            return None
+        return max(lengths[stage.scene] - self._elapsed(), 0.0) / self._rate()
+
+    def tick(self) -> None:
+        """Move on if the scene is over, or if its match may no longer be shown."""
+        stage = self._stage
+        if stage.match is not None and self._arena.has_hidden_team(stage.match):
+            self._drop_match()
+        elif self._left() == 0:
+            if stage.scene == "intro":
+                self._show("match")
+            elif stage.scene == "match":
+                self._end_match()
+            else:
+                self._after_result()
+
+    # ------------------------------------------------------------ scenes
+
+    def _show(self, scene: Scene, match: str | None = None, *, public: bool = False) -> None:
+        stage = self._stage
+        stage.scene, stage.at, stage.since, stage.playing = scene, 0.0, self._clock(), True
+        if scene in ("intro", "match", "result"):
+            stage.match = match or stage.match
+        else:
+            stage.match = None
+        self._save(public=public)
+
+    def _save(self, *, public: bool = False) -> None:
+        self._arena.save("screen", *(["public"] if public else []))
+
+    def _end_match(self) -> None:
+        """Release the match on stage and show its result."""
+        arena, ended = self._arena, self._stage.match
+        coming = arena.upcoming()
+        if coming is not None and coming.match == ended:
+            arena.state.revealed += 1
+        elif ended is not None and ended not in arena.released():
+            self._stage.shown.append(ended)
+        self._show("result", public=True)
+
+    def _drop_match(self) -> None:
+        """Take a disqualified team's match off. A bracket game still counts as revealed."""
+        coming = self._arena.upcoming()
+        if coming is not None and coming.match == self._stage.match:
+            self._arena.state.revealed += 1
+        self._after_result()
+        self._save(public=True)
+
+    def _after_result(self) -> None:
+        ended = self._stage.match
+        if ended is not None and self._arena.find(ended)[0]["kind"] == "bracket":
+            bracket = self._arena.bracket_page() or {}
+            self._show("champion" if bracket.get("champion") else "bracket")
+        elif not self._play_next():
+            self._show("idle")
+
+    def _play_next(self) -> bool:
+        playlist = self._stage.playlist
+        while playlist:
+            match = playlist.pop(0)
+            if self.refusal(match) is None:  # a team may have been disqualified since
+                self._show("intro", match)
+                return True
+        return False
+
+    # ------------------------------------------------------------ organisers
+
+    def refusal(self, match_id: str) -> str | None:
+        """Why a match cannot go on stage, or ``None`` if it can."""
+        run, match = self._arena.find(match_id)
+        if not match.get("replay"):
+            return "this match has no replay"
+        if self._arena.has_hidden_team(match_id):
+            return "a disqualified team played in this match"
+        coming = self._arena.upcoming()
+        due = coming is not None and coming.match == match_id
+        if run["kind"] == "bracket" and not due and match_id not in self._arena.released():
+            return "bracket games are shown in order: use reveal next"
+        return None
+
+    def play(self, match_id: str) -> None:
+        """Put a match on stage now. A match it interrupts is not released."""
+        self._check(match_id)
+        if match_id in self._stage.playlist:
+            self._stage.playlist.remove(match_id)
+        self._show("intro", match_id)
+
+    def add(self, match_id: str) -> None:
+        """Put a match at the end of the playlist."""
+        self._check(match_id)
+        if match_id in self._stage.playlist:
+            raise ArenaError(409, "already in the playlist")
+        if len(self._stage.playlist) >= MAX_PLAYLIST:
+            raise ArenaError(409, "the playlist is full")
+        self._stage.playlist.append(match_id)
+        self._save()
+
+    def _check(self, match_id: str) -> None:
+        if (reason := self.refusal(match_id)) is not None:
+            raise ArenaError(409, reason)
+
+    def remove(self, match_id: str) -> None:
+        """Take a match off the playlist."""
+        if match_id not in self._stage.playlist:
+            raise ArenaError(404, "not in the playlist")
+        self._stage.playlist.remove(match_id)
+        self._save()
+
+    def set_playing(self, playing: bool) -> None:
+        """Pause or resume the match on stage."""
+        self._need_match()
+        self._mark()
+        self._stage.playing = playing
+        self._save()
+
+    def set_speed(self, speed: float) -> None:
+        """Change how fast matches play, from this moment on."""
+        self._mark()
+        self._stage.speed = speed
+        self._save()
+
+    def _mark(self) -> None:
+        """Count the time so far at the old speed."""
+        self._stage.at, self._stage.since = self._elapsed(), self._clock()
+
+    def _need_match(self) -> None:
+        if self._stage.match is None:
+            raise ArenaError(409, "no match is on stage")
+
+    def restart(self) -> None:
+        """Play the match on stage from its first turn."""
+        self._need_match()
+        self._show("match")
+
+    def skip(self) -> None:
+        """Go to the result, then to whatever comes next."""
+        if self._stage.scene in ("intro", "match"):
+            self._end_match()
+        elif self._stage.scene == "result":
+            self._after_result()
+        elif not self._play_next():
+            raise ArenaError(409, "the playlist is empty")
+
+    def show(self, scene: Scene) -> None:
+        """Leave the match, without releasing it, for a scene that has none."""
+        bracket = self._arena.bracket_page()
+        if scene == "bracket" and bracket is None:
+            raise ArenaError(409, "the bracket is not revealed yet")
+        if scene == "champion" and not (bracket or {}).get("champion"):
+            raise ArenaError(409, "the champion is not revealed yet")
+        self._show(scene)
+
+    def reveal_next(self, step: int) -> None:
+        """Show the next places, or play the next bracket game.
+
+        ``step`` is the step the organiser asked for, so a second press or a second
+        organiser cannot reveal two things.
+        """
+        if self._stage.scene in ("intro", "match"):
+            raise ArenaError(409, "wait for the match on stage to end")
+        coming = self._arena.upcoming()
+        if coming is None:
+            raise ArenaError(409, "there is nothing more to reveal yet")
+        if step != self._arena.state.revealed + 1:
+            raise ArenaError(409, "that step was already revealed")
+        if coming.match is not None and not self._arena.has_hidden_team(coming.match):
+            self._show("intro", coming.match)
+            return
+        self._arena.state.revealed += 1
+        self._show("bracket" if coming.match else "standings", public=True)
+
+    # ------------------------------------------------------------ page
+
+    def page(self, viewer: Viewer) -> JSON:
+        """What a screen needs. Organisers also get the playlist."""
+        stage, elapsed = self._stage, self._elapsed()
+        match, playing, speed, left = stage.match, stage.playing, stage.speed, self._left()
+        if stage.scene == "idle":
+            match, elapsed = self._featured()
+            playing, speed = True, 1.0
+            left = self._match_seconds(match) - elapsed if match else None
+        turns = self._turns(match) if match else 0
+        timed = stage.scene in ("idle", "match")
+        coming = self._arena.upcoming()
+        ahead = stage.playlist[0] if stage.playlist else coming.match if coming else None
+        page: JSON = {
+            "scene": stage.scene,
+            "match": self._view(match) if match else None,
+            "turns": turns,
+            "turn": min(elapsed / BEAT, turns) if timed else 0,
+            "match_seconds": self._match_seconds(match) if match else 0,
+            "playing": playing,
+            "speed": speed,
+            "ends_in": left,
+            "next": self._view(ahead) if ahead else None,
+        }
+        if viewer.role == "admin":
+            page["playlist"] = [self._view(m) for m in stage.playlist]
+            page["speed"] = stage.speed
+        return page
+
+    def _view(self, match_id: str) -> JSON:
+        run, match = self._arena.find(match_id)
+        return match_view(match, None) | {"kind": run["kind"], "series": match.get("series")}
+
+    def _featured(self) -> tuple[str | None, float]:
+        """The public match an idle stage loops now, and how far into it the loop is."""
+        arena, released = self._arena, self._arena.released()
+        matches = [m for m in self._stage.shown if m in released][-_FEATURED:]
+        if not matches and (checkpoint := arena.latest("checkpoint")) is not None:
+            playable = (m["id"] for m in checkpoint["matches"] if m.get("replay"))
+            visible = (m for m in playable if not arena.has_hidden_team(m))
+            matches = [m for m, _ in zip(visible, range(_FEATURED), strict=False)]
+        if not matches:
+            return None, 0.0
+        lengths = [self._match_seconds(m) for m in matches]
+        at = self._elapsed() % sum(lengths)
+        for match, length in zip(matches, lengths, strict=True):
+            if at < length:
+                return match, at
+            at -= length
+        return matches[-1], 0.0
