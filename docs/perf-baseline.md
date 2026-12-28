@@ -28,8 +28,19 @@ engine-v0.1.0 measured 16.5 µs per `step()`, 21.4 µs per `observation()`, 4.3 
 Gaps of this size (about 2 µs) are run-to-run noise on this laptop. Random matches are a
 little shorter under the new fire rules, so a 500-match run plays fewer turns.
 
-Still open: Person 3's in-container timings (M3), including the careful and hybrid bots
-under the 100 ms clock.
+### In the worker container (Dec 28)
+
+Docker Desktop 29.10.2 on the same laptop, `linux/amd64`, cgroup v2, CPython 3.11.18, with
+the worker's limits (1 CPU, 512 MB, no network). 20 matches per bot against house bots.
+
+| Bot `act()` | Median | 99th percentile | Worst | Turns over 100 ms |
+| --- | --- | --- | --- | --- |
+| Careful | 2.6 ms | 3.9 ms | 4.3 ms | 0 of 963 |
+| Hybrid | 2.7 ms | 4.1 ms | 4.4 ms | 0 of 1,091 |
+
+Engine in the same image: `step()` 8.8 µs, `observation()` 17.8 µs, `legal_moves()` 3.7 µs
+and 17,723 turns/s. Every §9 target is met and neither bot touches its time bank. Nothing
+to optimise. These are laptop numbers: repeat them on the event host once it is chosen.
 
 ## engine-v0.1.0 (unoptimised, readable first version)
 
