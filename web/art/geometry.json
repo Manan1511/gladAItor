@@ -1,0 +1,9 @@
+{
+  "plate": [624, 351],
+  "floor": {
+    "topLeft": [148, 94.5],
+    "topRight": [475, 94.5],
+    "bottomRight": [547, 298],
+    "bottomLeft": [58, 298]
+  }
+}
