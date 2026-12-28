@@ -580,10 +580,12 @@ Persons 2 and 3 have a **15-minute check-in twice a week** (from the doc). Perso
 1. **The `gladaitor-sim` repo** (`bots.py`, `solver.py`, `oppmodel.py`, the Dec 17 and 22 balance runs) isn't in this workspace. Its exact turn order and edge-case handling should seed §2 and §5 so the real engine reproduces the balance numbers. Can you share it, or add it under `reference/`?
    - **Resolved (Dec 28): not needed.** The sim was never shared, so plan §11 M3's fallback applies. The first real-engine balance run is the new baseline, and the doc's percentages are targets ([ADR 0002](../adr/0002-balance-pass-1.md), [`docs/balance/balance-pass-1.md`](../balance/balance-pass-1.md)).
 2. **The "GladAItor build plan"** the build-split tab points to for step-by-step build order isn't in the Google Doc. Is there one, or does this file replace it?
+   - **Resolved (Dec 28): there is no separate plan.** This file is Person 1's build order.
 3. Is the **repo host** GitHub (for Actions, CODEOWNERS and branch protection on `main`)? Is the uv workspace layout fine for Persons 2 and 3?
 4. Fire defaults (R20: ring every 15 turns, 5 damage) are placeholders, because the doc gives neither. Do you have numbers from the rough sim?
    - **Resolved (Dec 28):** the balance runs set the ring interval to **10** and kept the damage at **5**. 90% of matches end by turn 135, against the doc's 132 ([ADR 0002](../adr/0002-balance-pass-1.md)).
 5. R29 puts each gladiator's last action in the observation, so the hybrid bot's opponent predictor has something to learn from. Is that visible information in your mind, or should it stay hidden?
+   - **Resolved (Dec 28): yes, it stays visible.** R29 is unchanged: the hybrid bot's opponent predictor relies on it.
 6. Should the engine's `play` command load bots in-process (proposed), or should it already speak Person 3's JSON-lines protocol so local runs match the arena more closely? Proposed: in-process now, with a `--subprocess` flag added after Person 3's protocol is final (M3).
    - **Resolved (Dec 28): no `--subprocess` flag.** Person 3's runner already plays local matches over the real JSON-lines protocol: `python -m gladaitor_runner match BOT BOT` (`--backend local`, or `--backend docker` for the sandbox, with `--competition` for the arena clock). `gladaitor play` stays in-process for quick development runs. A second protocol client in the engine would duplicate the runner and could drift from it.
 
