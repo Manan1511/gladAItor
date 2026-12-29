@@ -1,34 +1,15 @@
 import { planMotion, restingPose, sampleMotion, type Pose } from "./motion";
-import geometry from "../../../art/geometry.json";
 import { clip, drawGladiator, loadGladiator } from "../sprites";
 import type { Scene } from "../replay/timeline";
-import type { Start } from "../replay/types";
+import type { Validated } from "../replay/types";
+import type { Names } from "./announcer";
+import { crowdLayer, drawGifts, fireLayer, loadLayer } from "./environment";
+import { confetti, drawHud, resultPanel } from "./hud";
+import { aura, effects, flashes, shake, status, weaponTrail } from "./effects";
+import { BEAT_MS } from "../player/playback";
 
-type Point = [number, number];
-const { floor, plate } = geometry;
-const [width, height] = plate as Point;
-const [tl, tr, br, bl] = [floor.topLeft, floor.topRight, floor.bottomRight, floor.bottomLeft] as [
-  Point,
-  Point,
-  Point,
-  Point,
-];
-// Same unit-square homography as scripts/build_sprites.py.
-const dx1 = tr[0] - br[0],
-  dx2 = bl[0] - br[0],
-  dx3 = tl[0] - tr[0] + br[0] - bl[0];
-const dy1 = tr[1] - br[1],
-  dy2 = bl[1] - br[1],
-  dy3 = tl[1] - tr[1] + br[1] - bl[1];
-const det = dx1 * dy2 - dx2 * dy1;
-const g = (dx3 * dy2 - dx2 * dy3) / det,
-  h = (dx1 * dy3 - dx3 * dy1) / det;
-export function project(u: number, v: number): Point {
-  const w = g * u + h * v + 1;
-  const axis = (i: 0 | 1) => (tl[i] * (1 - u - v) + tr[i] * (1 + g) * u + bl[i] * (1 + h) * v) / w;
-  return [axis(0), axis(1)];
-}
-
+import { project, width, height, type Point } from "./projection";
+export { project } from "./projection";
 function context(canvas: HTMLCanvasElement) {
   canvas.width = width;
   canvas.height = height;
@@ -41,7 +22,12 @@ function context(canvas: HTMLCanvasElement) {
 function title(word: string) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
-export async function createArena(canvas: HTMLCanvasElement, start: Start, reduced = false) {
+export async function createArena(
+  canvas: HTMLCanvasElement,
+  start: Validated,
+  names: Names,
+  mode: "full" | "tv" | "thumbnail",
+) {
   const image = new Image();
   image.src = "/atlas/arena.png";
   const size = start.rules.board_size;
@@ -49,7 +35,15 @@ export async function createArena(canvas: HTMLCanvasElement, start: Start, reduc
     const { weapon, shield } = start.loadouts[side];
     return loadGladiator(side === "A" ? "Red" : "Blue", title(weapon), title(shield ?? ""));
   };
-  const [A, B] = await Promise.all([fighter("A"), fighter("B"), image.decode()]);
+  const [A, B, flame, gifts] = await Promise.all([
+    fighter("A"),
+    fighter("B"),
+    loadLayer("fire"),
+    loadLayer("gifts"),
+    image.decode(),
+  ]);
+  const drawFire = fireLayer(start, flame);
+  const crowd = crowdLayer(start.seed);
   const sprites = { A, B };
   const board = context(document.createElement("canvas"));
   board.drawImage(image, 0, 0);
@@ -65,47 +59,110 @@ export async function createArena(canvas: HTMLCanvasElement, start: Start, reduc
   board.stroke();
   const ctx = context(canvas);
   const feet = ([x, y]: Point) => project((x + 0.5) / size, (y + 0.72) / size);
-  function draw(pose: Pose) {
+  const hud = context(document.createElement("canvas"));
+  let lastHud: Scene | undefined;
+  const mask = context(document.createElement("canvas"));
+  function draw(
+    pose: Pose,
+    scene: Scene,
+    next: Scene | undefined,
+    elapsed: number,
+    reduced: boolean,
+  ) {
     const [x, y] = feet(pose.pos).map(Math.round) as Point;
     const sprite = sprites[pose.side];
     const clipInfo = clip(sprite.layout, pose.animation);
+    const f = scene.state.gladiators[pose.side === "A" ? 0 : 1];
     ctx.fillStyle = "#401b0e55";
     ctx.fillRect(x - 12, y - 1, 24, 3);
+    aura(ctx, f, scene.state.turn, x, y);
     if (pose.trail) {
       ctx.globalAlpha = 0.28;
       drawGladiator(ctx, sprite, pose.facing, clipInfo.row, pose.frame, ...feet(pose.trail));
       ctx.globalAlpha = 1;
     }
-    drawGladiator(ctx, sprite, pose.facing, clipInfo.row, clipInfo.start + pose.frame, x, y);
+    const flash =
+      !reduced &&
+      ((pose.impact && pose.impact.progress < 0.36) || (next && flashes(next, pose.side, elapsed)));
+    if (flash) mask.clearRect(0, 0, width, height);
+    drawGladiator(
+      flash ? mask : ctx,
+      sprite,
+      pose.facing,
+      clipInfo.row,
+      clipInfo.start + pose.frame,
+      x,
+      y,
+    );
+    if (flash) {
+      mask.globalCompositeOperation = "source-atop";
+      mask.fillStyle = pose.impact?.kind === "block" ? "#bceaff99" : "#fffbe4aa";
+      mask.fillRect(0, 0, width, height);
+      mask.globalCompositeOperation = "source-over";
+      ctx.drawImage(mask.canvas, 0, 0);
+    }
+    if (!reduced) {
+      const vertical = pose.facing === "up" || pose.facing === "down";
+      const reach = Math.min(65, ((vertical ? 195 : 400) * Number(start.rules.spear_reach)) / size);
+      weaponTrail(ctx, pose, f, x, y, reach);
+    }
   }
 
   let target: Scene | undefined;
   let motions: ReturnType<typeof planMotion> | undefined;
-  return (scene: Scene, next?: Scene, elapsed = 0) => {
+  return (scene: Scene, next: Scene | undefined, elapsed: number, reduced: boolean) => {
     if (target !== next) {
       target = next;
       motions = next ? planMotion(scene, next) : undefined;
     }
-    const a =
-      motions && elapsed > 0
-        ? sampleMotion(motions.A, scene.state.turn, elapsed, reduced)
-        : restingPose(scene, 0, reduced);
-    const b =
-      motions && elapsed > 0
-        ? sampleMotion(motions.B, scene.state.turn, elapsed, reduced)
-        : restingPose(scene, 1, reduced);
+    const sample = motions && elapsed > 0 ? motions : undefined;
+    const a = sample
+      ? sampleMotion(sample.A, scene.state.turn, elapsed, reduced)
+      : restingPose(scene, 0, reduced);
+    const b = sample
+      ? sampleMotion(sample.B, scene.state.turn, elapsed, reduced)
+      : restingPose(scene, 1, reduced);
+    const offset = reduced ? 0 : shake(scene, next, elapsed);
+    ctx.save();
+    if (offset) {
+      ctx.fillStyle = "#31191a";
+      ctx.fillRect(0, 0, width, height);
+      ctx.translate(offset, Math.round(-offset / 2));
+    }
     ctx.drawImage(board.canvas, 0, 0);
-    // Depth changes while crossing rows, not only at turn boundaries.
-    if (a.pos[1] <= b.pos[1]) {
-      draw(a);
-      draw(b);
-    } else {
-      draw(b);
-      draw(a);
+    crowd(ctx, scene, next, elapsed, reduced);
+    const spread = next && next.rings !== scene.rings && elapsed >= 465;
+    drawFire(ctx, spread ? next : scene, spread ? elapsed - BEAT_MS : elapsed, reduced);
+    drawGifts(ctx, gifts, start, scene, next, elapsed, reduced);
+    const actors = a.pos[1] <= b.pos[1] ? [a, b] : [b, a];
+    for (const pose of actors) draw(pose, scene, next, elapsed, reduced);
+    for (const pose of actors) {
+      const [x, y] = feet(pose.pos).map(Math.round) as Point;
+      if (pose.impact) drawImpact(ctx, pose.impact, x, y);
+      if (next && elapsed && !reduced)
+        effects(ctx, pose, scene, next, elapsed, x, y, start.seed + scene.state.turn);
+      status(ctx, scene, pose.side, x, y);
     }
-    for (const pose of [a, b]) {
-      if (pose.impact) drawImpact(ctx, pose.impact, ...feet(pose.pos));
+    ctx.restore();
+    if (
+      mode === "full" &&
+      !reduced &&
+      next &&
+      elapsed > 465 &&
+      "result" in start &&
+      start.result.winner &&
+      next.state.turn === start.result.turn
+    )
+      confetti(ctx, start.seed, (elapsed - 465) / (BEAT_MS - 465));
+    if (lastHud !== scene) {
+      hud.clearRect(0, 0, width, height);
+      drawHud(hud, scene, names, start, gifts, mode === "thumbnail");
+      lastHud = scene;
     }
+    ctx.drawImage(hud.canvas, 0, 0);
+    // The TV page owns its result scene. Never infer or display a streamed winner.
+    if (mode === "full" && "result" in start && scene.state.turn === start.result.turn)
+      resultPanel(ctx, start.result, names, start.seed, reduced);
   };
 }
 

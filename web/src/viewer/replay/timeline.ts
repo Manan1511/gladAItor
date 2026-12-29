@@ -19,6 +19,7 @@ export interface Scene {
   facing: Record<Side, Facing>;
   rings: number;
   cues: Cue[];
+  notes?: Turn["notes"];
 }
 
 export function toward([x, y]: Position, [a, b]: Position): Facing {
@@ -73,7 +74,7 @@ function advance(start: Start, previous: Scene, turn: Turn): Scene {
     }
     cues.push({ effect: effects[event.kind], event });
   }
-  return { state: turn.state, facing, rings, cues };
+  return { state: turn.state, facing, rings, cues, notes: turn.notes };
 }
 
 /** Scene zero is the opening. All further scenes are recorded end-of-turn snapshots. */

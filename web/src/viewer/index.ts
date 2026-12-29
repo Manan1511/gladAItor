@@ -1,3 +1,5 @@
+import { controls } from "./player/controls";
+import { announce, resultTitle, reasons } from "./render/announcer";
 import { compileTimeline } from "./replay/timeline";
 import { validateFile } from "./replay/validate";
 import type { Complete } from "./replay/types";
@@ -63,35 +65,21 @@ export async function loadReplay(source: string | Blob): Promise<Complete> {
 }
 
 export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
-  const title = document.createElement("p");
-  const counter = document.createElement("p");
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.textContent = "Play";
   const root = document.createElement("div");
   root.className = "arena-viewer arena-" + options.mode;
   root.hidden = true;
-
-  const bar = document.createElement("div");
-  const scrub = document.createElement("input");
-  scrub.type = "range";
-  scrub.min = "0";
-  scrub.ariaLabel = "Replay turn";
-  const pace = document.createElement("select");
-  pace.ariaLabel = "Playback speed";
-  function addSpeed(value: number) {
-    const option = document.createElement("option");
-    option.value = String(value);
-    option.textContent = String(value) + "×";
-    pace.append(option);
-  }
-  for (const value of [0.25, 0.5, 1, 2, 4]) addSpeed(value);
-  pace.value = "1";
+  const counter = document.createElement("span");
+  counter.className = "arena-readable";
+  const statsPanel = document.createElement("div");
+  statsPanel.className = "arena-stats";
+  statsPanel.setAttribute("aria-hidden", "true");
+  const reduced =
+    options.reduceMotion ?? window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let currentNames: Record<Side, string> = { A: "A", B: "B" };
+  let lastElapsed = 0;
   let timeline: ReturnType<typeof compileTimeline> | undefined;
   let draw: Awaited<ReturnType<typeof createArena>> | undefined;
   let generation = 0;
-  if (options.mode === "full") bar.append(toggle, scrub, pace);
-  bar.append(counter);
   el.append(root);
 
   const listeners = {
@@ -104,15 +92,36 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
       paint(turn, elapsed) {
         const scene = timeline?.scenes[turn];
         if (!scene || !timeline) return;
-        draw?.(scene, timeline.scenes[turn + 1], elapsed);
+        lastElapsed = elapsed;
+        draw?.(scene, timeline.scenes[turn + 1], elapsed, bar?.motion.checked ?? reduced);
         if (shown !== turn) {
           shown = turn;
-          scrub.value = String(turn);
-          counter.textContent = `Turn ${turn} of ${timeline.total}`;
+          bar?.show(turn, timeline.total);
+          if (options.mode === "full") {
+            statsPanel.replaceChildren(
+              ...scene.state.gladiators.map((f) => {
+                const label = document.createElement("span");
+                label.textContent = f.side + " · " + String(f.hp) + "/" + String(f.max_hp) + " HP";
+                return label;
+              }),
+            );
+          }
+          const stats = scene.state.gladiators.map(
+            (f) =>
+              `${currentNames[f.side]} (${[f.loadout.weapon, f.loadout.shield].filter(Boolean).join(" + ")}) ${f.hp}/${f.max_hp} HP`,
+          );
+          const result =
+            turn === timeline.total && "result" in timeline.replay && options.mode === "full"
+              ? timeline.replay.result
+              : null;
+          const line = result
+            ? resultTitle(result, currentNames) + " - " + reasons[result.reason]
+            : announce(scene, currentNames);
+          counter.textContent = `Turn ${turn} of ${timeline.total}. ${stats.join(" against ")}. ${line}`;
         }
       },
       playing(value) {
-        toggle.textContent = value ? "Pause" : "Play";
+        if (bar) bar.toggle.textContent = value ? "Pause" : "Play";
       },
       emit(event, turn, turns) {
         for (const listener of listeners[event]) listener({ turn, turns });
@@ -120,15 +129,14 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     },
     options.mode === "thumbnail",
   );
-  toggle.onclick = () => {
-    playback.toggle();
-  };
-  pace.onchange = () => {
-    playback.setSpeed(Number(pace.value));
-  };
-  scrub.oninput = () => {
-    playback.seek(scrub.valueAsNumber);
-  };
+  const bar =
+    options.mode === "full"
+      ? controls(root, playback, reduced, () => {
+          const scene = timeline?.scenes[shown];
+          if (scene)
+            draw?.(scene, timeline?.scenes[shown + 1], lastElapsed, bar?.motion.checked ?? reduced);
+        })
+      : null;
 
   return {
     async load(replay, names = { A: "A", B: "B" }) {
@@ -137,27 +145,22 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
       const compiled = compileTimeline(replay);
       const canvas = document.createElement("canvas");
       canvas.ariaLabel = "Replay arena";
-      const reduced =
-        options.reduceMotion ?? window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const render = await createArena(canvas, compiled.replay, reduced);
+      const render = await createArena(canvas, compiled.replay, names, options.mode);
       if (ticket !== generation) return;
-      root.replaceChildren(title, canvas, bar);
+      root.replaceChildren(canvas, counter);
+      if (bar) root.append(statsPanel, bar.bar);
+      currentNames = names;
       timeline = compiled;
       draw = render;
       root.hidden = false;
       shown = -1;
-      scrub.max = String(compiled.scenes.length - 1);
-      const side = (s: Side) => {
-        const { weapon, shield } = replay.loadouts[s];
-        return `${names[s]} (${[weapon, shield].filter(Boolean).join(" + ")})`;
-      };
-      title.textContent = `${side("A")} against ${side("B")}`;
+      bar?.limit(compiled.scenes.length - 1);
       playback.load(compiled.total, compiled.scenes.length - 1);
     },
     append(more) {
       if (!timeline) throw new Error("Load a replay before appending turns");
       timeline.append(more);
-      scrub.max = String(timeline.scenes.length - 1);
+      bar?.limit(timeline.scenes.length - 1);
       playback.append(timeline.scenes.length - 1);
     },
     play() {
@@ -171,10 +174,7 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     },
     setSpeed(to) {
       playback.setSpeed(to);
-      if (options.mode === "full") {
-        if (!Array.from(pace.options).some((o) => o.value === String(to))) addSpeed(to);
-        pace.value = String(to);
-      }
+      bar?.speed(to);
     },
     on(event, listener) {
       listeners[event].add(listener);

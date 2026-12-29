@@ -2,7 +2,7 @@
   width: 100%;
   margin: auto;
   color: #ffdf9c;
-  background: #281711;
+  background: #241619;
   text-align: center;
   font:
     600 1rem system-ui,
@@ -16,63 +16,121 @@
   object-fit: contain;
   image-rendering: pixelated;
 }
-.arena-viewer p {
-  margin: 0;
-  padding: 0.55em;
+.arena-tv canvas {
+  max-height: 86dvh;
+}
+.arena-readable {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
-.arena-viewer > div {
+.arena-controls {
   display: flex;
-  gap: 0.5rem;
+  gap: 0.4rem;
   align-items: center;
   justify-content: center;
-  padding: 0.4rem;
+  padding: 0.55rem;
   flex-wrap: wrap;
+  border-top: 2px solid #b87838;
+  font-size: 0.86rem;
 }
-.arena-viewer button {
-  background: #703721;
-  color: #ffe0a2;
-  border: 1px solid #da994b;
-  padding: 0.6rem 1rem;
+.arena-controls button,
+.arena-controls input[type="number"],
+.arena-controls select {
+  box-sizing: border-box;
+  color: #ffedcb;
+  background: #422622;
+  border: 1px solid #b77d45;
+  min-height: 2.45rem;
+  padding: 0.4rem 0.55rem;
+  font: inherit;
   cursor: pointer;
+  width: auto;
+}
+.arena-controls button:first-child {
+  min-width: 4.25rem;
+  background: #8a3820;
+}
+.arena-controls button:hover:enabled {
+  background: #874522;
+}
+.arena-controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.arena-controls input[type="range"] {
+  flex: 1;
+  min-width: 6rem;
+  accent-color: #ffc968;
+  cursor: pointer;
+  width: auto;
+}
+.arena-controls input[type="number"] {
+  width: 4.6rem;
+  cursor: text;
+}
+.arena-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   font: inherit;
 }
-.arena-viewer input[type="range"] {
-  flex: 1;
-  min-width: 4rem;
-  accent-color: #ffc968;
+.arena-controls input[type="checkbox"] {
+  accent-color: #ffbd64;
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
 }
-.arena-tv {
-  font-size: min(1.6vw, 2.6vh);
+.arena-controls :focus-visible {
+  outline: 2px solid #fff1aa;
+  outline-offset: 1px;
 }
-.arena-tv canvas {
-  max-height: 72dvh;
+.arena-viewer:fullscreen {
+  display: grid;
+  place-items: center;
+  outline: none;
 }
-.arena-thumbnail p {
+.arena-viewer:fullscreen canvas {
+  max-height: 100dvh;
+  height: 100dvh;
+}
+.arena-viewer:fullscreen .arena-controls {
   display: none;
 }
-.arena-viewer select {
-  width: auto;
-  padding: 0.45rem;
-  background: #432d24;
-  color: inherit;
-  border: 1px solid #da994b;
-  font: inherit;
-  cursor: pointer;
+.arena-stats {
+  display: none;
 }
-@media (max-width: 480px) {
-  .arena-full > p {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
+.arena-full {
+  container-type: inline-size;
+}
+@container (max-width: 680px) {
+  .arena-stats {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.4rem 0.65rem;
+    font-size: 0.9rem;
+    background: #311d1a;
   }
-  .arena-viewer > div {
-    gap: 0.25rem;
+  .arena-stats span:first-child {
+    color: #ff9985;
   }
-  .arena-viewer > div p {
-    width: 100%;
-    padding: 0.15rem;
+  .arena-stats span:last-child {
+    color: #8fd0ff;
   }
+
+  .arena-controls {
+    gap: 0.35rem;
+    padding: 0.45rem;
+  }
+  .arena-controls input[type="range"] {
+    flex-basis: calc(100% - 11rem);
+  }
+}
+
+.arena-viewer:fullscreen .arena-stats {
+  display: none;
 }
