@@ -23,3 +23,6 @@ htmlcov/
 # Frontend
 node_modules/
 web/dist/
+
+.vercel
+.env*
