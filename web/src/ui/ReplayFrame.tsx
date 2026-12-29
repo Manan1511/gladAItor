@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, type Match } from "../api";
 import { loadReplay, mountViewer, type Replay, type Viewer, type ViewerOptions } from "../viewer";
-import { Loading, Notice } from "./basics";
+import { Button, Loading, Notice } from "./basics";
 
 /** Loads a match's replay and mounts the viewer. Use `onReady` to play, seek or listen. */
 export function ReplayFrame(props: {
@@ -17,6 +17,7 @@ export function ReplayFrame(props: {
   const readyRef = useRef(props.onReady);
   const loadRef = useRef(props.load);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     readyRef.current = props.onReady;
@@ -29,11 +30,17 @@ export function ReplayFrame(props: {
     const target = document.createElement("div");
     place.append(target);
     const isCurrent = () => target.parentElement === place;
-    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const viewer = mountViewer(target, { mode, reduceMotion });
+    let viewer: Viewer | undefined;
+    function dispose() {
+      target.remove();
+      viewer?.destroy();
+      viewer = undefined;
+    }
     const start = async () => {
       setState("loading");
       try {
+        const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        viewer = mountViewer(target, { mode, reduceMotion });
         const replay = await (loadRef.current?.(id) ?? loadReplay(api.replayUrl(id)));
         if (!isCurrent()) return;
         await viewer.load(replay, { A, B });
@@ -41,20 +48,33 @@ export function ReplayFrame(props: {
         setState("ready");
         readyRef.current?.(viewer);
       } catch {
-        if (isCurrent()) setState("failed");
+        if (isCurrent()) {
+          dispose();
+          setState("failed");
+        }
       }
     };
     void start();
-    return () => {
-      target.remove();
-      viewer.destroy();
-    };
-  }, [id, A, B, mode]);
+    return dispose;
+  }, [id, A, B, mode, attempt]);
 
   return (
     <div class="replay-frame">
       {state === "loading" && <Loading>Opening the gates…</Loading>}
-      {state === "failed" && <Notice tone="error">This replay could not be loaded.</Notice>}
+      {state === "failed" && (
+        <>
+          <Notice tone="error">This replay could not be loaded.</Notice>
+          {mode === "full" && !props.load && (
+            <Button
+              onClick={() => {
+                setAttempt((count) => count + 1);
+              }}
+            >
+              Retry replay
+            </Button>
+          )}
+        </>
+      )}
       <div ref={placeRef} hidden={state !== "ready"} />
     </div>
   );

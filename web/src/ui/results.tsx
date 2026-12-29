@@ -1,7 +1,7 @@
 /** Plain first versions. Person B restyles them; keep the props (docs/plans/webapp-split.md). */
-import type { Bracket, BracketRound, Match, Series, StandingRow } from "../api";
+import type { Bracket, BracketRound, Match, OwnMatch, Series, StandingRow } from "../api";
 import { Empty, Table, type Column } from "./basics";
-import { Laurel } from "./game";
+import { Confetti, Laurel } from "./game";
 
 /** Nobody wears a laurel before scoring: at the start of round one everyone is level. */
 export function Place({ row }: { row: StandingRow }) {
@@ -54,6 +54,7 @@ export function BracketView(props: { bracket: Bracket; large?: boolean }) {
             .map((one) => (
               <section key={one.id}>
                 <h3>{seriesTitle(one.id)}</h3>
+                {!props.large && <small>Best of 3</small>}
                 {one.teams.map((team, seat) => (
                   <p key={seat} class={team !== null && team === one.winner ? "winner" : undefined}>
                     <span>{team ?? "To be decided"}</span>
@@ -66,19 +67,59 @@ export function BracketView(props: { bracket: Bracket; large?: boolean }) {
                 {one.decided_by && DECIDED[one.decided_by] && (
                   <small>{DECIDED[one.decided_by]}</small>
                 )}
+                {!props.large && one.games.length > 0 && (
+                  <details>
+                    <summary>Revealed games</summary>
+                    <MatchList matches={one.games} />
+                  </details>
+                )}
               </section>
             ))}
         </div>
       ))}
-      {champion !== null && !props.large && <p>Champion: {champion}</p>}
+      {champion !== null && !props.large && (
+        <p class="bracket-champion" key={champion}>
+          <Confetti /> <Laurel rank={1} /> Champion: <strong>{champion}</strong>
+        </p>
+      )}
     </div>
   );
 }
 
-export function outcome(match: Match): string {
-  if (match.awarded) return `${match[match.awarded]} won: the other bot did not start`;
-  if (match.result === null) return "Not finished";
-  return match.result.winner === null ? "Tie" : `${match[match.result.winner]} won`;
+export function outcome(match: Match & Partial<Pick<OwnMatch, "my_failures">>): string {
+  if (match.awarded)
+    return `${match[match.awarded]} won by organiser ruling: the other bot did not start`;
+  if (match.result === null) return match.my_failures?.length ? "Match failed" : "Not finished";
+  if (match.result.reason === "double_forfeit") return "Both bots forfeited";
+  if (match.result.winner === null) return "Tie";
+  const winner = match[match.result.winner];
+  return match.result.reason === "forfeit" ? `${winner} won by forfeit` : `${winner} won`;
+}
+
+export function BotDiagnostics({
+  my_bot,
+  my_failures,
+}: Partial<Pick<OwnMatch, "my_bot" | "my_failures">>) {
+  return (
+    <>
+      {my_bot && (
+        <p>
+          Your bot · Timeouts {my_bot.timeout} · Crashes {my_bot.crash} · Invalid actions{" "}
+          {my_bot.invalid} · Illegal moves {my_bot.illegal}
+        </p>
+      )}
+      {!!my_failures?.length && (
+        <ul aria-label="Your bot failures">
+          {my_failures.map((failure, index) => (
+            <li key={index}>
+              {failure.kind.replaceAll("_", " ")}
+              {failure.turn != null && ` · turn ${failure.turn}`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 export function MatchList(props: { matches: Match[]; large?: boolean }) {

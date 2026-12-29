@@ -12,6 +12,14 @@
   --plate-ink: #fff1d3;
   --plate-inset: #40251c;
   --world-shadow: #12080a;
+  --art-cover-width: max(100vw, 177.77778dvh);
+  --gate-exit-scale: 9;
+  --walk-anchor: 50% 70%;
+  --armoury-cover-progress: 0.73;
+  --armoury-start-scale: 0.57;
+  --armoury-start-brightness: 1.15;
+  --armoury-start-saturation: 0.93;
+  --armoury-start-warmth: 0.09;
 }
 .world::after {
   content: "";
@@ -71,10 +79,7 @@
 }
 .room-art,
 .world canvas,
-.gate-scene,
-.gate-scene img,
-.arch,
-.gate-scene::after {
+.gate-art {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -86,17 +91,15 @@
 .room-art {
   z-index: -2;
 }
-.art-frame {
+.art-frame,
+.gate-art,
+:is(.gate, .walking) .room-art {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: max(100vw, 177.77778dvh);
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: var(--art-cover-width);
+  height: auto;
   aspect-ratio: 16/9;
-}
-.gate-scene::after {
-  content: "";
-  background: #2010094f;
 }
 .welcome {
   text-align: center;
@@ -110,7 +113,7 @@
   justify-items: center;
 }
 .title {
-  top: 37%;
+  top: 32%;
   text-shadow:
     0 3px #542a1a,
     0 6px #27140d,
@@ -140,7 +143,6 @@
 }
 .world .title h1 {
   margin: 0;
-  line-height: 1;
   font: 900 clamp(3rem, min(8.2vw, 15.5dvh), 12rem)/1 var(--display);
   letter-spacing: -0.055em;
 }
@@ -168,20 +170,10 @@
 .world .enter:active {
   transform: translateY(3px);
 }
-/* Entrance motion uses artwork coordinates. */
-.walking .gate-art,
-.arch {
-  transform-origin: 50% 63%;
-  /* Ease once across the entire walk. The aperture stays inside the distant view. */
-  animation: approach 2400ms cubic-bezier(0.62, 0, 0.5, 1) both;
-}
-.walking .gate-art {
-  animation-name: approach, clear;
-  animation-duration: 2400ms, 960ms;
-  animation-delay: 0ms, 820ms;
-}
-.arch {
-  background: url("./art/entrance.webp") center/cover;
+/* Doorway contour traced on the 1600 × 900 source, including mixed edge pixels. */
+.gate-art {
+  transform-origin: var(--walk-anchor);
+  filter: brightness(0.82);
   clip-path: polygon(
     evenodd,
     0 0,
@@ -189,51 +181,121 @@
     100% 100%,
     0 100%,
     0 0,
-    43.4% 56%,
-    44.7% 51.7%,
-    47.8% 48.1%,
-    49% 48.8%,
-    51% 48.8%,
-    52.2% 48.1%,
-    55.3% 51.7%,
-    56.6% 56%,
-    56.6% 80.5%,
-    43.4% 80.5%,
-    43.4% 56%,
+    43.25% 80.3333%,
+    43.25% 59.2222%,
+    43.25% 59.2222%,
+    43.25% 59.1111%,
+    43.625% 59.1111%,
+    43.625% 56.8889%,
+    43.625% 56.8889%,
+    43.625% 56.6667%,
+    43.4375% 56.6667%,
+    43.4375% 56.3333%,
+    43.375% 56.3333%,
+    43.375% 55.4444%,
+    43.375% 55.4444%,
+    43.375% 55%,
+    43.5% 55%,
+    43.5% 54.5556%,
+    43.625% 54.5556%,
+    43.625% 54%,
+    43.6875% 54%,
+    43.6875% 53.6667%,
+    43.875% 53.6667%,
+    43.875% 53.2222%,
+    43.9375% 53.2222%,
+    43.9375% 52.8889%,
+    44.125% 52.8889%,
+    44.125% 52.3333%,
+    44.25% 52.3333%,
+    44.25% 52.1111%,
+    44.4375% 52.1111%,
+    44.4375% 51.6667%,
+    44.625% 51.6667%,
+    44.625% 51.2222%,
+    44.8125% 51.2222%,
+    44.8125% 50.7778%,
+    45% 50.7778%,
+    45% 50.5556%,
+    45.25% 50.5556%,
+    45.25% 50.2222%,
+    45.4375% 50.2222%,
+    45.4375% 50%,
+    45.625% 50%,
+    45.625% 49.5556%,
+    45.9375% 49.5556%,
+    45.9375% 49.3333%,
+    46.125% 49.3333%,
+    46.125% 49.1111%,
+    46.625% 49.1111%,
+    46.625% 48.6667%,
+    46.9375% 48.6667%,
+    46.9375% 48%,
+    47.9375% 48%,
+    49.125% 48%,
+    49.125% 48.7778%,
+    50.75% 48.7778%,
+    50.75% 48%,
+    52% 48%,
+    52% 48.6667%,
+    52.875% 48.6667%,
+    52.875% 49.2222%,
+    53% 49.2222%,
+    53% 49.3333%,
+    53.5% 49.3333%,
+    53.5% 49.6667%,
+    53.875% 49.6667%,
+    53.875% 50%,
+    54.125% 50%,
+    54.125% 50.3333%,
+    54.3125% 50.3333%,
+    54.3125% 50.5556%,
+    54.5625% 50.5556%,
+    54.5625% 50.8889%,
+    54.75% 50.8889%,
+    54.75% 51.1111%,
+    54.875% 51.1111%,
+    54.875% 51.5556%,
+    55.1875% 51.5556%,
+    55.1875% 52%,
+    55.3125% 52%,
+    55.3125% 52.4444%,
+    55.5625% 52.4444%,
+    55.5625% 53%,
+    55.8125% 53%,
+    55.8125% 53.4444%,
+    55.875% 53.4444%,
+    55.875% 53.7778%,
+    56.0625% 53.7778%,
+    56.0625% 54.1111%,
+    56.125% 54.1111%,
+    56.125% 54.6667%,
+    56.25% 54.6667%,
+    56.25% 55%,
+    56.375% 55%,
+    56.375% 55.1111%,
+    56.5% 55.1111%,
+    56.5% 56.2222%,
+    56.5% 56.5556%,
+    56.4375% 56.5556%,
+    56.4375% 56.8889%,
+    56.25% 56.8889%,
+    56.25% 58.7778%,
+    56.25% 59.2222%,
+    56.375% 59.2222%,
+    56.375% 59.4444%,
+    56.5625% 59.4444%,
+    56.5625% 80.3333%,
+    43.25% 80.3333%,
     0 0
   );
-  animation-name: pass-arch;
 }
-.walking .gate-scene::after {
-  animation: clear 900ms ease-out both;
-}
-.walking .room-art {
-  animation: arrive 2400ms ease-in-out both;
-}
-@keyframes clear {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes approach {
-  to {
-    transform: scale(8.7);
-  }
-}
-@keyframes pass-arch {
-  to {
-    transform: scale(8.3);
-  }
-}
-@keyframes arrive {
-  0%,
-  40% {
-    opacity: 0.4;
-  }
-  78%,
-  100% {
-    opacity: 1;
-  }
+/* The walk animates from this treatment to the settled artwork. */
+:is(.gate, .walking) .room-art {
+  transform-origin: var(--walk-anchor);
+  transform: scale(var(--armoury-start-scale));
+  filter: brightness(var(--armoury-start-brightness)) saturate(var(--armoury-start-saturation))
+    sepia(var(--armoury-start-warmth));
 }
 /* Physical room signage. */
 .plaque {
@@ -417,21 +479,26 @@
   padding: 0.25rem 0.75rem;
 }
 .hint span {
-  border-right: 1px solid #a77242;
+  border-right: 1px solid var(--bronze);
   padding-right: 0.7rem;
 }
-@media (max-height: 700px) {
+/* Keep the hint off short screens and devices without hover. */
+@media (max-height: 700px), (hover: none) {
   .compass .hint {
     display: none;
   }
+}
+@media (max-height: 700px) {
   .world[data-room="0"] .hotspot .plate {
     top: 60%;
   }
 }
-/* Nothing to scroll or press with: the buttons above it turn the room. */
-@media (hover: none) {
-  .compass .hint {
+@media (max-width: 750px), (max-height: 480px) {
+  .hud div.plate {
     display: none;
+  }
+  .world .hud {
+    justify-content: end;
   }
 }
 @media (max-width: 750px) {
@@ -442,13 +509,6 @@
     padding: 0.5rem 0.4rem;
     white-space: nowrap;
   }
-  .hud div.plate,
-  .hud button span {
-    display: none;
-  }
-  .world .hud {
-    justify-content: end;
-  }
 }
 @media (min-aspect-ratio: 21/10) {
   .world[data-room="0"] .hotspot .plate {
@@ -457,12 +517,7 @@
 }
 /* A phone on its side: the menu moves to a corner, so that the room's button stays free. */
 @media (max-height: 480px) {
-  .hud div.plate,
-  .hud button span {
-    display: none;
-  }
   .world .hud {
-    justify-content: end;
     top: 18px;
   }
   .world .compass {
@@ -478,4 +533,17 @@
   .world[data-room="0"] .hotspot .plate {
     top: 30%;
   }
+}
+
+.world .gate-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(34rem, calc(100vw - 2rem));
+}
+
+.world .gate-status .notice {
+  margin: 0;
 }

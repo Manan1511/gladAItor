@@ -64,7 +64,7 @@ export const checkpoint: StandingRow[] = [
     double_forfeits: 0,
   },
 ];
-export const roundOneRows: StandingRow[] = [
+const roundOneRows: StandingRow[] = [
   {
     rank: 1,
     team: "Blue Phalanx",

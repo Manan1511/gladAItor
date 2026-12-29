@@ -1,23 +1,5 @@
-.roman .center {
-  text-align: center;
-  font-weight: 600;
-}
-.roman .drop {
-  border: 3px dashed var(--rule);
-  padding: 1rem;
-  background: var(--light);
-  text-align: center;
-  display: grid;
-  gap: 0.35rem;
-  overflow-wrap: anywhere;
-}
 .roman .drop.over {
   background: #ffd170;
-}
-.roman a {
-  color: #1d3a80;
-  text-underline-offset: 3px;
-  font-weight: bold;
 }
 .roman .pick,
 .roman .duel,
@@ -37,6 +19,9 @@
 }
 .roman .duel {
   justify-content: space-between;
+  border: var(--edge);
+  background: var(--light);
+  padding: 0.9rem;
 }
 .roman .duel :is(small, div:has(.viewer-stand-in)) {
   flex-basis: 100%;
@@ -81,14 +66,6 @@
   background: var(--gold);
 }
 
-.roman .dialog:has(.sign-in) {
-  width: min(28rem, 95vw);
-}
-.roman .duel {
-  border: var(--edge);
-  background: var(--light);
-  padding: 0.9rem;
-}
 @media (max-width: 40rem) {
   .roman .steps {
     grid-template-columns: minmax(0, 1fr);

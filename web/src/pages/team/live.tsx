@@ -1,45 +1,90 @@
-import { useState } from "preact/hooks";
-import { api, ApiError, useLive, type Match } from "../../api";
+import { useEffect, useRef, useState } from "preact/hooks";
+import {
+  api,
+  ApiError,
+  useLive,
+  type Match,
+  type Session,
+  type Upload,
+  type UploadStep,
+} from "../../api";
 import {
   BracketView,
+  BotDiagnostics,
   Button,
   Empty,
   Field,
   Loading,
   MatchList,
   Notice,
+  Progress,
   StandingsTable,
   Status,
   Table,
   Tabs,
+  outcome,
 } from "../../ui";
+import { rememberEntrance } from "./entrance";
+import { clearRoomContext, type ArenaTab, type HallTab } from "./navigation";
+import { notifySessionChange } from "./session";
 
 function message(error: unknown) {
   return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 }
 
-export function LiveSignIn() {
-  const { data: session, error } = useLive(api.session);
+function isUnauthorized(error: ApiError | null) {
+  return error?.status === 401 || error?.status === 403;
+}
+
+function useTeamData(team: string, onUnauthorized: () => void) {
+  const page = useLive(api.team);
+  const unauthorized =
+    isUnauthorized(page.error) || (page.data !== null && page.data.team !== team);
+  useEffect(() => {
+    if (unauthorized) onUnauthorized();
+  }, [unauthorized, onUnauthorized]);
+  return { ...page, unauthorized };
+}
+
+export function LiveSignIn({ session }: { session: Session }) {
   const [team, setTeam] = useState("");
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  if (error) return <Notice tone="error">{error.message}</Notice>;
-  if (!session) return <Loading />;
-  if (session.role !== "public")
+  const pendingRef = useRef(false);
+
+  async function submit() {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setBusy(true);
+    setProblem("");
+    try {
+      if (session.role === "team") {
+        await api.signOut();
+      } else {
+        const confirmed = await api.signInTeam(team.trim(), code);
+        rememberEntrance(confirmed);
+      }
+      clearRoomContext();
+      notifySessionChange();
+      location.reload();
+    } catch (error) {
+      setProblem(message(error));
+      pendingRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (session.role === "team") {
     return (
       <div class="stack">
-        <p>Signed in as {session.team ?? session.role}.</p>
+        <p>
+          Signed in as <strong>{session.team}</strong>.
+        </p>
         <Button
+          blocked={busy ? "Signing out…" : null}
           onClick={() => {
-            void api
-              .signOut()
-              .then(() => {
-                location.reload();
-              })
-              .catch((e: unknown) => {
-                setProblem(message(e));
-              });
+            void submit();
           }}
         >
           Sign out
@@ -47,26 +92,17 @@ export function LiveSignIn() {
         {problem && <Notice tone="error">{problem}</Notice>}
       </div>
     );
+  }
   return (
     <form
       class="sign-in"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setBusy(true);
-        setProblem("");
-        void api
-          .signInTeam(team, code)
-          .then(() => {
-            location.reload();
-          })
-          .catch((e: unknown) => {
-            setProblem(message(e));
-            setBusy(false);
-          });
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (session.role === "public") void submit();
       }}
     >
       <p>Use the join code from your organiser.</p>
-      <Field label="Team name" value={team} onInput={setTeam} autocomplete="off" />
+      <Field label="Team name" value={team} onInput={setTeam} autocomplete="username" />
       <Field label="Join code" value={code} onInput={setCode} type="password" autocomplete="off" />
       <Button type="submit" kind="main" blocked={busy ? "Signing in…" : null}>
         Sign In
@@ -76,168 +112,278 @@ export function LiveSignIn() {
   );
 }
 
-export function LiveArmoury() {
-  const { data: session, error: sessionError } = useLive(api.session);
-  if (sessionError) return <Notice tone="error">{sessionError.message}</Notice>;
-  if (!session) return <Loading />;
-  if (session.role !== "team")
+const CHECK = {
+  waiting: "Validation queued",
+  running: "Validating archive",
+  done: "Validation complete",
+  failed: "Validation job failed",
+  cancelled: "Validation cancelled",
+} as const;
+
+const PRACTICE = {
+  waiting: "Practice queued",
+  running: "Practising",
+  done: "Practice complete",
+  failed: "Practice failed",
+  cancelled: "Practice cancelled",
+} as const;
+
+function JobProgress({
+  step,
+  labels,
+}: {
+  step: UploadStep;
+  labels: typeof CHECK | typeof PRACTICE;
+}) {
+  const label = labels[step.state];
+  if (step.state === "running") {
     return (
-      <div class="stack">
-        <p>Sign in with your team name and join code to submit your bot.</p>
-        <LiveSignIn />
-      </div>
+      <>
+        <Progress label={label} done={step.done} total={step.total} />
+        {step.total === null && step.done > 0 && <small>{step.done} completed</small>}
+      </>
     );
-  return <TeamArmoury />;
+  }
+  const tone = step.state === "done" ? "good" : step.state === "failed" ? "bad" : "waiting";
+  return (
+    <>
+      <Status tone={tone}>{label}</Status>
+      {step.state === "waiting" && step.ahead != null && (
+        <small> {step.ahead === 0 ? "Next in queue" : `${step.ahead} ahead`}</small>
+      )}
+    </>
+  );
 }
 
-function TeamArmoury() {
-  const { data, error, reload } = useLive(api.team);
+function SubmissionStatus({
+  upload,
+}: {
+  upload: Upload & { steps: { submit?: UploadStep; practice?: UploadStep } };
+}) {
+  const { status, steps } = upload;
+  return (
+    <div class="submission-status">
+      <Status tone={status === "accepted" ? "good" : status === "rejected" ? "bad" : "waiting"}>
+        {status === "accepted"
+          ? "Archive accepted"
+          : status === "rejected"
+            ? "Archive rejected"
+            : "Received"}
+      </Status>
+      {steps.submit && (status === "received" || steps.submit.state !== "done") && (
+        <div>
+          <JobProgress step={steps.submit} labels={CHECK} />
+        </div>
+      )}
+      {steps.practice && (
+        <div>
+          <JobProgress step={steps.practice} labels={PRACTICE} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function LiveArmoury({
+  team,
+  onUnauthorized,
+}: {
+  team: string;
+  onUnauthorized: () => void;
+}) {
+  const { data, error, reload, unauthorized } = useTeamData(team, onUnauthorized);
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const [success, setSuccess] = useState("");
-  if (!data) return error ? <Notice tone="error">{error.message}</Notice> : <Loading />;
+  const [received, setReceived] = useState(false);
+  const pendingRef = useRef(false);
+  const picker = useRef<HTMLInputElement>(null);
+
+  if (unauthorized)
+    return <Notice tone="error">Your team session is unavailable. Sign in again.</Notice>;
+  if (!data) {
+    return error ? (
+      <>
+        <Notice tone="error">{error.message}</Notice>
+        <Button onClick={reload}>Retry</Button>
+      </>
+    ) : (
+      <Loading />
+    );
+  }
+  const blocked = data.disqualified
+    ? "Team disqualified"
+    : data.submissions_closed
+      ? "Submissions closed"
+      : null;
+
+  function selectFile(files: FileList | null) {
+    if (pendingRef.current || !files?.length) return;
+    setReceived(false);
+    const selected = files[0];
+    if (files.length !== 1 || !selected?.size) {
+      setFile(null);
+      setProblem(files.length > 1 ? "Choose one ZIP at a time." : "The selected file is empty.");
+      return;
+    }
+    setFile(selected);
+    setProblem(
+      /\.zip$/i.test(selected.name) || selected.type === "application/zip"
+        ? ""
+        : "This file is not named like a ZIP. Choose a bot archive. The server checks its contents on upload.",
+    );
+  }
+
+  async function submit() {
+    if (!file || pendingRef.current || blocked) return;
+    pendingRef.current = true;
+    setBusy(true);
+    setProblem("");
+    setReceived(false);
+    try {
+      await api.upload(file);
+      setFile(null);
+      setReceived(true);
+      reload();
+    } catch (error) {
+      setProblem(message(error));
+      if (error instanceof ApiError && error.status === 401) onUnauthorized();
+    } finally {
+      pendingRef.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <div class="stack">
-      {error && <Notice tone="error">{error.message} Information may be out of date.</Notice>}
+      {error && (
+        <Notice tone="error">
+          {error.message} Information may be out of date. <Button onClick={reload}>Retry</Button>
+        </Notice>
+      )}
       <div class="center">
-        <Status tone={data.submissions_closed || data.disqualified ? "bad" : "good"}>
-          {data.disqualified
-            ? "Team disqualified"
-            : data.submissions_closed
-              ? "Submissions closed"
-              : "Submissions open"}
-        </Status>
+        <Status tone={blocked ? "bad" : "good"}>{blocked ?? "Submissions open"}</Status>
       </div>
       <p>
         Signed in as <strong>{data.team}</strong>.{" "}
-        {!data.match_machine_connected && "Waiting for the match machine."}
+        {!data.match_machine_connected &&
+          "Waiting for the match machine. Uploads can still queue while submissions are open."}
       </p>
       <div
         class="drop"
-        onDragOver={(e) => {
-          e.preventDefault();
+        onDragOver={(event) => {
+          event.preventDefault();
         }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setFile(e.dataTransfer?.files[0] ?? null);
+        onDrop={(event) => {
+          event.preventDefault();
+          selectFile(event.dataTransfer?.files ?? null);
         }}
       >
-        <h3>{file?.name ?? "Drop your ZIP here"}</h3>
+        <h3>Drop your ZIP here</h3>
         <label>
-          Choose bot ZIP{" "}
+          {file ? "Replace bot ZIP" : "Choose bot ZIP"}{" "}
           <input
             type="file"
+            ref={picker}
             accept=".zip,application/zip"
-            onChange={(e) => {
-              setFile(e.currentTarget.files?.[0] ?? null);
+            disabled={busy}
+            onChange={(event) => {
+              selectFile(event.currentTarget.files);
+              event.currentTarget.value = "";
             }}
           />
         </label>
+        {file && (
+          <p class="selected-file">
+            Selected: <strong>{file.name}</strong>{" "}
+            <Button
+              blocked={busy ? "Upload in progress" : null}
+              onClick={() => {
+                setFile(null);
+                setProblem("");
+                picker.current?.focus();
+              }}
+            >
+              Remove file
+            </Button>
+          </p>
+        )}
         <p>
-          5 MB unzipped · <code>main.py</code> at the ZIP root
+          Up to 5 MB uncompressed. Put <code>main.py</code> at the ZIP root, with{" "}
+          <code>LOADOUT</code> and <code>act(observation)</code>. Place helpers and models beside
+          it.
         </p>
         <a href={api.exampleUrl} download>
           Download example ZIP
         </a>
-        <Button
-          kind="main"
-          blocked={
-            data.disqualified
-              ? "Team disqualified"
-              : data.submissions_closed
-                ? "Submissions closed"
-                : busy
-                  ? "Uploading…"
-                  : !file
-                    ? "Choose a ZIP first"
-                    : null
-          }
-          onClick={() => {
-            if (!file) return;
-            setBusy(true);
-            setProblem("");
-            setSuccess("");
-            void api
-              .upload(file)
-              .then(() => {
-                setFile(null);
-                setSuccess("Upload received.");
-                reload();
-              })
-              .catch((e: unknown) => {
-                setProblem(message(e));
-              })
-              .finally(() => {
-                setBusy(false);
-              });
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
           }}
         >
-          Submit bot
-        </Button>
+          <Button
+            type="submit"
+            kind="main"
+            blocked={blocked ?? (busy ? "Uploading…" : !file ? "Choose a ZIP first" : null)}
+          >
+            Submit bot
+          </Button>
+        </form>
       </div>
       {problem && <Notice tone="error">{problem}</Notice>}
-      {success && <Notice tone="info">{success}</Notice>}
+      {received && <Notice tone="info">Upload received. Archive validation is pending.</Notice>}
       {data.uploads.length ? (
         <Table
           caption="Version history"
           rows={data.uploads}
-          rowKey={(r) => r.id}
+          rowKey={(row) => row.id}
           columns={[
-            { title: "Version", cell: (r) => (r.version === null ? "—" : `v${r.version}`) },
-            { title: "Received", cell: (r) => new Date(r.received).toLocaleString() },
+            { title: "Version", cell: (row) => (row.version === null ? "—" : `v${row.version}`) },
             {
-              title: "Status",
-              cell: (r) =>
-                r.status === "rejected"
-                  ? "Rejected"
-                  : r.steps.practice?.state === "done"
-                    ? "Practice complete"
-                    : r.steps.practice?.state === "running"
-                      ? "Practising"
-                      : r.steps.practice?.state === "waiting"
-                        ? "Practice queued"
-                        : r.status === "accepted"
-                          ? "Accepted"
-                          : "Received",
+              title: "Received",
+              cell: (row) => (
+                <time dateTime={row.received}>{new Date(row.received).toLocaleString()}</time>
+              ),
             },
+            { title: "Status", cell: (row) => <SubmissionStatus upload={row} /> },
             {
               title: "Details",
-              cell: (r) =>
-                r.reason ||
-                (r.steps.practice?.ahead != null
-                  ? `${r.steps.practice.ahead} jobs ahead`
-                  : r.steps.submit?.state === "failed" || r.steps.practice?.state === "failed"
-                    ? "Job failed; contact an organiser"
-                    : "—"),
+              cell: (row) => <span class="submission-detail">{row.reason || "—"}</span>,
             },
           ]}
         />
       ) : (
         <Empty>No submissions yet.</Empty>
       )}
-      <h3>Your matches</h3>
-      <MatchList matches={data.matches} />
-      {data.matches.map(
-        (m) =>
-          m.my_bot && (
-            <p key={m.id}>
-              {m.A} vs {m.B}: Timeouts {m.my_bot.timeout} · Crashes {m.my_bot.crash} · Invalid
-              actions {m.my_bot.invalid} · Illegal moves {m.my_bot.illegal}
-            </p>
-          ),
-      )}
     </div>
   );
 }
 
-export function LiveHall() {
-  const { data, error } = useLive(api.standings);
-  const [tab, setTab] = useState("practice");
-  if (!data) return error ? <Notice tone="error">{error.message}</Notice> : <Loading />;
+export function LiveHall({
+  tab,
+  onTabChange,
+}: {
+  tab: HallTab;
+  onTabChange: (tab: HallTab) => void;
+}) {
+  const { data, error, reload } = useLive(api.standings);
+  if (!data)
+    return error ? (
+      <>
+        <Notice tone="error">{error.message}</Notice>
+        <Button onClick={reload}>Retry</Button>
+      </>
+    ) : (
+      <Loading />
+    );
   return (
-    <div class="stack">
-      {error && <Notice tone="error">{error.message} Information may be out of date.</Notice>}
+    <div class="stack live-hall">
+      {error && (
+        <Notice tone="error">
+          {error.message} Information may be out of date. <Button onClick={reload}>Retry</Button>
+        </Notice>
+      )}
       <Tabs
         label="Standings"
         tabs={[
@@ -247,7 +393,7 @@ export function LiveHall() {
           { name: "bracket", title: "Bracket" },
         ]}
         current={tab}
-        onChange={setTab}
+        onChange={onTabChange}
       />
       {tab === "practice" &&
         (data.elo.length ? (
@@ -256,7 +402,7 @@ export function LiveHall() {
             rows={data.elo}
             rowKey={(r) => r.name}
             columns={[
-              { title: "Rank", cell: (r) => r.rank },
+              { title: "Rank", short: "#", cell: (r) => r.rank, number: true },
               { title: "Team", cell: (r) => r.name },
               { title: "Games", cell: (r) => r.games, number: true },
               { title: "Elo", cell: (r) => r.elo, number: true },
@@ -290,54 +436,99 @@ export function LiveHall() {
   );
 }
 
-export function LiveArena() {
-  const [tab, setTab] = useState("practice");
-  const team = useLive(api.team);
-  const checkpoint = useLive(api.runCheckpointMatches);
-  const round = useLive(api.runRoundOneMatches);
-  const standings = useLive(api.standings);
-  let matches: Match[];
-  let error: ApiError | null;
-  let loading: boolean;
-  if (tab === "practice") {
-    matches = team.data?.matches.filter((m) => m.kind === "practice") ?? [];
-    error =
-      team.error && team.error.status !== 401 && team.error.status !== 403 ? team.error : null;
-    loading = !team.data && !team.error;
-  } else if (tab === "checkpoint") {
-    matches = checkpoint.data ?? [];
-    error = checkpoint.error;
-    loading = !checkpoint.data && !error;
-  } else if (tab === "round_one") {
-    matches = round.data ?? [];
-    error = round.error;
-    loading = !round.data && !error;
-  } else {
-    matches = standings.data?.bracket?.series.flatMap((s) => s.games) ?? [];
-    error = standings.error;
-    loading = !standings.data && !error;
-  }
+const MATCH_TABS = [
+  { name: "own", title: "Your matches" },
+  { name: "checkpoint", title: "Checkpoint" },
+  { name: "round_one", title: "Round 1" },
+  { name: "bracket", title: "Bracket" },
+] as const;
+
+function ArenaPublicMatches({ load }: { load: () => Promise<Match[]> }) {
+  const { data, error, reload } = useLive(load);
+  return (
+    <>
+      {error && (
+        <Notice tone="error">
+          {error.message}
+          {data && " Information may be out of date."} <Button onClick={reload}>Retry</Button>
+        </Notice>
+      )}
+      {data ? <MatchList matches={data} /> : !error && <Loading />}
+    </>
+  );
+}
+
+async function bracketMatches() {
+  return (await api.standings()).bracket?.series.flatMap((series) => series.games) ?? [];
+}
+
+function OwnMatches({ team, onUnauthorized }: { team: string; onUnauthorized: () => void }) {
+  const { data, error, reload, unauthorized } = useTeamData(team, onUnauthorized);
+  if (unauthorized) return <Empty>Sign in again to see your matches.</Empty>;
+  const matches = data?.matches;
+  return (
+    <>
+      {error && (
+        <Notice tone="error">
+          {error.message}
+          {matches && " Information may be out of date."} <Button onClick={reload}>Retry</Button>
+        </Notice>
+      )}
+      {matches ? (
+        matches.length ? (
+          <ul class="matches own-matches">
+            {matches.map((match) => (
+              <li key={match.id}>
+                <a href={`/match?id=${encodeURIComponent(match.id)}`}>
+                  {match.A} vs {match.B}
+                </a>
+                <p>
+                  {outcome(match)}
+                  {match.result && ` · ${match.result.turn} turns`}
+                  {" · "}
+                  {match.has_replay ? "Replay available" : "Replay unavailable"}
+                </p>
+                <BotDiagnostics my_bot={match.my_bot} my_failures={match.my_failures} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>No matches yet.</Empty>
+        )
+      ) : (
+        !error && <Loading />
+      )}
+    </>
+  );
+}
+
+export function LiveArena({
+  team,
+  onUnauthorized,
+  tab,
+  onTabChange,
+}: {
+  team: string;
+  onUnauthorized: () => void;
+  tab: ArenaTab;
+  onTabChange: (tab: ArenaTab) => void;
+}) {
   return (
     <div class="stack">
-      <Tabs
-        label="Matches"
-        tabs={[
-          { name: "practice", title: "Your practice" },
-          { name: "checkpoint", title: "Checkpoint" },
-          { name: "round_one", title: "Round 1" },
-          { name: "bracket", title: "Bracket" },
-        ]}
-        current={tab}
-        onChange={setTab}
-      />
-      {tab === "practice" && team.error && [401, 403].includes(team.error.status) ? (
-        <Empty>Sign in to see your practice matches.</Empty>
-      ) : error ? (
-        <Notice tone="error">{error.message}</Notice>
-      ) : loading ? (
-        <Loading />
+      <Tabs label="Matches" tabs={[...MATCH_TABS]} current={tab} onChange={onTabChange} />
+      {tab === "own" ? (
+        <OwnMatches team={team} onUnauthorized={onUnauthorized} />
       ) : (
-        <MatchList matches={matches} />
+        <ArenaPublicMatches
+          key={tab}
+          load={
+            tab === "checkpoint"
+              ? api.runCheckpointMatches
+              : tab === "round_one"
+                ? api.runRoundOneMatches
+                : bracketMatches
+          }
+        />
       )}
     </div>
   );

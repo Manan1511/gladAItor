@@ -1,14 +1,24 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Dialog } from "../../../ui";
-import "./preview.css";
+import type { Live, Session } from "../../../api";
+import { Button, Dialog, Notice } from "../../../ui";
+import "../public.css";
 import "./world.css";
 import entrance from "./art/entrance.webp";
 import armoury from "./art/armoury.webp";
 import hall from "./art/hall.webp";
 import arena from "./art/arena.webp";
 import { animateTurn, wrap } from "./panorama";
-import { Armoury, Hall, Arena, SignIn, Sheet } from "./Panels";
+import { animateWalk } from "./walk";
 import { LiveArmoury, LiveHall, LiveArena, LiveSignIn } from "../live";
+
+import {
+  restoreRoomContext,
+  saveRoomContext,
+  watchLiveHref,
+  type ArenaTab,
+  type HallTab,
+} from "../navigation";
 
 const rooms = [
   {
@@ -16,7 +26,6 @@ const rooms = [
     art: armoury,
     action: "Submit your bot",
     title: "Submit your bot",
-    Panel: Armoury,
     icon: "swords",
   },
   {
@@ -24,7 +33,6 @@ const rooms = [
     art: hall,
     action: "View standings",
     title: "Hall of Fame",
-    Panel: Hall,
     icon: "cup",
     outline: {
       viewBox: "0 0 142 157",
@@ -36,7 +44,6 @@ const rooms = [
     art: arena,
     action: "View matches",
     title: "Match history",
-    Panel: Arena,
     icon: "arena",
     outline: {
       viewBox: "0 0 98 131",
@@ -46,13 +53,13 @@ const rooms = [
 ] as const;
 /** How far a finger moves, in pixels, to turn to the next room. */
 const SWIPE = 50;
+const ART_TIMEOUT_MS = 8000;
 const paths = {
   swords:
     "M2 2h5v2h2v2h2v3H9V8H7V6H5v2h2v2h2v2l-2 2-5-6zm20 0v6L9 20l1 2H7l-2-2-2 2-2-2 2-2-2-2v-2l3 1L17 2zM15 11l5 5 2-2v3l-2 2 2 2-2 2-3-3-2 2h-2l1-3-3-3z",
   cup: "M6 3h12v2h4v6h-2v2h-3v2h-4v4h4v2H7v-2h4v-4H7v-2H4v-2H2V5h4zm0 4H4v4h2zm12 0v4h2V7z",
   arena: "M4 4h16v2h2v14H2V6h2zm0 4v10h3v-6h2v-2h6v2h2v6h3V8h-2V6H6v2zm5 10h6v-5H9z",
   arrow: "M3 11h13V9h-2V7h-2V5h3v2h2v2h2v2h2v2h-2v2h-2v2h-2v2h-3v-2h2v-2h2v-2H3z",
-  motion: "M2 11h4V7h2V4h2v4h2v7h2v3h2v-5h2v-2h4v2h-4v5h-2v2h-4v-5h-2V8H8v5H2z",
   wreath:
     "M11 20H9v-2H6v-2H4v-3H2V8h2v4h3v3h3v3h4v-3h3v-3h3V8h2v5h-2v3h-2v2h-3v2h-2v2h-2zM5 5h2v4H5zM7 3h3v2H7zM17 5h2v4h-2zM14 3h3v2h-3z",
 };
@@ -64,14 +71,33 @@ function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-export function World({ live = false }: { live?: boolean }) {
+type Account = { session: Session | null; entrance: boolean | null } & Pick<
+  Live<Session>,
+  "error" | "reload"
+>;
+
+export function World({
+  account,
+  preview,
+}:
+  | { account: Account; preview?: never }
+  | {
+      account?: never;
+      preview: { signIn: ComponentChildren; roomPanel: (room: number) => ComponentChildren };
+    }) {
+  const session = account?.session;
+  const team = session?.role === "team" ? session.team : null;
+  const signedIn = team !== null;
+  const animateEntrance = account?.entrance;
+  const live = account !== undefined;
   const [stage, setStage] = useState<"gate" | "walking" | "inside">("gate");
-  const [room, setRoom] = useState(0);
+  const [restored] = useState(() => (team ? restoreRoomContext(team) : null));
+  const [room, setRoom] = useState(restored?.room ?? 0);
+  const [hall, setHall] = useState<HallTab>(restored?.hall ?? "practice");
+  const [arenaTab, setArenaTab] = useState<ArenaTab>(restored?.arena ?? "own");
   const [direction, setDirection] = useState(0);
-  const [panel, setPanel] = useState<"sign" | "room" | null>(null);
-  const [release, setRelease] = useState("waiting");
-  const [loaded, setLoaded] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [panel, setPanel] = useState<"sign" | "room" | null>(restored?.roomOpen ? "room" : null);
+  const [artStatus, setArtStatus] = useState<Record<string, "ready" | "failed">>({});
   const [reduced, setReduced] = useState(
     () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -80,7 +106,15 @@ export function World({ live = false }: { live?: boolean }) {
   const openerRef = useRef<HTMLElement | null>(null);
   const current = rooms[room] ?? rooms[0];
   const inside = stage === "inside";
-  const ready = loaded === rooms.length + 1;
+  const showGate = !inside && (!live || (session && (!signedIn || animateEntrance)));
+  const ready = artStatus[entrance] === "ready" && artStatus[armoury] === "ready";
+  const failed = artStatus[entrance] === "failed" || artStatus[armoury] === "failed";
+  const canTurn = rooms.every(({ art }) => artStatus[art] === "ready");
+
+  useLayoutEffect(() => {
+    if (team && inside)
+      saveRoomContext(team, { room, roomOpen: panel === "room", hall, arena: arenaTab });
+  }, [team, inside, room, panel, hall, arenaTab]);
 
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
@@ -93,6 +127,31 @@ export function World({ live = false }: { live?: boolean }) {
       media.removeEventListener("change", sync);
     };
   }, []);
+  useEffect(() => {
+    if (!signedIn || animateEntrance == null || stage !== "gate") return;
+    if (!animateEntrance || reduced || failed) {
+      setStage("inside");
+      return;
+    }
+    if (ready) {
+      setStage("walking");
+      return;
+    }
+    const timeout = setTimeout(() => {
+      setStage("inside");
+    }, ART_TIMEOUT_MS);
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [signedIn, animateEntrance, stage, ready, reduced, failed]);
+
+  useLayoutEffect(() => {
+    if (stage !== "walking" || !world.current) return;
+    return animateWalk(world.current, () => {
+      setStage("inside");
+    });
+  }, [stage]);
+
   useLayoutEffect(() => {
     if (inside && !direction)
       world.current
@@ -105,9 +164,9 @@ export function World({ live = false }: { live?: boolean }) {
       setRoom(wrap(room + direction));
       setDirection(0);
     };
-    if (reduced) finish();
+    if (reduced || !canTurn) finish();
     else return animateTurn(world.current, room, direction, finish);
-  }, [direction, room, reduced]);
+  }, [direction, room, reduced, canTurn]);
 
   useLayoutEffect(() => {
     if (!inside) return;
@@ -170,60 +229,47 @@ export function World({ live = false }: { live?: boolean }) {
     openerRef.current = button;
     setPanel(kind);
   }
-  function decoded(image: HTMLImageElement) {
-    void image.decode().then(
-      () => {
-        setLoaded((count) => count + 1);
+  function artwork(src: string) {
+    function report(status: "ready" | "failed") {
+      setArtStatus((current) =>
+        current[src] === status ? current : { ...current, [src]: status },
+      );
+    }
+    return {
+      onLoad(event: { currentTarget: HTMLImageElement }) {
+        void event.currentTarget.decode().then(
+          () => {
+            report("ready");
+          },
+          () => {
+            report("failed");
+          },
+        );
       },
-      () => {
-        setFailed(true);
+      onError: () => {
+        report("failed");
       },
-    );
+    };
   }
   return (
     <main class={`roman world ${stage} ${direction ? "turning" : ""}`} ref={world} data-room={room}>
-      {!inside && (
-        <div class="gate-scene">
-          <div class="art-frame">
-            <img
-              class="gate-art"
-              alt=""
-              src={entrance}
-              fetchPriority="high"
-              onLoad={(e) => {
-                decoded(e.currentTarget);
-              }}
-              onError={() => {
-                setFailed(true);
-              }}
-            />
-            {stage === "walking" && (
-              <div
-                class="arch"
-                onAnimationEnd={() => {
-                  setStage("inside");
-                }}
-              />
-            )}
-          </div>
-        </div>
+      {showGate && (
+        <img class="gate-art" alt="" src={entrance} fetchPriority="high" {...artwork(entrance)} />
       )}
-      {rooms.map((r, i) => (
-        <img
-          key={r.name}
-          src={r.art}
-          fetchPriority="low"
-          alt=""
-          class="room-art"
-          hidden={room !== i}
-          onLoad={(e) => {
-            decoded(e.currentTarget);
-          }}
-          onError={() => {
-            setFailed(true);
-          }}
-        />
-      ))}
+      {rooms.map(
+        (r, i) =>
+          (inside || (showGate && i === 0)) && (
+            <img
+              key={r.name}
+              src={r.art}
+              fetchPriority={room === i ? "auto" : "low"}
+              alt=""
+              class="room-art"
+              hidden={room !== i}
+              {...artwork(r.art)}
+            />
+          ),
+      )}
       {inside && (
         <>
           <canvas hidden={!direction} aria-hidden="true" />
@@ -283,29 +329,25 @@ export function World({ live = false }: { live?: boolean }) {
             <Icon name="wreath" />
             {inside ? "GladAItor" : "The Colosseum"}
           </div>
-          <button
-            class="plate"
-            disabled={!!direction}
-            onClick={(e) => {
-              open(e.currentTarget, "sign");
-            }}
-          >
-            Sign In
-          </button>
-          <a class="plate" href="/tv">
+          {(inside || !live) && (
+            <button
+              class="plate"
+              disabled={!!direction}
+              onClick={(e) => {
+                open(e.currentTarget, "sign");
+              }}
+            >
+              {live ? "Team account" : "Sign In"}
+            </button>
+          )}
+          <a class="plate" href={watchLiveHref("/")}>
             Watch live
           </a>
-          <button
-            class="plate"
-            aria-pressed={reduced}
-            aria-label="Reduced motion"
-            onClick={() => {
-              setReduced(!reduced);
-            }}
-          >
-            <Icon name="motion" />
-            <span>{reduced ? "Reduced motion" : "Full motion"}</span>
-          </button>
+          {live && !inside && (
+            <a class="plate" href="/standings">
+              Standings
+            </a>
+          )}
         </header>
       )}
       {stage === "gate" && (
@@ -317,7 +359,34 @@ export function World({ live = false }: { live?: boolean }) {
             </h1>
           </div>
           <div class="gate-actions">
-            {failed ? (
+            {account ? (
+              account.error && !session ? (
+                <div class="gate-status">
+                  <Notice tone="error">{account.error.message}</Notice>
+                  <Button onClick={account.reload}>Retry</Button>
+                </div>
+              ) : !session || signedIn ? (
+                <p class="plate" role="status">
+                  {signedIn ? "Opening the gates…" : "Checking your session…"}
+                </p>
+              ) : session.role === "public" ? (
+                <button
+                  class="enter"
+                  onClick={(e) => {
+                    open(e.currentTarget, "sign");
+                  }}
+                >
+                  Sign In <Icon name="arrow" />
+                </button>
+              ) : (
+                <div class="gate-status">
+                  <span class="plate">Signed in as {session.role}.</span>
+                  <a class="plate" href={session.role === "admin" ? "/admin" : "/tv"}>
+                    {session.role === "admin" ? "Open organiser controls" : "Open the big screen"}
+                  </a>
+                </div>
+              )
+            ) : failed ? (
               <p class="plate" role="alert">
                 Artwork unavailable. Reload to retry.
               </p>
@@ -335,37 +404,47 @@ export function World({ live = false }: { live?: boolean }) {
           </div>
         </section>
       )}
-      {panel && (
+      {panel && (inside || panel === "sign") && (
         <Dialog
-          title={panel === "sign" ? "Sign In" : current.title}
+          title={panel === "sign" ? (signedIn ? "Team account" : "Sign In") : current.title}
           onClose={() => {
             setPanel(null);
-            openerRef.current?.focus();
+            (
+              openerRef.current ?? world.current?.querySelector<HTMLButtonElement>(".hotspot")
+            )?.focus();
           }}
         >
+          {account && panel === "room" && (
+            <p>
+              <a class="plate" href={watchLiveHref("/")}>
+                Watch live
+              </a>
+            </p>
+          )}
           {panel === "sign" ? (
-            live ? (
-              <LiveSignIn />
+            account?.session ? (
+              <LiveSignIn session={account.session} />
             ) : (
-              <SignIn />
+              preview?.signIn
             )
-          ) : live ? (
+          ) : account && team ? (
             room === 0 ? (
-              <LiveArmoury />
+              <LiveArmoury team={team} onUnauthorized={account.reload} />
             ) : room === 1 ? (
-              <LiveHall />
+              <LiveHall tab={hall} onTabChange={setHall} />
             ) : (
-              <LiveArena />
+              <LiveArena
+                team={team}
+                onUnauthorized={account.reload}
+                tab={arenaTab}
+                onTabChange={setArenaTab}
+              />
             )
           ) : (
-            <current.Panel release={release} setRelease={setRelease} />
+            preview?.roomPanel(room)
           )}
         </Dialog>
       )}
     </main>
   );
-}
-
-export function Review() {
-  return new URLSearchParams(location.search).has("sheet") ? <Sheet /> : <World />;
 }
