@@ -22,6 +22,10 @@ Read these before writing code, then tell me your plan and wait for my go-ahead:
 4. `web/README.md` and the viewer's `mountViewer` API.
 5. `docs/kit-walkthrough.md`: what a team knows about making a bot.
 
+> **Format change, December 29:** the tournament now has three rounds and no seeds. Where this
+> prompt says final round robin or top 4, follow
+> [ADR 0003](../adr/0003-tournament-format.md).
+
 ## Two machines, two programs
 
 **The web server never runs a bot or loads a model.** Teams submit through the web app, and
@@ -220,7 +224,8 @@ and standings pages, and wait for my approval.
   oversized and malformed ZIPs; one team uploading repeatedly.
 - With Docker, a real ZIP goes through upload to replay. If you cannot run Docker, say so
   plainly; do not call it verified.
-- Screenshots of every page at 1366 × 768, 1920 × 1080 and 3440 × 1440.
+- Screenshots of every page at 1366 × 768, 1920 × 1080 and 3440 × 1440,
+  and at 360 × 740 for phones.
 - A short **organiser runbook**: before the event, during, and what to do if a match, the
   server or the machine fails, including moving to the backup machine.
 - Measure one round robin with 8 bots and estimate the time for the final with 30 teams, so I
@@ -235,4 +240,4 @@ that the software does not yet support.
 
 ## Out of scope
 
-Audience voting, judging panels for special awards, phone layouts.
+Audience voting, judging panels for special awards.

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Submit your bot · Static B1 mock</title>
+    <link rel="stylesheet" href="../../../styles/roman.css" />
+    <link rel="stylesheet" href="./preview.css" />
+    <link rel="stylesheet" href="./static.css" />
+  </head>
+  <body class="roman static upload">
+    <main class="panel stack">
+      <h2>Submit your bot</h2>
+      <div class="center"><span class="status status-good">✓ Submissions open</span></div>
+      <div class="drop">
+        <h3>Drop your ZIP here</h3>
+        <div class="pick">
+          <button type="button" class="button button-main">Choose file</button>
+        </div>
+        <strong>5 MB unzipped · <code>main.py</code> at the ZIP root</strong>
+        <span
+          >Define <code>LOADOUT</code> and <code>act(observation)</code>. Place helpers and models
+          beside it.</span
+        >
+        <a href="./example-bot.zip" download>Download example ZIP</a>
+      </div>
+      <ol class="steps" aria-label="Submission stages">
+        <li><b>✓</b>Received</li>
+        <li><b>✓</b>Checked</li>
+        <li aria-current="step"><b>3</b>Queued</li>
+        <li><b>4</b>Practising</li>
+        <li><b>5</b>Done</li>
+      </ol>
+      <div class="center">Practice queue · 2 jobs ahead</div>
+      <table class="table">
+        <caption>
+          Version history
+        </caption>
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>Received</th>
+            <th>Status</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>v3</td>
+            <td>14:32</td>
+            <td><span class="status status-waiting">… Queued</span></td>
+            <td>Position 3</td>
+          </tr>
+          <tr>
+            <td>—</td>
+            <td>14:18</td>
+            <td><span class="status status-bad">✗ Rejected</span></td>
+            <td>Move main.py to the ZIP root.</td>
+          </tr>
+          <tr>
+            <td>v2</td>
+            <td>13:55</td>
+            <td><span class="status status-good">✓ Done</span></td>
+            <td>Practice complete</td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+  </body>
+</html>

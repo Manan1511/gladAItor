@@ -1,0 +1,342 @@
+"""The match machine agent against the real web server and the real runner."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import io
+import json
+import os
+import zipfile
+from pathlib import Path
+
+import httpx
+import pytest
+
+import gladaitor_engine as ge
+from gladaitor_host.__main__ import check_server, open_event
+from gladaitor_host.agent import Agent, AgentStoppedError
+from gladaitor_host.work import describe
+from gladaitor_runner.event import Event, EventConfig, EventError
+from gladaitor_runner.match import Failure, MatchError
+from gladaitor_server.app import create_app
+from gladaitor_server.settings import Settings
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLES = ROOT / "runner" / "examples"
+TOKEN = "t" * 40
+DOCKER = os.environ.get("GLADAITOR_DOCKER_TESTS") == "1"
+BOTS = {"charger": EXAMPLES / "charger"} | {
+    name: ROOT / "bots" / name for name in ("simple", "careful", "random_bot")
+}
+TEAMS = {"red": "charger", "blue": "simple", "green": "random_bot", "gold": "careful"}
+
+
+def bot_zip(name: str, marker: str = "") -> bytes:
+    source = (BOTS[name] / "main.py").read_text(encoding="utf-8")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("main.py", f"{source}\n# {marker}\n")
+    return buffer.getvalue()
+
+
+class Flaky(httpx.AsyncBaseTransport):
+    """The network to the server. ``down`` requests fail; ``lost`` answers never arrive."""
+
+    def __init__(self, app):
+        self._inner = httpx.ASGITransport(app=app)
+        self.down = 0
+        self.lost: set[str] = set()
+
+    async def handle_async_request(self, request):
+        if self.down:
+            self.down -= 1
+            raise httpx.ConnectError("the server is down")
+        response = await self._inner.handle_async_request(request)
+        for ending in list(self.lost):
+            if request.url.path.endswith(ending):
+                self.lost.remove(ending)
+                raise httpx.ReadError("the connection dropped")
+        return response
+
+
+class Setup:
+    """A server, an event and the agent between them."""
+
+    def __init__(self, tmp_path, backend="local", token=TOKEN):
+        settings = Settings(
+            tmp_path / "data", "correct horse battery", TOKEN, upload_interval=0, long_poll=0
+        )
+        self.app = create_app(settings)
+        self.arena = self.app.state.arena
+        self.root = tmp_path / "event"
+        self.backups = tmp_path / "backup"
+        config = EventConfig("test", 7, backend, practice_games=1, checkpoint_repetitions=1)
+        Event.create(self.root, config, [EXAMPLES / "idle"])
+        self.network = Flaky(self.app)
+        self.client = httpx.AsyncClient(
+            transport=self.network,
+            base_url="http://testserver",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        self.new_agent()
+
+    def new_agent(self):
+        self.agent = Agent(self.client, self.root, backups=self.backups, retry_delay=0.01)
+
+    def enter(self, name, bot):
+        if name not in self.arena.state.teams:
+            self.arena.create_team(name)
+        return self.arena.receive_upload(name, bot_zip(bot, name))
+
+    async def work(self):
+        """Run the agent until nothing is waiting."""
+
+        async def stop_when_idle():
+            while any(j.state in ("waiting", "running") for j in self.arena.state.jobs):
+                await asyncio.sleep(0.01)
+            self.agent.stop()
+
+        watcher = asyncio.create_task(stop_when_idle())
+        try:
+            await asyncio.wait_for(self.agent.run(), 300)
+        finally:
+            watcher.cancel()
+        self.new_agent()
+
+    def states(self):
+        return [(j.kind, j.state, j.error) for j in self.arena.state.jobs]
+
+
+async def play_event(setup):
+    for name, bot in TEAMS.items():
+        setup.enter(name, bot)
+    await setup.work()
+    for kind in ("checkpoint", "lock", "round_one", "bracket", "backup"):
+        setup.arena.request(kind)
+        await setup.work()
+
+
+def check_event(setup):
+    assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
+    assert setup.arena.state.steps == ["checkpoint", "lock", "round_one", "bracket"]
+    runs = list(setup.arena.runs.values())
+    assert [r["kind"] for r in runs] == ["practice"] * 4 + ["checkpoint", "round_one", "bracket"]
+    names = {*TEAMS, "house:idle"}
+    for run in runs:
+        for match in run["matches"]:
+            assert {match["A"], match["B"]} <= names
+            if match.get("replay"):
+                replay = setup.arena.root / "replays" / run["job"] / match["replay"]
+                assert ge.verify_replay(ge.load_replay(replay)).to_json() == match["result"]
+    event = Event.open(setup.root)
+    checkpoint, first, bracket = runs[-3:]
+    assert len(checkpoint["matches"]) == len(first["matches"]) == 6
+    assert "bot" not in first["standings"][0]
+    # The server counts the matches shown so far by itself: at the end both must agree.
+    setup.arena.state.revealed = 6
+    shown = setup.arena.standings_page()["round_one"]
+    assert [{k: row[k] for k in sorted(row)} for row in shown["standings"]] == [
+        {k: row[k] for k in sorted(row)} for row in first["standings"]
+    ]
+    assert bracket["bracket"]["champion"] == event.state.bracket["champion"]
+    assert (setup.backups / "state.json").exists()
+    assert setup.arena.state.elo and all("name" in row for row in setup.arena.state.elo)
+
+
+def test_a_whole_event_runs_through_the_server(tmp_path):
+    setup = Setup(tmp_path)
+    asyncio.run(play_event(setup))
+    check_event(setup)
+
+
+def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
+    setup = Setup(tmp_path)
+
+    async def scenario():
+        await play_event(setup)
+        champion = setup.arena.latest("bracket")["bracket"]["champion"]
+        setup.arena.set_disqualified(champion, True)
+        setup.arena.request("bracket")
+        await setup.work()
+        return champion
+
+    champion = asyncio.run(scenario())
+    assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
+    again = setup.arena.latest("bracket")
+    assert again["bracket"]["champion"] not in (None, champion)
+    assert all(champion not in (m["A"], m["B"]) for m in again["matches"])
+    for match in again["matches"]:
+        assert (setup.arena.root / "replays" / again["job"] / match["replay"]).exists()
+
+
+@pytest.mark.skipif(not DOCKER, reason="requires Docker and the built worker image")
+def test_a_whole_event_runs_in_docker(tmp_path):
+    setup = Setup(tmp_path, "docker")
+    asyncio.run(play_event(setup))
+    check_event(setup)
+
+
+def test_lost_connections_never_repeat_or_lose_a_submission(tmp_path):
+    setup = Setup(tmp_path)
+
+    async def scenario():
+        setup.enter("red", "charger")
+        setup.network.down = 3
+        setup.network.lost = {"/jobs/next", "/result", "/replays/match-0001.json.gz"}
+        await setup.work()
+
+    asyncio.run(scenario())
+    assert not setup.network.lost and not setup.network.down
+    assert [s[:2] for s in setup.states()] == [("submit", "done"), ("practice", "done")]
+    assert len(Event.open(setup.root).state.teams["red"].submissions) == 1
+    assert list(setup.root.with_name("event.outbox").iterdir()) == []
+
+
+def test_a_restart_before_reporting_sends_the_saved_result(tmp_path):
+    setup = Setup(tmp_path)
+
+    async def scenario():
+        setup.enter("red", "charger")
+        job = await setup.agent._next_job()
+
+        async def killed(_path):
+            raise KeyboardInterrupt
+
+        setup.agent._deliver = killed
+        with pytest.raises(KeyboardInterrupt):
+            await setup.agent._do(job)
+        assert setup.states()[0][1] == "running"
+        setup.new_agent()
+        await setup.work()
+
+    asyncio.run(scenario())
+    assert [s[1] for s in setup.states()] == ["done", "done"]
+    assert len(Event.open(setup.root).state.teams["red"].submissions) == 1
+
+
+def test_a_job_that_finished_unrecorded_is_not_run_twice(tmp_path):
+    """Killed after the event changed but before the result was even saved."""
+    setup = Setup(tmp_path)
+
+    async def scenario():
+        for name in ("red", "blue"):
+            setup.enter(name, TEAMS[name])
+        await setup.work()
+        event = Event.open(setup.root)
+        await event.checkpoint("checkpoint-01")
+        event.lock()
+        await event.round_one()
+        await event.bracket()
+        for kind in ("checkpoint", "lock", "round_one", "bracket"):
+            setup.arena.request(kind)
+            await setup.work()
+
+    asyncio.run(scenario())
+    assert {s[1] for s in setup.states()} == {"done"}, setup.states()
+    assert Event.open(setup.root).state.checkpoints == ["checkpoint-01"]
+
+
+def test_a_copied_or_broken_zip_is_rejected_without_naming_the_other_team(tmp_path):
+    setup = Setup(tmp_path, "docker")  # ZIP ownership is only known with the Docker backend
+    event = Event.open(setup.root)
+    upload = setup.enter("red", "charger")
+    from gladaitor_runner.event import Team
+
+    record = {"kind": "zip", "id": f"sha256:{upload.sha256}", "number": 1}
+    event.state.teams["other"] = Team("other", [record])
+    event._save()
+
+    async def scenario():
+        await setup.work()
+
+    asyncio.run(scenario())
+    assert upload.status == "rejected"
+    assert upload.reason == "this ZIP is identical to one from another team"
+
+
+def test_a_leftover_lock_is_reported_and_never_removed_alone(tmp_path):
+    setup = Setup(tmp_path)
+    (setup.root / ".lock").write_text("123 yesterday", encoding="utf-8")
+
+    async def scenario():
+        setup.enter("red", "charger")
+        running = asyncio.create_task(setup.agent.run())
+        while setup.arena.host.problem is None:
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        assert (setup.root / ".lock").exists()
+        assert setup.states()[0][1] == "waiting"
+        setup.arena.request("clear_lock")
+        while any(j.state in ("waiting", "running") for j in setup.arena.state.jobs):
+            await asyncio.sleep(0.01)
+        setup.agent.stop()
+        await running
+
+    asyncio.run(asyncio.wait_for(scenario(), 120))
+    assert {s[1] for s in setup.states()} == {"done"}
+
+
+def test_a_broken_machine_reports_the_job_and_goes_on(tmp_path):
+    setup = Setup(tmp_path)
+
+    async def scenario():
+        upload = setup.enter("red", "charger")
+        setup.arena._stored(upload.id).write_bytes(b"damaged on disk")
+        await setup.work()
+
+    asyncio.run(scenario())
+    [(kind, state, error)] = setup.states()
+    assert (kind, state) == ("submit", "failed")
+    assert "checksum" in error
+
+
+def test_the_agent_stops_when_a_container_may_still_run(tmp_path, monkeypatch):
+    setup = Setup(tmp_path)
+
+    async def stuck(*_args):
+        raise MatchError([Failure("cleanup", "DockerCleanupError", "still there", "A")])
+
+    monkeypatch.setattr("gladaitor_host.agent.perform", stuck)
+    setup.enter("red", "charger")
+    with pytest.raises(AgentStoppedError, match="check Docker"):
+        asyncio.run(setup.agent.run())
+    assert setup.states()[0][1] == "failed"
+
+
+def test_a_wrong_token_stops_the_agent(tmp_path):
+    setup = Setup(tmp_path, token="wrong")
+    with pytest.raises(AgentStoppedError, match="GLADAITOR_HOST_TOKEN"):
+        asyncio.run(setup.agent.run())
+
+
+def test_the_token_is_never_sent_unencrypted():
+    assert check_server("https://arena.example")
+    assert check_server("http://localhost:8000")
+    for url in ("http://arena.example", "ftp://localhost", "arena.example"):
+        with pytest.raises(ValueError, match="https"):
+            check_server(url)
+
+
+def test_an_event_without_docker_needs_the_unsafe_flag(tmp_path):
+    options = argparse.Namespace(
+        event=tmp_path / "cup",
+        seed=1,
+        house=[EXAMPLES / "idle"],
+        practice_games=1,
+        checkpoint_repetitions=1,
+        opponents=6,
+        qualifiers=8,
+        unsafe_local=True,
+    )
+    assert open_event(options).config.backend == "local"
+    options.unsafe_local = False
+    with pytest.raises(EventError, match="without Docker"):
+        open_event(options)
+
+
+def test_bot_health_is_counted_from_the_replay():
+    found = describe(ROOT / "tests" / "engine" / "golden" / "hostile-bots.json.gz")
+    assert set(found["stats"]) == {"A", "B"}
+    assert sum(found["stats"]["A"].values()) + sum(found["stats"]["B"].values()) > 0
+    assert json.dumps(found["weapons"])

@@ -1,0 +1,236 @@
+"""Serve the web app's API with made-up data, for building the pages.
+
+    uv run python scripts/demo.py               # uploads open, one checkpoint played
+    uv run python scripts/demo.py --reveal 0    # everything is played, nothing is shown yet
+    uv run python scripts/demo.py --reveal 24   # round one has been shown: next is the draw
+
+It prints the sign-ins. Everything lives in a temporary folder and is gone when it stops.
+The replays are the engine's golden ones, so weapons and results match what you see.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import gzip
+import io
+import json
+import math
+import random
+import tempfile
+import zipfile
+from itertools import combinations
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+
+from gladaitor_engine import MatchResult
+from gladaitor_host.work import describe
+from gladaitor_runner.event import ROUNDS, health_left
+from gladaitor_runner.ratings import Ratings
+from gladaitor_runner.tournament import draw_pairings
+from gladaitor_server.app import create_app
+from gladaitor_server.arena import Arena
+from gladaitor_server.settings import Settings
+
+JSON = dict[str, Any]
+GOLDEN = Path(__file__).parents[1] / "tests" / "engine" / "golden"
+PASSWORD = "demo-password"
+TEAMS = {
+    "Maximus": "axe",
+    "Spartacus": "gladius",
+    "null_pointer": "spear",
+    "BreadAndCircuits": "gladius",
+    "Retiarii": "spear",
+    "a-team-name-that-is-forty-characters-xyz": "axe",
+    "Crixus": "axe",
+    "Late-Comers": "spear",
+}
+HOUSE = {"house:charger": "axe", "house:careful": "spear"}
+
+
+class Demo:
+    """Plays the match machine's part against a real :class:`Arena`."""
+
+    def __init__(self, arena: Arena) -> None:
+        self.arena = arena
+        self.random = random.Random(5)
+        self.ratings = Ratings()
+        self.golden = [self._golden(path) for path in sorted(GOLDEN.glob("*.json.gz"))]
+
+    @staticmethod
+    def _golden(path: Path) -> JSON:
+        data = path.read_bytes()
+        return {"data": data, "result": json.loads(gzip.decompress(data))["result"]} | describe(
+            path
+        )
+
+    def game(self, a: str, b: str) -> JSON:
+        """A golden match with the two teams' weapons."""
+        weapons = TEAMS | HOUSE
+        fits = [
+            g
+            for g in self.golden
+            if [g["weapons"][s]["weapon"] for s in "AB"] == [weapons[a], weapons[b]]
+        ]
+        game = {"A": a, "B": b} | copy.deepcopy(self.random.choice(fits))
+        winner = game["result"]["winner"]
+        self.ratings.record(a, b, 0.5 if winner is None else float(winner == "A"))
+        return game
+
+    def tied(self, a: str, b: str) -> JSON:
+        """A match that ended level. No golden replay does, so one is adjusted."""
+        game = self.game(a, b)
+        replay = json.loads(gzip.decompress(game["data"]))
+        replay["result"] |= {"winner": None, "reason": "tie", "hp": [40, 40]}
+        return game | {
+            "result": replay["result"],
+            "data": gzip.compress(json.dumps(replay).encode()),
+        }
+
+    def upload(self, team: str, version: int) -> None:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("main.py", f"LOADOUT = {{'weapon': '{TEAMS[team]}'}}  # v{version}\n")
+        self.arena.receive_upload(team, buffer.getvalue())
+
+    def run(self, games: list[JSON] | None = None, **result: Any) -> None:
+        """Finish the next job, as the match machine would."""
+        job = self.arena.next_job(None, None)
+        assert job is not None
+        matches = []
+        for number, game in enumerate(games or [], 1):
+            if game["result"]:
+                game["health_left"] = health_left(MatchResult.from_json(game["result"]))
+            if (data := game.pop("data", None)) is not None:
+                game["replay"] = f"match-{number:04}.json.gz"
+                self.arena.save_replay(job.id, game["replay"], data)
+            matches.append(game)
+        if games is not None:
+            result |= {"matches": matches, "ratings": self.ratings.table()}
+        self.arena.finish(job.id, {"ok": True, "result": result})
+
+    def submit(self, team: str, version: int) -> None:
+        self.upload(team, version)
+        self.run(status="accepted", version=version, weapon=TEAMS[team])
+
+    def practice(self, team: str) -> None:
+        ready = {u.team for u in self.arena.state.uploads.values() if u.status == "accepted"}
+        others = [*HOUSE, *(t for t in TEAMS if t != team and t in ready)]
+        games = [self.game(*pair) for o in others for pair in ((team, o), (o, team))]
+        failure = {"side": "A", "kind": "startup_timeout", "turn": None}  # so no replay
+        games.append({"A": team, "B": others[0], "result": None, "failures": [failure]})
+        self.run(games)
+
+    def round_robin(self, kind: str) -> list[str]:
+        teams = sorted({u.team for u in self.arena.state.uploads.values() if u.version})
+        self.arena.request(kind)
+        pairs = list(combinations(range(len(teams)), 2)) * 2
+        if kind == "round_one":
+            pairs = draw_pairings(len(teams), 6, seed=5)
+        games = [self.game(teams[a], teams[b]) for a, b in pairs]
+        games[1] = self.tied(games[1]["A"], games[1]["B"])
+        counts = ("health", "wins", "losses", "draws", "failed", "double_forfeits")
+        rows = {t: {"team": t, "points": 0.0} | dict.fromkeys(counts, 0) for t in teams}
+        for game in games:
+            left = health_left(MatchResult.from_json(game["result"]))
+            winner = game["result"]["winner"]
+            for side, health in zip("AB", left, strict=True):
+                row = rows[game[side]]
+                row["draws" if winner is None else "wins" if winner == side else "losses"] += 1
+                row["points"] += 0.5 if winner is None else float(winner == side)
+                row["health"] += health
+        table = sorted(rows.values(), key=lambda r: (-r["points"], -r["health"], r["team"]))
+        for rank, row in enumerate(table, 1):
+            row["rank"] = rank
+        self.run(games, standings=table)
+        return [row["team"] for row in table]
+
+    def bracket(self, teams: list[str]) -> None:
+        self.arena.request("bracket")
+        left = self.random.sample(teams, len(teams))
+        games: list[JSON] = []
+        series: list[JSON] = []
+        while len(left) > 1:
+            name, winners = ROUNDS[len(left)], []
+            for number, pair in enumerate(zip(left[::2], left[1::2], strict=True), 1):
+                key = name if len(left) == 2 else f"{name}-{number}"
+                wins = dict.fromkeys(pair, 0)
+                if key == "semi-2":  # a tie, played again
+                    games.append(self.tied(*pair) | {"series": key})
+                while max(wins.values()) < 2:
+                    game = self.game(*(pair if sum(wins.values()) % 2 == 0 else pair[::-1]))
+                    wins[game[game["result"]["winner"]]] += 1
+                    games.append(game | {"series": key})
+                winners.append(max(wins, key=lambda t: wins[t]))
+                series.append(
+                    {"id": key, "round": name, "teams": list(pair), "wins": wins}
+                    | {"winner": winners[-1], "decided_by": "wins"}
+                )
+            left = winners
+        self.run(games, bracket={"champion": left[0], "series": series})
+
+    def fill(self, reveal: int | None) -> None:
+        """Play the whole event, or stop in the middle of the hackathon."""
+        for team in TEAMS:
+            self.arena.create_team(team)
+        early = list(TEAMS)[:-1]
+        for team in early:
+            self.submit(team, 1)
+        for team in early:
+            self.practice(team)
+        self.round_robin("checkpoint")
+        self.upload("Crixus", 2)
+        self.run(
+            status="rejected",
+            reason="main.py must define LOADOUT and act(observation): "
+            "NameError: name 'numpyy' is not defined",
+        )
+        if reveal is not None:
+            self.submit("Late-Comers", 1)
+            self.arena.request("lock")
+            self.run()
+            self.bracket(self.round_robin("round_one"))
+            self.arena.state.revealed = reveal
+            return
+        for team, version in (("Maximus", 2), ("Spartacus", 2)):
+            self.submit(team, version)
+        practising = self.arena.next_job(None, None)  # Maximus runs, Spartacus waits
+        assert practising is not None
+        self.arena.progress(practising.id, 11, 32)
+        self.upload("Late-Comers", 1)  # received, not checked
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--reveal", type=int, metavar="STEP", help="finish the event first")
+    parser.add_argument("--web", type=Path, help="also serve the built site, usually web/dist")
+    parser.add_argument("--host-offline", action="store_true", help="the match machine is away")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="gladaitor-demo-") as folder:
+        settings = Settings(
+            Path(folder),
+            PASSWORD,
+            "demo" * 8,
+            web=args.web,
+            secure_cookies=False,
+            upload_interval=0,
+        )
+        app = create_app(settings)
+        arena: Arena = app.state.arena
+        demo = Demo(arena)
+        demo.fill(args.reveal)
+        arena.host.seen = None if args.host_offline else math.inf
+        print(f"\nOrganisers: {PASSWORD}\n\n{'Team':42}Join code")
+        for team in arena.state.teams.values():
+            print(f"{team.name:42}{team.code}")
+        if args.reveal is not None:
+            print(f"\nReveal step {args.reveal} of {arena.reveal_page()['total']}")
+        print()
+        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

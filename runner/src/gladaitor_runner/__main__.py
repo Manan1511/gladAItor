@@ -48,7 +48,8 @@ async def _event(args: argparse.Namespace) -> int:
             timeout=args.timeout,
             practice_games=args.practice_games,
             checkpoint_repetitions=args.checkpoint_repetitions,
-            final_repetitions=args.final_repetitions,
+            opponents=args.opponents,
+            qualifiers=args.qualifiers,
             best_of=args.best_of,
         )
         event = Event.create(args.root, config, house=args.house or ())
@@ -65,10 +66,10 @@ async def _event(args: argparse.Namespace) -> int:
         _print(await event.checkpoint(args.name))
     elif action == "lock":
         _print(event.lock())
-    elif action == "final":
-        _print(await event.final())
+    elif action == "round-one":
+        _print(await event.round_one(args.without))
     elif action == "bracket":
-        _print(await event.bracket())
+        _print(await event.bracket(args.without))
     else:
         _print(event.status())
     return 0
@@ -164,7 +165,8 @@ def _event_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser])
     init.add_argument("--timeout", type=float, default=5.0, help="development seconds per action")
     init.add_argument("--practice-games", type=int, default=2)
     init.add_argument("--checkpoint-repetitions", type=int, default=2)
-    init.add_argument("--final-repetitions", type=int, default=10)
+    init.add_argument("--opponents", type=int, default=6, help="round-one opponents per team")
+    init.add_argument("--qualifiers", type=int, default=8, help="teams in the bracket")
     init.add_argument("--best-of", type=int, default=3)
     init.add_argument("--house", type=Path, nargs="*", help="house bot folders to copy in")
     submit = actions.add_parser("submit", help="hand in a ZIP or bot folder, then practise")
@@ -177,11 +179,17 @@ def _event_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser])
     checkpoint.add_argument("--name")
     for name, text in (
         ("lock", "close submissions"),
-        ("final", "final round robin of the locked versions"),
-        ("bracket", "top-4 best-of-3 bracket"),
         ("status", "show teams, ratings and progress"),
     ):
         actions.add_parser(name, help=text)
+    for name, text in (
+        ("round-one", "every locked version plays random opponents"),
+        ("bracket", "knockouts and playoffs; run again after a disqualification"),
+    ):
+        command = actions.add_parser(name, help=text)
+        command.add_argument(
+            "--without", nargs="*", default=[], metavar="TEAM", help="disqualified teams"
+        )
 
 
 def main() -> int:

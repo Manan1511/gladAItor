@@ -1,0 +1,509 @@
+@import "./globals.css";
+
+/* Carved surfaces and modal layout. */
+:is(.panel, .dialog) {
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+  border: 4px solid var(--ink);
+  box-shadow:
+    inset 0 0 0 4px #e5a657,
+    inset 0 0 0 7px var(--ink),
+    inset 0 0 0 10px var(--light);
+  padding: clamp(1.35rem, 2vw, 2.5rem);
+  clip-path: polygon(
+    0 12px,
+    6px 12px,
+    6px 6px,
+    12px 6px,
+    12px 0,
+    calc(100% - 12px) 0,
+    calc(100% - 12px) 6px,
+    calc(100% - 6px) 6px,
+    calc(100% - 6px) 12px,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 6px) calc(100% - 12px),
+    calc(100% - 6px) calc(100% - 6px),
+    calc(100% - 12px) calc(100% - 6px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    12px calc(100% - 6px),
+    6px calc(100% - 6px),
+    6px calc(100% - 12px),
+    0 calc(100% - 12px)
+  );
+}
+.dialog {
+  position: fixed;
+  width: min(57rem, 95vw);
+  max-height: 90dvh;
+  overflow: hidden;
+  margin: auto;
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog::backdrop {
+  background: #170b0ba6;
+}
+.panel-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.5625rem;
+  scrollbar-color: var(--rule) #e6b773;
+}
+:is(.panel, .dialog, .bracket) :is(h2, h3, summary),
+.table caption {
+  font: var(--heading-weight) 1.35rem / var(--heading-leading) var(--display);
+  margin: 0 0 0.55rem;
+}
+:is(.panel, .dialog) > h2 {
+  text-align: center;
+  padding-inline: 2.7rem;
+  font-size: clamp(2rem, 3vw, 3.6rem);
+}
+/* Controls and their interaction states. */
+.button,
+.tabs button,
+.roman .viewer-stand-in button {
+  background: var(--light);
+  color: var(--ink);
+  border: var(--edge);
+  box-shadow:
+    inset 0 0 0 2px #fff0c9,
+    0 3px 0 var(--rule);
+  font: var(--control-weight) var(--body-size)/var(--control-leading) var(--display);
+  min-height: var(--target);
+  padding: var(--control-padding);
+}
+.button-main {
+  background: var(--gold);
+}
+.button-danger {
+  background: var(--red);
+  color: white;
+  box-shadow:
+    inset 0 0 0 2px #f0584a,
+    0 3px var(--ink);
+}
+.button:disabled {
+  background: #d4b482;
+  color: #624424;
+  box-shadow: none;
+}
+.button-with-reason {
+  display: inline-grid;
+  gap: 0.25rem;
+}
+.button:enabled:hover,
+.tabs button:hover {
+  background: #ffcf57;
+  color: var(--ink);
+}
+.button:enabled:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.dialog button.close {
+  position: absolute;
+  right: 1.3rem;
+  top: 1.3rem;
+  padding: 0;
+  width: var(--target);
+  font: bold 1.7rem monospace;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  font-weight: bold;
+}
+:is(.field input, .roman select) {
+  background: var(--light);
+  color: var(--ink);
+  padding: 0.45em;
+  border: 2px solid var(--rule);
+  min-height: var(--target);
+  max-width: 100%;
+}
+.field span,
+.notice-error {
+  color: #771e16;
+}
+.roman details {
+  margin-top: 1.25rem;
+}
+.roman summary {
+  font-size: 1.1rem;
+}
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.tabs button {
+  flex: auto;
+}
+.tabs [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--light);
+  box-shadow:
+    inset 0 0 0 2px #b9783f,
+    0 3px var(--rule);
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-weight: 700;
+  padding: 2px 0.55em;
+  border: 2px solid;
+  max-width: 100%;
+  font-size: 0.9em;
+}
+.status-good {
+  color: #254115;
+  background: #dbe4a0;
+}
+.status-bad {
+  color: #761f14;
+  background: #ffc1a3;
+}
+.status-waiting {
+  color: #553311;
+  background: #ffd170;
+}
+.status-busy {
+  color: #1d3a80;
+  background: #d1e4ff;
+}
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+}
+.progress progress {
+  appearance: none;
+  flex: 1;
+  border: var(--edge);
+  background: var(--light);
+  accent-color: #8f1f21;
+}
+.progress progress::-webkit-progress-bar {
+  background: var(--light);
+}
+.progress progress::-webkit-progress-value {
+  background: var(--red);
+}
+/* Data presentation and game pieces. */
+.table-wrap {
+  overflow: auto;
+}
+.table {
+  border: var(--edge);
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  background: var(--light);
+}
+.table caption {
+  text-align: left;
+}
+.table th,
+.table td {
+  border-bottom: 1px solid var(--rule);
+  padding: 0.6em 0.75em;
+}
+.table th {
+  background: var(--limestone);
+}
+.table tbody tr:nth-child(even) {
+  background: #f9d699;
+}
+.table tr:has(.laurel-1) {
+  background: #ffcc65;
+  font-weight: 700;
+}
+.number {
+  text-align: right;
+}
+.laurel {
+  display: inline-block;
+  min-width: 2em;
+  text-align: center;
+}
+.laurel-1 {
+  background: url("./wreath.svg") center/contain no-repeat;
+  padding: 0.3em 0.85em;
+  font-weight: bold;
+}
+.banner {
+  padding: 0.22em 0.7em;
+  background: var(--red);
+  color: white;
+  border: 2px solid #311e26;
+  box-shadow: inset 0 2px #f0584a;
+  font-weight: bold;
+}
+.banner-B {
+  background: var(--blue);
+  box-shadow: inset 0 2px #6fa8ff;
+}
+.weapon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
+.weapon::before {
+  content: "";
+  width: 28px;
+  height: 32px;
+  background: url("./weapons.svg") 0 center/300% 100%;
+}
+.weapon-spear::before {
+  background-position: 50%;
+}
+.weapon-axe::before {
+  background-position: 100%;
+}
+.bracket {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.6rem;
+}
+.bracket section,
+.notice,
+.empty,
+.loading {
+  border: 2px solid var(--rule);
+  background: var(--light);
+  padding: 0.9rem;
+}
+.bracket p {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+}
+.bracket p > span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.bracket-round {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 0.6rem;
+}
+.bracket .winner {
+  font-weight: 700;
+  background: var(--gold);
+}
+.notice-error {
+  background: #ffd0a6;
+  border-color: #771e16;
+}
+.notice {
+  margin-block: 0.7rem;
+}
+.empty,
+.loading {
+  text-align: center;
+}
+.loading::before {
+  content: "◆";
+  margin-right: 0.6em;
+}
+
+.button,
+.tabs button,
+.dialog summary {
+  cursor: pointer;
+}
+.button:disabled {
+  cursor: default;
+}
+.field input[aria-invalid="true"] {
+  border-color: #771e16;
+}
+.field input {
+  min-width: 0;
+  font-family: var(--body);
+}
+.table-wrap {
+  max-width: 100%;
+  padding: 0.35rem;
+}
+.table {
+  min-width: max-content;
+}
+.table :is(th, td) {
+  min-width: 3rem;
+  max-width: 24ch;
+}
+.table .number,
+.match-turns,
+.progress {
+  font-variant-numeric: tabular-nums;
+}
+.banner {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.weapon::before {
+  flex: none;
+}
+:is(.table-large, .bracket-large, .matches-large, .banner-large, .replay-frame-large) {
+  font-size: var(--hall-size);
+}
+.bracket-large h3,
+.table-large caption {
+  font-size: 1em;
+}
+.matches {
+  padding-inline-start: 1.5em;
+}
+.matches li + li {
+  margin-block-start: 0.5em;
+}
+:is(.matches, .dialog, .panel) a {
+  color: var(--blue);
+  text-underline-offset: 0.2em;
+}
+.dialog .panel-body {
+  min-height: 0;
+}
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
+  margin-block-start: var(--space);
+}
+/* Finite decorative celebration. */
+.confetti {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+.confetti::before,
+.confetti::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 0.25rem);
+  top: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--gold);
+  box-shadow:
+    -2rem 1rem var(--bronze),
+    2rem 0.75rem var(--blue),
+    1rem -1rem var(--red),
+    -1rem -0.5rem var(--limestone);
+  animation: confetti-fall var(--celebration-duration) ease-out both;
+}
+.confetti::after {
+  animation-delay: calc(var(--celebration-duration) / 6);
+  margin-left: 1.5rem;
+}
+@keyframes confetti-fall {
+  from {
+    transform: translateY(-1.5rem) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(2rem) scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+/* Layout shared by the pages. */
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space);
+}
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75em;
+}
+.roman:is(.sheet, .static) {
+  background: #311e26;
+  margin: 0 auto;
+  min-height: 100dvh;
+  padding: 3rem max(1rem, calc((100% - 58rem) / 2));
+  display: grid;
+  gap: 1.4rem;
+  align-content: center;
+}
+.roman.sheet > :is(h1, a) {
+  color: var(--light);
+}
+/* Read out, but not drawn. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  :is(.panel, .dialog) {
+    padding: 1.35rem 1.1rem;
+  }
+  .dialog {
+    padding-inline: 0.8rem;
+  }
+  .dialog .panel-body {
+    padding-inline: 4px;
+  }
+  :is(.panel, .dialog) > h2 {
+    padding-inline: 3.2rem;
+    font-size: 1.5rem;
+  }
+  /* Only a dialog has a close button beside its title. */
+  .panel > h2 {
+    padding-inline: 0;
+  }
+  /* The table fits the screen: names wrap, numbers do not. */
+  .table {
+    min-width: 0;
+    font-size: 0.9rem;
+  }
+  .table :is(th, td) {
+    min-width: 0;
+    padding: 0.5em 0.4em;
+    overflow-wrap: break-word;
+  }
+  .table .number {
+    white-space: nowrap;
+  }
+  .table .laurel-1 {
+    padding-inline: 0.5em;
+  }
+  /* The whole word is still there for screen readers. */
+  .table th[data-short] {
+    /* 24ch would be nothing at this font size. */
+    max-width: none;
+    padding-inline: 0.45rem;
+    font-size: 0;
+  }
+  .table th[data-short]::after {
+    content: attr(data-short) / "";
+    font-size: 0.9rem;
+  }
+}

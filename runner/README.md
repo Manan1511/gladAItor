@@ -159,9 +159,9 @@ The same IDs can be given to `tournament` with `--store`, `--backend docker`, `-
 one event folder. Every match seed comes from the event seed plus a counter in
 `state.json`, so an event replays exactly. Only one command may change an event at a time.
 A `.lock` file guards it, and an interrupted command says so instead of corrupting state.
-If a `checkpoint` or `final` is interrupted, run it again: its partial output is kept as
-`<folder>.interrupted-N` and the rerun uses the same seeds. After a hard kill, delete `.lock`
-first.
+If a `practice`, `checkpoint`, `round-one` or `bracket` is interrupted, run it again: its partial
+output is kept as `<folder>.interrupted-N`, and all but practice rerun with the same seeds. After a hard
+kill, delete `.lock` first.
 
 ```sh
 .venv/bin/gladaitor-kit house replays/house                 # the house league as bot folders
@@ -170,7 +170,7 @@ first.
 .venv/bin/python -m gladaitor_runner event replays/devspace submit red-team red.zip
 .venv/bin/python -m gladaitor_runner event replays/devspace checkpoint
 .venv/bin/python -m gladaitor_runner event replays/devspace lock
-.venv/bin/python -m gladaitor_runner event replays/devspace final
+.venv/bin/python -m gladaitor_runner event replays/devspace round-one
 .venv/bin/python -m gladaitor_runner event replays/devspace bracket
 .venv/bin/python -m gladaitor_runner event replays/devspace status
 .venv/bin/python -m gladaitor_runner backup replays/devspace /mnt/backup/devspace --every 3600
@@ -181,14 +181,19 @@ first.
 | `init` | Fixes the settings, copies the house bots in | `event.json`, `house/` |
 | `submit TEAM PATH` | A ZIP goes through the submission store (Docker). A folder is copied in for trusted testing. Then the new version practises straight away (`--no-practice` skips it) | `store/` or `bots/TEAM/NNNN/` |
 | `practice TEAM` | The latest version plays every house bot and every other team's latest version, from both sides. The Elo table updates | `practice/NNNNN-TEAM/` |
-| `checkpoint` | Round robin of every team's latest version. It only seeds the table | `checkpoints/NAME/` |
+| `checkpoint` | Round robin of every team's latest version. Practice standings: it does not count | `checkpoints/NAME/` |
 | `lock` | Closes submissions and freezes each team's latest version | `state.json` |
-| `final` | Round robin of the locked versions, `--final-repetitions` per pairing. The top 4 by points go through | `final/` |
-| `bracket` | 1 v 4 and 2 v 3, then the final, each best of 3. An exact tie is replayed with a new seed (`tie_replays`) | `bracket/` |
+| `round-one` | Every locked version plays `--opponents` (6) random others once | `round-one/` |
+| `bracket` | The best `--qualifiers` (8) are drawn at random and play best-of-3 series down to a champion. Tied games are played again, up to `tie_replays` (3) extra games; then the better round-one result goes through | `bracket-1/` |
+
+`round-one` and `bracket` take `--without TEAM ...` for disqualified teams. If a team that won a
+series is disqualified afterwards, run `bracket --without TEAM` again: its opponent goes through
+and only the series that change are played, into `bracket-2/`. The format and its reasons are in
+[ADR 0003](../docs/adr/0003-tournament-format.md).
 
 The defaults use Docker and the competition clock. `init --backend local --development`
 runs trusted folders without containers for rehearsals. Standings rank by points (a win is
-1, a draw is ½), then wins, then Elo, then name. Elo starts at 1500 with K = 24, and a
+1, a draw is ½), then health left in all matches together, then Elo, then name. Elo starts at 1500 with K = 24, and a
 double forfeit changes no rating. `ratings.json` and every `results.json` and
 `standings.json` are written atomically, so the leaderboard screens can read them at any
 time.

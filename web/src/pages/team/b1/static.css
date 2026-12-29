@@ -1,0 +1,10 @@
+.roman.static {
+  background: center/cover fixed #735752;
+  background-blend-mode: multiply;
+}
+.roman.static.upload {
+  background-image: url("./art/armoury.webp");
+}
+.roman.static.ranks {
+  background-image: url("./art/hall.webp");
+}

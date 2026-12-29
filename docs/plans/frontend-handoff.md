@@ -29,7 +29,12 @@ The engine, kit and runner are finished (engine API frozen at 1.0.0). Part 1 mus
 | 5 | HUD, ticker, end screen, controls, reduce-motion | Not started |
 | 6 | Hardening and edge cases | Not started |
 
-There is **no TypeScript yet**: no `package.json`, Vite project or `web/src/`.
+The **Vite project is set up** on the branch `feat/webapp`: merge that branch before you start.
+`web/src/viewer/` holds a stand-in with the agreed exports, which the site pages already use.
+Replace what is in that folder and keep the exports. Your test page is `web/dev.html` (not
+`index.html`, which is the team page). Two additions to the spec's contract: `load` takes the
+team names as a second argument, and `BEAT_MS` is exported because the server will keep time
+with it. See contract 4 in [webapp-split.md](webapp-split.md).
 
 ## What exists
 

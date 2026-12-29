@@ -1,0 +1,40 @@
+# ADR 0003: Tournament format
+
+- **Status:** accepted by @Manan1511, December 29, 2026
+- **Replaces:** the final round robin (10 games per pairing) and the seeded top-4 bracket of
+  the design doc
+
+## Context
+
+Every match that counts is shown on the big screen at normal speed, like a live match, although
+it takes about a second to calculate. A match lasts about 1.4 minutes on screen with its
+introduction and result. With 30 teams, everyone against everyone once would take about 10 hours.
+
+## Decision
+
+There are no seeds. All teams start equal.
+
+| Round | Format | On screen, 30 teams |
+| --- | --- | --- |
+| 1. Round robin | Every team plays 6 random opponents once. The standings update after each match | about 2 hours |
+| 2. Knockouts | The best 8 are drawn at random, best of 3, until 4 are left | 10 to 15 minutes |
+| 3. Playoffs | Semi-finals and final, best of 3 | 10 to 15 minutes |
+
+- **Level on points in round 1:** more health left at the end of all matches together ranks
+  higher. A bot that forfeits keeps none. After that, the practice rating decides.
+- **Tied or aborted bracket games** are played again, up to 3 extra games per series. If the
+  series is still level, the better round 1 result goes through.
+- **Disqualified teams:** before the bracket is played, the next team moves up. Afterwards the
+  bracket is played again: the opponent goes through, and only the series that change are
+  replayed.
+- **Checkpoints** during the hackathon are practice standings and do not count.
+- With 7 teams or fewer, everyone plays everyone. With fewer than 8, the bracket uses the
+  largest round that fits.
+
+`EventConfig.opponents` (even) and `EventConfig.qualifiers` (2, 4, 8 or 16) change the numbers
+when the event is created.
+
+## Consequences
+
+- Luck matters more than with thousands of matches, and the two best teams can meet early.
+- Matches are still played ahead of time, in secret. The stage releases them one by one.

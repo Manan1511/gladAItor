@@ -1,0 +1,16 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gladaitor-host"
+version = "0.1.0"
+description = "GladAItor match machine agent: runs the web server's jobs through the runner."
+requires-python = ">=3.11"
+dependencies = ["gladaitor-engine", "gladaitor-runner", "httpx>=0.27"]
+
+[project.scripts]
+gladaitor-host = "gladaitor_host.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gladaitor_host"]

@@ -1,0 +1,103 @@
+@font-face {
+  font-family: Cinzel;
+  src: url("./fonts/cinzel-latin-600-normal.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: Cinzel;
+  src: url("./fonts/cinzel-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Cinzel;
+  src: url("./fonts/cinzel-latin-900-normal.woff2") format("woff2");
+  font-weight: 900;
+  font-display: swap;
+}
+/* Shared materials, typography and accessible control sizing. */
+:root {
+  --paper: #ffdd9e;
+  --light: #ffe9bd;
+  --rule: #80502d;
+  --ink: #301709;
+  --gold: #ffc443;
+  --bronze: #a77242;
+  --limestone: #e9b475;
+  --focus: #ffdf71;
+  --blue: #1d3a80;
+  --red: #8f1f21;
+  --display: Cinzel, Georgia, serif;
+  --body: system-ui, sans-serif;
+  --technical: ui-monospace, monospace;
+  --body-size: 1rem;
+  --hall-size: clamp(1.25rem, 2vw, 2rem);
+  --body-leading: 1.5;
+  --heading-leading: 1.25;
+  --heading-weight: 700;
+  --control-weight: 600;
+  --space: 1rem;
+  --edge: 2px solid var(--ink);
+  --target: max(44px, 2.75rem);
+  --control-padding: 0.45rem 0.85rem;
+  --control-leading: 1.35;
+  --icon-size: 1.25em;
+  --celebration-duration: 900ms;
+  font-synthesis: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --celebration-duration: 0s;
+  }
+}
+:where(
+  .roman,
+  .panel,
+  .dialog,
+  .bracket,
+  .matches,
+  .replay-frame,
+  .field,
+  .tabs,
+  .button-with-reason,
+  .table-wrap,
+  .status,
+  .progress,
+  .notice,
+  .loading,
+  .empty,
+  .banner,
+  .weapon,
+  .laurel
+) {
+  color: var(--ink);
+  font-family: var(--body);
+  line-height: var(--body-leading);
+  /* Not "anywhere": that lets a table or a row of buttons shrink by splitting short words. */
+  overflow-wrap: break-word;
+}
+:where(.roman, .panel, .dialog, .table-wrap, .bracket, .matches, .replay-frame) *,
+:where(.roman, .panel, .dialog, .table-wrap, .bracket, .matches, .replay-frame) {
+  box-sizing: border-box;
+}
+:where(
+    .roman,
+    .panel,
+    .dialog,
+    .field,
+    .bracket,
+    .matches,
+    .replay-frame,
+    .button-with-reason,
+    .tabs,
+    .table-wrap
+  )
+  :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--blue);
+}
+:where(.roman, .panel, .dialog) :is(code, kbd) {
+  font-family: var(--technical);
+}

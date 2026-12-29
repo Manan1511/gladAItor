@@ -6,14 +6,17 @@ import asyncio
 import json
 import os
 import sys
+from collections import Counter
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 
 import gladaitor_engine as ge
 from gladaitor_runner.backup import backup, backup_forever
-from gladaitor_runner.event import Event, EventConfig, EventError, write_json
+from gladaitor_runner.event import Event, EventConfig, EventError, health_left, write_json
 from gladaitor_runner.ratings import Ratings
+from gladaitor_runner.tournament import draw_pairings
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "runner" / "examples"
 BOTS = Path(__file__).resolve().parents[2] / "bots"
@@ -28,7 +31,6 @@ def _config(**changes: object) -> EventConfig:
         "timeout": 5.0,
         "practice_games": 1,
         "checkpoint_repetitions": 1,
-        "final_repetitions": 1,
     }
     settings.update(changes)
     return EventConfig(**settings)  # type: ignore[arg-type]
@@ -179,22 +181,22 @@ def test_full_event_from_submission_to_bracket(tmp_path):
         with pytest.raises(EventError, match="new checkpoint name"):
             await Event.open(root).checkpoint("checkpoint-01")
         with pytest.raises(EventError, match="lock submissions"):
-            await Event.open(root).final()
+            await Event.open(root).round_one()
         Event.open(root).lock()
         with pytest.raises(EventError, match="already locked"):
             Event.open(root).lock()
         with pytest.raises(EventError, match="locked"):
             await Event.open(root).submit("late", EXAMPLES / "idle")
-        with pytest.raises(EventError, match="final round robin before"):
+        with pytest.raises(EventError, match="round one before"):
             await Event.open(root).bracket()
-        final = await Event.open(root).final()
-        assert sorted(final["top4"]) == sorted(teams)
+        first = await Event.open(root).round_one()
+        assert sorted(row["team"] for row in first["standings"]) == sorted(teams)
         with pytest.raises(EventError, match="already ran"):
-            await Event.open(root).final()
+            await Event.open(root).round_one()
         bracket = await Event.open(root).bracket()
-        assert bracket["champion"] in teams
-        for series in (*bracket["semi_finals"], bracket["final"]):
-            assert max(series["wins"].values()) == 2
+        assert sorted(bracket["draw"]) == sorted(teams)
+        assert [s["id"] for s in bracket["series"]] == ["semi-1", "semi-2", "final"]
+        assert bracket["champion"] == bracket["series"][-1]["winner"]
         with pytest.raises(EventError, match="already ran"):
             await Event.open(root).bracket()
 
@@ -210,7 +212,7 @@ def test_full_event_from_submission_to_bracket(tmp_path):
 
 
 def bracket_champion(root: Path) -> str:
-    return json.loads((root / "bracket" / "bracket.json").read_text(encoding="utf-8"))["champion"]
+    return json.loads((root / "bracket-1" / "bracket.json").read_text(encoding="utf-8"))["champion"]
 
 
 def test_submission_rules(tmp_path):
@@ -242,30 +244,170 @@ def test_only_one_command_changes_an_event(tmp_path):
     assert not (root / ".lock").exists()
 
 
-def test_bracket_series_replays_ties_and_voids_failures(tmp_path, monkeypatch):
-    root = tmp_path / "event"
-    event = Event.create(root, _config(tie_replays=1))
-    tie = ge.MatchResult(None, ge.ResultReason.TIE, 200, (50, 50))
-    win_a = ge.MatchResult(ge.Side.A, ge.ResultReason.KNOCKOUT, 40, (10, 0))
-    script = iter([tie, win_a, [{"phase": "turn"}], win_a, win_a])
+TIE = ge.MatchResult(None, ge.ResultReason.TIE, 200, (50, 50))
+WIN_A = ge.MatchResult(ge.Side.A, ge.ResultReason.KNOCKOUT, 40, (10, 0))
+WIN_B = ge.MatchResult(ge.Side.B, ge.ResultReason.KNOCKOUT, 40, (0, 10))
 
-    async def fake(self, a, b, replay, seed):
-        return next(script)
 
-    monkeypatch.setattr(Event, "_match", fake)
-    event.state.locked = {
-        "x": {"kind": "folder", "path": "x"},
-        "y": {"kind": "folder", "path": "y"},
-    }
+@pytest.mark.parametrize("count", [2, 3, 4, 5, 6, 7, 8, 13, 30])
+def test_round_one_gives_everyone_the_same_number_of_different_opponents(count):
+    pairs = draw_pairings(count, 6, seed=3)
+    met = {i: [a + b - i for a, b in pairs if i in (a, b)] for i in range(count)}
+    for i, others in met.items():
+        assert len(others) == len(set(others)) == min(6, count - 1)
+        assert i not in others
+        first = sum(a == i for a, _ in pairs)
+        assert abs(2 * first - len(others)) <= 1  # as often on side A as on side B
+    assert pairs == draw_pairings(count, 6, seed=3)
+    if count >= 8:
+        assert pairs != draw_pairings(count, 6, seed=4)
 
-    async def scenario():
-        return await event._series("x", "y", root / "bracket" / "s")
 
-    series = asyncio.run(scenario())
-    first = series["games"][0]
-    assert len(first["attempts"]) == 2 and first["winner"] == "x"
-    assert series["games"][1]["winner"] is None  # aborted: void, replayed
-    assert series["winner"] in ("x", "y") and max(series["wins"].values()) == 2
+def test_round_one_is_ordered_for_the_stage():
+    pairs = draw_pairings(30, 6, seed=1)
+    assert len(pairs) == 90
+    back_to_back = sum(bool({*p} & {*q}) for p, q in pairwise(pairs))
+    assert back_to_back == 0
+    played: Counter[int] = Counter()
+    for a, b in pairs[:45]:
+        played.update((a, b))
+    assert min(played[i] for i in range(30)) >= 2 and max(played.values()) <= 4
+
+
+@pytest.mark.parametrize(("count", "opponents"), [(1, 6), (8, 0), (8, 3)])
+def test_a_round_that_cannot_be_even_is_refused(count, opponents):
+    with pytest.raises(ValueError):
+        draw_pairings(count, opponents, seed=0)
+
+
+@pytest.mark.parametrize("wrong", [{"opponents": 5}, {"opponents": 0}, {"qualifiers": 6}])
+def test_an_event_needs_a_format_that_works(wrong):
+    with pytest.raises(ValueError):
+        _config(**wrong)
+
+
+def test_a_forfeit_keeps_no_health():
+    def ended(winner, reason):
+        return health_left(ge.MatchResult(winner, reason, 3, (100, 90)))
+
+    assert ended(ge.Side.A, ge.ResultReason.FORFEIT) == (100, 0)
+    assert ended(ge.Side.B, ge.ResultReason.FORFEIT) == (0, 90)
+    assert ended(None, ge.ResultReason.DOUBLE_FORFEIT) == (0, 0)
+    assert ended(ge.Side.A, ge.ResultReason.TIMEOUT_HP) == (100, 90)
+
+
+class Cup:
+    """An event after round one, whose bracket matches the test decides."""
+
+    def __init__(self, tmp_path, monkeypatch, teams, **config):
+        self.event = Event.create(tmp_path / "event", _config(**config))
+        self.event.state.locked = {t: {"kind": "folder", "path": t} for t in teams}
+        self.event.state.round_one = {"standings": [{"team": t} for t in teams]}
+        self.event._save()
+        self.played: list[tuple[str, str]] = []
+        self.decide = lambda a, b: WIN_A if teams.index(a) < teams.index(b) else WIN_B
+
+        async def fake(_event, a, b, replay, _seed):
+            self.played.append((a.name, b.name))
+            outcome = self.decide(a.name, b.name)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(Event, "_match", fake)
+
+    def bracket(self, *exclude):
+        return asyncio.run(self.event.bracket(exclude))
+
+
+@pytest.fixture
+def cup(tmp_path, monkeypatch):
+    return lambda count=10, **config: Cup(
+        tmp_path, monkeypatch, [f"t{n}" for n in range(1, count + 1)], **config
+    )
+
+
+@pytest.mark.parametrize(
+    ("count", "qualifiers", "rounds"),
+    [
+        (20, 16, ["last-16"] * 8 + ["quarter"] * 4 + ["semi"] * 2 + ["final"]),
+        (10, 8, ["quarter"] * 4 + ["semi"] * 2 + ["final"]),
+        (7, 8, ["semi"] * 2 + ["final"]),
+        (3, 8, ["final"]),
+    ],
+)
+def test_the_best_of_round_one_are_drawn_into_the_bracket(cup, count, qualifiers, rounds):
+    bracket = cup(count, qualifiers=qualifiers).bracket()
+    size = len(rounds) + 1
+    assert sorted(bracket["draw"]) == sorted(f"t{n}" for n in range(1, size + 1))
+    assert [s["round"] for s in bracket["series"]] == rounds
+    assert bracket["champion"] == "t1"
+    assert all(s["decided_by"] == "wins" for s in bracket["series"])
+
+
+def test_a_series_changes_sides_and_plays_ties_and_aborted_games_again(cup):
+    small = cup(2)
+    script = iter([TIE, WIN_B, [{"kind": "startup_timeout"}], WIN_B, WIN_A])
+    small.decide = lambda *_: next(script)
+    [final] = small.bracket()["series"]
+    x, y = final["teams"]
+    assert small.played == [(x, y), (y, x), (x, y), (y, x), (x, y)][: len(small.played)]
+    assert [("result" in g) for g in final["games"]] == [True, True, False, True]
+    assert (final["winner"], final["wins"]) == (x, {x: 2, y: 0})
+
+
+def test_a_series_that_only_ties_goes_to_the_better_round_one_result(cup):
+    small = cup(2)
+    small.decide = lambda *_: TIE
+    [final] = small.bracket()["series"]
+    assert len(final["games"]) == 6
+    assert (final["winner"], final["decided_by"]) == ("t1", "round_one")
+
+
+def test_a_team_disqualified_before_the_bracket_is_replaced_by_the_next(cup):
+    draw = cup().bracket("t2", "t4")["draw"]
+    assert sorted(draw) == sorted(["t1", "t3", "t5", "t6", "t7", "t8", "t9", "t10"])
+
+
+def test_a_bracket_needs_two_teams(cup):
+    with pytest.raises(EventError, match="two teams"):
+        cup(2).bracket("t1")
+
+
+def test_after_a_disqualification_only_what_changes_is_played_again(cup):
+    big = cup()
+    first = big.bracket()
+    loser = next(s for s in first["series"] if "t1" in s["teams"])
+    beaten = next(t for t in loser["teams"] if t != "t1")
+    with pytest.raises(EventError, match="already ran"):
+        big.bracket(beaten)  # it lost anyway
+    big.played.clear()
+    second = big.bracket("t1")
+    assert second["draw"] == first["draw"]
+    before = {s["id"]: s for s in first["series"]}
+    for series in second["series"]:
+        if "t1" in series["teams"]:
+            assert (series["winner"], series["decided_by"]) == (beaten, "walkover")
+            assert series["games"] == []
+        elif series["teams"] == before[series["id"]]["teams"]:
+            assert series == before[series["id"]]
+    assert second["champion"] == "t2"
+    assert big.played and all("t1" not in game for game in big.played)
+
+
+def test_stopping_the_bracket_does_not_change_its_draw_or_seeds(cup):
+    big = cup()
+    played = big.event.state.matches_played
+    count = iter(range(100))
+    normal = big.decide
+    big.decide = lambda a, b: KeyboardInterrupt() if next(count) == 5 else normal(a, b)
+    with pytest.raises(KeyboardInterrupt):
+        big.bracket()
+    assert Event.open(big.event.root).state.matches_played == played
+    interrupted = list(big.played)
+    big.played.clear()
+    big.bracket()
+    assert big.played[:6] == interrupted
 
 
 def test_cli_runs_an_event(tmp_path):
@@ -302,7 +444,7 @@ def test_cli_runs_an_event(tmp_path):
     run("event", str(root), "submit", "b", str(EXAMPLES / "sentinel"), "--no-practice")
     assert json.loads(run("event", str(root), "status"))["teams"]["b"]["submissions"] == 1
     done = subprocess.run(
-        [sys.executable, "-m", "gladaitor_runner", "event", str(root), "final"],
+        [sys.executable, "-m", "gladaitor_runner", "event", str(root), "round-one"],
         capture_output=True,
         text=True,
         timeout=60,
@@ -336,7 +478,7 @@ def test_a_command_opened_earlier_does_not_overwrite_later_changes(tmp_path):
         second.lock()
 
 
-@pytest.mark.parametrize("step", ["checkpoint", "final"])
+@pytest.mark.parametrize("step", ["checkpoint", "round_one"])
 def test_an_interrupted_round_robin_can_run_again(tmp_path, monkeypatch, step):
     event = Event.create(tmp_path / "event", _config())
     asyncio.run(event.submit("alpha", BOTS / "random_bot"))
@@ -360,3 +502,27 @@ def test_an_interrupted_round_robin_can_run_again(tmp_path, monkeypatch, step):
     folders = sorted(p.name for p in (tmp_path / "event").rglob("*.interrupted-*"))
     assert len(folders) == 2  # both partial runs are kept
     assert Event.open(tmp_path / "event").state.matches_played == played + 1
+
+
+@pytest.mark.parametrize("partial", [True, False], ids=["partial-replays", "empty-folder"])
+def test_practice_runs_again_after_a_hard_kill(tmp_path, partial):
+    """A killed process never saves the state, so the next run picks the same folder."""
+    root = tmp_path / "event"
+    event = Event.create(root, _config())
+    asyncio.run(event.submit("alpha", BOTS / "random_bot"))
+    asyncio.run(event.submit("beta", EXAMPLES / "idle"))
+    left_behind = root / "practice" / "00001-alpha"
+    left_behind.mkdir(parents=True)
+    if partial:
+        (left_behind / "match-0001.json.gz").write_bytes(b"partial")
+
+    summary = asyncio.run(Event.open(root).practice("alpha"))
+
+    assert [game["replay"] for game in summary["matches"]] == [
+        "match-0001.json.gz",
+        "match-0002.json.gz",
+    ]
+    assert ge.load_replay(left_behind / "match-0001.json.gz")
+    kept = root / "practice" / "00001-alpha.interrupted-1" / "match-0001.json.gz"
+    assert kept.exists() is partial
+    assert Event.open(root).state.practice_runs == 1
