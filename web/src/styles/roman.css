@@ -159,6 +159,7 @@
 }
 .roman .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   font-weight: bold;
 }
@@ -288,6 +289,8 @@
   border: 2px solid #311e26;
   box-shadow: inset 0 2px #f0584a;
   font-weight: bold;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .roman .banner-B {
   background: #1d3a80;
@@ -471,4 +474,52 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .roman :is(.panel, .dialog) {
+    padding: 1.35rem 1.1rem;
+  }
+  .roman h2 {
+    font-size: 1.7rem;
+  }
+  /* Only a dialog has a close button beside its title. */
+  .roman .panel > h2 {
+    padding-inline: 0;
+  }
+  .roman :is(th, td) {
+    padding: 0.5em 0.4em;
+  }
+  .roman .table-wrap table {
+    font-size: 0.9rem;
+  }
+  .roman td {
+    overflow-wrap: break-word;
+  }
+  .roman .number {
+    white-space: nowrap;
+  }
+  .roman .steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    text-align: left;
+    font-size: 1.1rem;
+  }
+  .roman .steps::before {
+    top: 1rem;
+    bottom: 1rem;
+    left: 1rem;
+    right: auto;
+    border-top: 0;
+    border-left: 3px solid var(--rule);
+  }
+  .roman .steps li {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+  }
+  .roman .steps b {
+    margin: 0;
+    text-align: center;
+  }
 }

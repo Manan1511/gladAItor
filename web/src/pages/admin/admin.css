@@ -1,9 +1,10 @@
-/* Layout of the organisers' page only. The look comes from roman.css. */
+/* Layout of the organisers' page only. The look comes from roman.css.
+   Selectors start with .roman so that they win over it whichever file the build loads last. */
 body:has(.admin) {
   margin: 0;
   background: #311e26;
 }
-.admin:not(.sheet) {
+.roman.admin:not(.sheet) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1.2rem;
@@ -13,59 +14,59 @@ body:has(.admin) {
   /* Dense, so it is set smaller than the public pages. */
   font-size: 1rem;
 }
-.admin.sheet {
+.roman.admin.sheet {
   padding-inline: max(1rem, calc((100% - 30rem) / 2));
 }
-.admin-top {
+.roman .admin-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 1rem 1.5rem;
   color: var(--light);
 }
-.admin-top h1 {
+.roman .admin-top h1 {
   margin: 0 auto 0 0;
   font: 700 2.2rem/1.1 var(--pixel);
 }
-.admin-top a {
+.roman .admin-top a {
   color: var(--light);
 }
-.admin h2 {
+.roman.admin h2 {
   font-size: 1.9rem;
 }
-.admin-columns {
+.roman .admin-columns {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr));
   align-items: start;
   gap: 1.2rem;
 }
-.admin .button {
+.roman.admin .button {
   font-size: 1.05rem;
 }
-.admin-row {
+.roman .admin-row {
   display: flex;
   flex-wrap: wrap;
   align-items: start;
   gap: 0.6rem;
 }
-.admin form.admin-row {
+.roman.admin form.admin-row {
   align-items: end;
 }
-.admin-row .field {
+.roman .admin-row .field {
   margin: 0;
 }
-.admin form.admin-row {
+.roman.admin form.admin-row {
   margin-bottom: 1.2rem;
 }
-.admin-steps,
-.admin-queue {
+.roman .admin-steps,
+.roman .admin-queue {
   display: grid;
   gap: 0.8rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.admin :is(.admin-steps, .admin-queue) li {
+.roman.admin :is(.admin-steps, .admin-queue) li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -74,36 +75,105 @@ body:has(.admin) {
   border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
-.admin-steps .button-with-reason {
+.roman .admin-steps .button-with-reason {
   width: 13rem;
 }
-.admin-steps p {
+.roman .admin-steps p {
   margin: 0;
 }
-.admin td {
+.roman.admin td {
   overflow-wrap: break-word;
 }
-.admin :is(td a, time) {
+.roman.admin :is(td a, time) {
   white-space: nowrap;
 }
-.admin td .admin-row {
-  flex-wrap: nowrap;
+@media (min-width: 70rem) {
+  .roman.admin td .admin-row {
+    flex-wrap: nowrap;
+  }
 }
-.admin .stack > .status {
+.roman.admin .stack > .status {
   justify-self: start;
 }
 /* Buttons far down the page must not fail out of sight. */
-.admin > .notice-error[role="alert"] {
+.roman.admin > .notice-error[role="alert"] {
   position: sticky;
   top: 0.5rem;
   z-index: 1;
 }
-.admin .dialog[open] {
+.roman.admin .dialog[open] {
   gap: 1rem;
 }
-.admin .dialog .button-with-reason {
+.roman.admin .dialog .button-with-reason {
   align-self: center;
 }
-.admin small {
+.roman.admin small {
   font-size: 0.85rem;
+}
+
+@media (max-width: 40rem) {
+  .roman.admin:not(.sheet) {
+    padding-inline: 0.6rem;
+  }
+  .roman .admin-top h1 {
+    flex-basis: 100%;
+  }
+  .roman.admin h2 {
+    font-size: 1.7rem;
+  }
+  .roman.admin .admin-steps li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+  .roman .admin-steps .button-with-reason {
+    width: 100%;
+  }
+}
+
+/* The tables have too many columns for a small screen: each row becomes a card of named lines. */
+@media (max-width: 60rem) {
+  .roman.admin :is(table, caption, tbody, tr, td) {
+    display: block;
+  }
+  .roman.admin tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  }
+  .roman.admin caption {
+    padding: 0.5rem 0.6rem 0;
+  }
+  .roman.admin thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .roman.admin tr {
+    padding-block: 0.5rem;
+    border-bottom: 2px solid var(--rule);
+  }
+  .roman.admin td {
+    position: relative;
+    padding: 0.25rem 0.6rem 0.25rem 7rem;
+    border: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .roman.admin td::before {
+    content: attr(data-title);
+    position: absolute;
+    left: 0.6rem;
+    font-weight: 700;
+  }
+  .roman.admin td:empty {
+    display: none;
+  }
+  /* Buttons say what they do, and need the whole width. */
+  .roman.admin td:has(.admin-row) {
+    padding-left: 0.6rem;
+  }
+  .roman.admin td:has(.admin-row)::before {
+    display: none;
+  }
 }

@@ -107,7 +107,7 @@ export function Table<Row>(props: {
         {props.rows.map((row) => (
           <tr key={props.rowKey(row)}>
             {props.columns.map((column) => (
-              <td key={column.title} class={style(column)}>
+              <td key={column.title} class={style(column)} data-title={column.title}>
                 {column.cell(row)}
               </td>
             ))}

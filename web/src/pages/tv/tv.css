@@ -1,9 +1,10 @@
-/* Layout of the big screen only. The look comes from roman.css. */
+/* Layout of the big screen only. The look comes from roman.css.
+   Selectors start with .roman so that they win over it whichever file the build loads last. */
 body:has(.tv) {
   margin: 0;
   background: #311e26;
 }
-.tv {
+.roman.tv {
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -21,116 +22,116 @@ body:has(.tv) {
   background-blend-mode: multiply;
   image-rendering: pixelated;
 }
-.tv.tv-setup {
+.roman.tv.tv-setup {
   cursor: auto;
   font-size: 1.1rem;
 }
-.tv h1 {
+.roman.tv h1 {
   margin: 0;
   font: 700 3.6em/1.1 var(--pixel);
   color: #ffe9bd;
   text-shadow: 0.08em 0.08em 0 #170b0b;
 }
-.tv .panel {
+.roman.tv .panel {
   max-width: 100%;
 }
-.tv .panel p {
+.roman.tv .panel p {
   margin: 0;
   font-size: 1.3em;
 }
-.tv caption {
+.roman.tv caption {
   font-size: 1.9em;
 }
-.tv .table-large {
+.roman.tv .table-large {
   font-size: 1.25em;
 }
-.tv .table-large :is(th, td) {
+.roman.tv .table-large :is(th, td) {
   padding: 0.35em 0.75em;
 }
-.tv :is(td, .banner) {
+.roman.tv :is(td, .banner) {
   overflow-wrap: break-word;
 }
-.tv .banner {
+.roman.tv .banner {
   min-width: 0;
   max-width: 100%;
 }
-.tv-duel {
+.roman .tv-duel {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6vw;
   width: 100%;
 }
-.tv-fighter {
+.roman .tv-fighter {
   display: grid;
   justify-items: center;
   align-content: start;
   gap: 3vh;
 }
-.tv .banner-large {
+.roman.tv .banner-large {
   font: 700 3em/1.15 var(--pixel);
 }
-.tv-fighter .weapon {
+.roman .tv-fighter .weapon {
   font-size: 1.7em;
   font-weight: 700;
   padding: 0.3em 0.7em;
   background: var(--light);
   border: 2px solid var(--ink);
 }
-.tv-fighter .weapon::before {
+.roman .tv-fighter .weapon::before {
   width: 1.4em;
   height: 1.6em;
 }
-.tv-winner,
-.tv-crown {
+.roman .tv-winner,
+.roman .tv-crown {
   margin: 0;
 }
-.tv-crown {
+.roman .tv-crown {
   font: 700 5em/1.1 var(--pixel);
   color: var(--gold);
   text-shadow: 0.06em 0.06em 0 #170b0b;
   overflow-wrap: anywhere;
 }
-.tv-crown .laurel {
+.roman.tv .tv-crown .laurel {
   color: var(--ink);
   background-color: var(--light);
   text-shadow: none;
 }
-.tv-pair {
+.roman .tv-pair {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
   align-items: center;
   gap: 2.5vw;
   width: 100%;
 }
-.tv-pair .table-large {
+.roman .tv-pair .table-large {
   font-size: 1em;
 }
 /* Four series fit under each other, or eight in small type when 16 teams qualify. */
-.tv .bracket-large {
+.roman.tv .bracket-large {
   font-size: 1.15em;
   width: 90vw;
   gap: 0.6em 1.5em;
   text-align: left;
 }
-.tv .bracket-large:has(.bracket-round:nth-child(4)) {
+.roman.tv .bracket-large:has(.bracket-round:nth-child(4)) {
   font-size: 0.68em;
 }
-.tv .bracket-large section {
+.roman.tv .bracket-large section {
   padding: 0.35em 0.7em;
 }
-.tv .bracket-large h3 {
+.roman.tv .bracket-large h3 {
   margin: 0;
   font-size: 0.9em;
 }
-.tv .bracket-large p {
+.roman.tv .bracket-large p {
   margin: 0.1em 0;
   padding: 0 0.3em;
 }
-.tv .replay-frame {
+.roman.tv .replay-frame {
   width: 100%;
 }
 /* The stand-in viewer has no look of its own. The real one replaces it. */
-.tv .viewer-stand-in {
+.roman.tv .viewer-stand-in {
   font-size: 1.6em;
   padding: 1.5em;
   color: var(--ink);
@@ -138,41 +139,41 @@ body:has(.tv) {
   border: 4px solid var(--ink);
 }
 /* Every team is on one screen, so a row is one line and long names are cut. */
-.tv:has(.tv-every-team, .bracket) {
+.roman.tv:has(.tv-every-team, .bracket) {
   gap: 2.5vh;
   padding-block: 2.5vh;
 }
-.tv:has(.tv-every-team, .bracket) h1 {
+.roman.tv:has(.tv-every-team, .bracket) h1 {
   font-size: 2.6em;
 }
-.tv-every-team {
+.roman .tv-every-team {
   width: 80vw;
 }
-.tv-every-team .table-large {
+.roman .tv-every-team .table-large {
   table-layout: fixed;
   width: 100%;
   font-size: 1em;
 }
-.tv-every-team .table-large :is(th, td) {
+.roman .tv-every-team .table-large :is(th, td) {
   height: 2em;
   padding-block: 0;
 }
-.tv-every-team th:first-child {
+.roman .tv-every-team th:first-child {
   width: 3.5em;
 }
-.tv-every-team th:not(:first-child, :nth-child(2)) {
+.roman .tv-every-team th:not(:first-child, :nth-child(2)) {
   width: 4.7em;
 }
-.tv-every-team td:nth-child(2),
-.tv .bracket-large section p > span {
+.roman .tv-every-team td:nth-child(2),
+.roman.tv .bracket-large section p > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tv-every-team .laurel {
+.roman .tv-every-team .laurel {
   font-size: 0.8em;
 }
-.tv-columns {
+.roman .tv-columns {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -180,9 +181,48 @@ body:has(.tv) {
   gap: 1vw;
   width: 100%;
 }
-.tv-columns .table-large {
+.roman .tv-columns .table-large {
   font-size: 0.95em;
 }
-.tv-columns caption {
+.roman .tv-columns caption {
   font-size: 1.2em;
+}
+
+/* An organiser may follow the stage on a phone or tablet held upright. A page that scrolls
+   can be read there; the big screen's one picture cannot. */
+@media (orientation: portrait) and (max-width: 48rem) {
+  .roman.tv {
+    overflow-y: auto;
+    justify-content: safe center;
+    cursor: auto;
+    font-size: clamp(0.8rem, 2.6vw, 1.25rem);
+  }
+  .roman.tv .tv-every-team,
+  .roman.tv .bracket-large {
+    width: 100%;
+  }
+  .roman.tv .bracket-large,
+  .roman.tv .bracket-large:has(.bracket-round:nth-child(4)) {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 1.15em;
+  }
+  /* Place, team and points: the rest leaves no room for names. */
+  .roman .tv-every-team :is(th, td):nth-child(n + 4) {
+    display: none;
+  }
+  .roman .tv-duel,
+  .roman .tv-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4vh;
+  }
+  .roman .tv-columns {
+    grid-auto-flow: row;
+    gap: 1rem;
+  }
+  .roman.tv .banner-large {
+    font-size: 2em;
+  }
+  .roman .tv-crown {
+    font-size: 2.2em;
+  }
 }

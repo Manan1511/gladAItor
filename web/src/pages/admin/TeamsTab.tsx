@@ -187,9 +187,9 @@ export function TeamsTab({ page, reload }: { page: AdminPage; reload: () => void
           }}
         >
           <p>
-            The team can no longer upload, and it disappears from the public pages and the stage.
-            Results already played are not changed, so after the lock it still takes its place in
-            the final and the bracket. You can let it back in.
+            The team can no longer upload, and it disappears from the public pages and the stage. It
+            is left out of rounds 2 and 3. If those are already played, play them again on the
+            Tournament page and its opponent goes through. You can let it back in.
           </p>
         </ConfirmDialog>
       )}

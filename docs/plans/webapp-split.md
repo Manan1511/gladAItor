@@ -164,7 +164,7 @@ A2 to A4 need no shared parts, so A is not held up while B builds them.
 | B5 | `/`: version history, own matches with timeouts, crashes and illegal moves, replays | A rejected upload shows its reason in plain words |
 | B6 | `/standings`: practice Elo, checkpoint, round 1 and the bracket, live updates | Readable on a second monitor; every reveal step looks right |
 | B7 | `BracketView`, the champion moment, and `/match?id=...` with the full viewer | Works at every reveal step without hinting at what comes next |
-| B8 | Browser tests with Playwright; screenshots at 1366 × 768, 1920 × 1080 and 3440 × 1440; keyboard, reduced motion and zoom checks | Covers **all** pages, A's included |
+| B8 | Browser tests with Playwright; screenshots at 1366 × 768, 1920 × 1080, 3440 × 1440 and 360 × 740 (phone); keyboard, reduced motion and zoom checks | Covers **all** pages, A's included |
 
 **Send the basics of B2 early**, even if plain. A5 is the first work that depends on them.
 

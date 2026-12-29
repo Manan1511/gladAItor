@@ -380,6 +380,12 @@
     top: 60%;
   }
 }
+/* Nothing to scroll or press with: the buttons above it turn the room. */
+@media (hover: none) {
+  .compass .hint {
+    display: none;
+  }
+}
 @media (max-width: 750px) {
   .compass button {
     min-width: 0;
