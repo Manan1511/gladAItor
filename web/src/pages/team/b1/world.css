@@ -154,7 +154,6 @@
 }
 .gate-actions {
   top: 63%;
-  gap: 1rem;
 }
 .world .enter {
   font: 900 clamp(1rem, 1.36vw, 1.75rem) var(--display);

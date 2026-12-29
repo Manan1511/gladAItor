@@ -303,26 +303,15 @@ function World() {
                 Artwork unavailable. Reload to retry.
               </p>
             ) : (
-              <>
-                <button
-                  class="enter"
-                  disabled={!ready}
-                  onClick={() => {
-                    setStage(reduced ? "inside" : "walking");
-                  }}
-                >
-                  {ready ? "Enter the Colosseum" : "Opening the gates…"} <Icon name="arrow" />
-                </button>
-                <button
-                  class="plate"
-                  disabled={!ready}
-                  onClick={() => {
-                    setStage("inside");
-                  }}
-                >
-                  Skip intro »
-                </button>
-              </>
+              <button
+                class="enter"
+                disabled={!ready}
+                onClick={() => {
+                  setStage(reduced ? "inside" : "walking");
+                }}
+              >
+                {ready ? "Enter the Colosseum" : "Opening the gates…"} <Icon name="arrow" />
+              </button>
             )}
           </div>
         </section>
