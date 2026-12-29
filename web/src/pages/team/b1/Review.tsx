@@ -106,7 +106,7 @@ export function World({
   const openerRef = useRef<HTMLElement | null>(null);
   const current = rooms[room] ?? rooms[0];
   const inside = stage === "inside";
-  const showGate = !inside && (!live || (session && (!signedIn || animateEntrance)));
+  const showGate = !inside && (!live || !session || !signedIn || animateEntrance);
   const ready = artStatus[entrance] === "ready" && artStatus[armoury] === "ready";
   const failed = artStatus[entrance] === "failed" || artStatus[armoury] === "failed";
   const canTurn = rooms.every(({ art }) => artStatus[art] === "ready");
