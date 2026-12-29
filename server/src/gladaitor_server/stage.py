@@ -18,7 +18,6 @@ from typing import Any, Final
 
 from .access import Viewer
 from .arena import Arena, ArenaError, Scene, Stage, match_view
-from .files import read_json, write_json
 
 JSON = dict[str, Any]
 BEAT: Final = 0.6
@@ -57,8 +56,12 @@ class Director:
         self._arena = arena
         self._clock = clock
         self._streaming: tuple[str, JSON] | None = None
-        self._live_path = arena.root / "live-stage.json"
-        saved = read_json(self._live_path) if self._live_path.exists() else None
+        self._live_path = "live-stage.json"
+        saved = (
+            arena.storage.read_json(self._live_path)
+            if arena.storage.exists(self._live_path)
+            else None
+        )
         running = arena.running
         self.live: JSON | None = saved if running and saved and saved["job"] == running.id else None
 
@@ -111,7 +114,7 @@ class Director:
             current["failures"] = data.get("failures", [])
         elif phase == "result":
             current["match"].update(result=data.get("result"), awarded=data.get("awarded"))
-        write_json(self._live_path, current)
+        self._arena.storage.write_json(self._live_path, current)
         self.live = current
         if phase != "turn":
             self._arena.save("public")
@@ -125,7 +128,7 @@ class Director:
         if live["verdict"] is not None or (verdict == "win" and not live["offered"]):
             raise ArenaError(409, "that decision is no longer available")
         decided = {**live, "verdict": verdict}
-        write_json(self._live_path, decided)
+        self._arena.storage.write_json(self._live_path, decided)
         self.live = decided
         self._arena.save("public")
 
@@ -135,7 +138,7 @@ class Director:
         if not job.live or (self.live and self.live["job"] != job_id):
             return
         self.live = None
-        self._live_path.unlink(missing_ok=True)
+        self._arena.storage.delete(self._live_path)
         self._stage.auto = None
         self._show("champion" if job.kind == "bracket" and job.state == "done" else "standings")
 
@@ -477,7 +480,8 @@ class Director:
             raise ArenaError(404, "this match is not on stage")
         if self._streaming is None or self._streaming[0] != match_id:
             path = self._arena.replay_path(Viewer("admin"), match_id)
-            self._streaming = match_id, json.loads(gzip.decompress(path.read_bytes()))
+            key = path.relative_to(self._arena.root).as_posix()
+            self._streaming = match_id, json.loads(gzip.decompress(self._arena.storage.read(key)))
         replay = self._streaming[1]
         played = self._elapsed() if stage.scene == "match" else 0.0
         shown = math.ceil((played + AHEAD * stage.speed) / BEAT)

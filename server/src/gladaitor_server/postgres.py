@@ -6,6 +6,7 @@ being migrated. A transaction locks the event row before any event data is chang
 
 from __future__ import annotations
 
+import json
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -83,6 +84,57 @@ class EventTransaction:
             (self.event_id, key),
         ).fetchone()
         return bytes(row[0]) if row is not None else None
+
+
+class PostgresEventFiles:
+    """The event's JSON documents and binary objects inside one transaction."""
+
+    def __init__(self, transaction: EventTransaction) -> None:
+        """Load the event snapshot after its database row is locked."""
+        self._tx = transaction
+        _, snapshot = transaction.state()
+        self._documents: dict[str, Any] = snapshot.get("documents", {})
+        self._dirty = False
+
+    def exists(self, name: str) -> bool:
+        """Check for an event document or object."""
+        return name in self._documents or self._tx.get_object(name) is not None
+
+    def read(self, name: str) -> bytes:
+        """Read a binary object or JSON document."""
+        if name in self._documents:
+            return json.dumps(self._documents[name], separators=(",", ":")).encode()
+        body = self._tx.get_object(name)
+        if body is None:
+            raise FileNotFoundError(name)
+        return body
+
+    def write(self, name: str, data: bytes) -> None:
+        """Write a binary object within the current transaction."""
+        if name in self._documents:
+            raise ValueError("cannot replace a JSON document with a binary object")
+        self._tx.put_object(name, data)
+
+    def delete(self, name: str) -> None:
+        """Remove a JSON document if present."""
+        if name in self._documents:
+            del self._documents[name]
+            self._dirty = True
+
+    def read_json(self, name: str) -> Any:
+        """Read an independent copy of a JSON document."""
+        return json.loads(self.read(name))
+
+    def write_json(self, name: str, value: object) -> None:
+        """Replace a JSON document in the event snapshot."""
+        self._documents[name] = json.loads(json.dumps(value))
+        self._dirty = True
+
+    def flush(self) -> None:
+        """Persist the modified snapshot in the current transaction."""
+        if self._dirty:
+            self._tx.save({"documents": self._documents})
+            self._dirty = False
 
 
 class PostgresStore:

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from .access import Viewer, new_join_code, normalise_code, same_secret
-from .files import read_json, write_bytes, write_json
+from .files import EventFiles, FileStore
 from .live import Hub
 from .reveal import ROUND_ONE, Revealed, Step, reveal, steps
 
@@ -170,15 +170,15 @@ def _now() -> str:
 class Arena:
     """The server's copy of the event."""
 
-    def __init__(self, root: Path, hub: Hub) -> None:
+    def __init__(self, root: Path, hub: Hub, storage: EventFiles | None = None) -> None:
         """Load the state saved under ``root``."""
         self.root = root
+        self.storage = storage if storage is not None else FileStore(root)
         self.hub = hub
         self.host = HostStatus()
         self.state = State()
-        saved = root / "state.json"
-        if saved.exists():
-            raw = read_json(saved)
+        if self.storage.exists("state.json"):
+            raw = self.storage.read_json("state.json")
             self.state = State(
                 teams={n: Team(**t) for n, t in raw.pop("teams").items()},
                 uploads={i: Upload(**u) for i, u in raw.pop("uploads").items()},
@@ -189,9 +189,9 @@ class Arena:
         self.runs: dict[str, dict[str, Any]] = {}
         self._index: dict[str, tuple[JSON, JSON]] = {}
         for job in self.state.jobs:
-            path = root / "runs" / f"{job.id}.json"
-            if job.state == "done" and path.exists():
-                self._add_run(read_json(path))
+            path = f"runs/{job.id}.json"
+            if job.state == "done" and self.storage.exists(path):
+                self._add_run(self.storage.read_json(path))
 
     def _add_run(self, run: JSON) -> None:
         self.runs[run["job"]] = run
@@ -199,7 +199,7 @@ class Arena:
 
     def save(self, *audiences: str) -> None:
         """Write the state, then tell organisers and ``audiences`` that something changed."""
-        write_json(self.root / "state.json", asdict(self.state))
+        self.storage.write_json("state.json", asdict(self.state))
         self.hub.publish({"admin", *audiences})
 
     # ------------------------------------------------------------ teams
@@ -268,7 +268,7 @@ class Arena:
             raise ArenaError(422, "that file is not a ZIP")
         digest = hashlib.sha256(data).hexdigest()
         upload = Upload(secrets.token_hex(8), name, _now(), digest, len(data))
-        write_bytes(self._stored(upload.id), data)
+        self.storage.write(f"uploads/{upload.id}.zip", data)
         self.state.uploads[upload.id] = upload
         self._queue("submit", team=name, upload=upload.id)
         self.save(f"team:{name}")
@@ -286,6 +286,10 @@ class Arena:
 
     def _stored(self, upload_id: str) -> Path:
         return self.root / "uploads" / f"{upload_id}.zip"
+
+    def file_bytes(self, path: Path) -> bytes:
+        """Read a validated event file from its configured storage."""
+        return self.storage.read(path.relative_to(self.root).as_posix())
 
     # ------------------------------------------------------------ queue
 
@@ -507,7 +511,7 @@ class Arena:
         if not REPLAY_NAME.fullmatch(name) or not data.startswith(b"\x1f\x8b"):
             raise ArenaError(422, "not a replay")
         if job.state == "running":
-            write_bytes(self.root / "replays" / job.id / name, data)
+            self.storage.write(f"replays/{job.id}/{name}", data)
 
     def finish(self, job_id: str, outcome: dict[str, Any]) -> None:
         """Record a job's outcome. A repeated report is accepted and ignored."""
@@ -575,7 +579,7 @@ class Arena:
             "bracket": result.get("bracket"),
             "matches": matches,
         }
-        write_json(self.root / "runs" / f"{job.id}.json", run)
+        self.storage.write_json(f"runs/{job.id}.json", run)
         self._add_run(run)
         if kind in ("practice", "checkpoint"):
             self.state.elo = result["ratings"]

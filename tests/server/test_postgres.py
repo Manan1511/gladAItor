@@ -13,7 +13,9 @@ from fastapi.testclient import TestClient
 
 from gladaitor_server.access import PUBLIC, Viewer
 from gladaitor_server.app import COOKIE, create_app
-from gladaitor_server.postgres import PostgresSessions, PostgresStore
+from gladaitor_server.arena import Arena
+from gladaitor_server.live import Hub
+from gladaitor_server.postgres import PostgresEventFiles, PostgresSessions, PostgresStore
 from gladaitor_server.settings import Settings
 
 DATABASE_URL = os.environ.get("GLADAITOR_TEST_DATABASE_URL")
@@ -39,6 +41,25 @@ def test_state_and_object_roll_back_together():
     with pytest.raises(RollbackError), store.transaction(event) as tx:
         assert tx.state() == (0, {})
         assert tx.get_object("upload") is None
+        raise RollbackError
+
+
+def test_arena_state_and_objects_use_transaction_storage(tmp_path):
+    store = PostgresStore(DATABASE_URL)
+    event = "test-" + uuid.uuid4().hex
+    with pytest.raises(RollbackError), store.transaction(event) as tx:
+        files = PostgresEventFiles(tx)
+        arena = Arena(tmp_path, Hub(), storage=files)
+        arena.create_team("red")
+        files.write("uploads/test.zip", b"test bytes")
+        files.flush()
+        reopened = Arena(tmp_path, Hub(), storage=PostgresEventFiles(tx))
+        assert "red" in reopened.state.teams
+        assert reopened.storage.read("uploads/test.zip") == b"test bytes"
+        raise RollbackError
+    with pytest.raises(RollbackError), store.transaction(event) as tx:
+        assert tx.state() == (0, {})
+        assert tx.get_object("uploads/test.zip") is None
         raise RollbackError
 
 

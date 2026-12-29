@@ -394,7 +394,9 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
 
     @app.get("/api/matches/{match_id}/replay")
     async def replay(match_id: str, who: Asking) -> Response:
-        return FileResponse(arena.replay_path(who, match_id), media_type="application/gzip")
+        return Response(
+            arena.file_bytes(arena.replay_path(who, match_id)), media_type="application/gzip"
+        )
 
     @app.get("/api/events")
     async def events(who: Asking) -> Response:
@@ -518,7 +520,11 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
     @app.get("/api/admin/uploads/{upload_id}", dependencies=admins)
     async def submitted_code(upload_id: str) -> Response:
         path = arena.upload_path(upload_id)
-        return FileResponse(path, media_type="application/zip", filename=path.name)
+        return Response(
+            arena.file_bytes(path),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{path.name}"'},
+        )
 
     # ------------------------------------------------------------ match machine
 
@@ -542,7 +548,9 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
 
     @app.get("/api/host/uploads/{upload_id}", dependencies=hosts)
     async def host_upload(upload_id: str) -> Response:
-        return FileResponse(arena.upload_path(upload_id), media_type="application/zip")
+        return Response(
+            arena.file_bytes(arena.upload_path(upload_id)), media_type="application/zip"
+        )
 
     @app.post("/api/host/jobs/{job_id}/progress", dependencies=hosts)
     async def progress(job_id: str, request: Request) -> dict[str, bool]:
