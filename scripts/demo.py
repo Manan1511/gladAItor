@@ -1,7 +1,8 @@
 """Serve the web app's API with made-up data, for building the pages.
 
     uv run python scripts/demo.py               # uploads open, one checkpoint played
-    uv run python scripts/demo.py --reveal 7    # event over, seven reveal steps shown
+    uv run python scripts/demo.py --reveal 0    # everything is played, nothing is shown yet
+    uv run python scripts/demo.py --reveal 24   # round one has been shown: next is the draw
 
 It prints the sign-ins. Everything lives in a temporary folder and is gone when it stops.
 The replays are the engine's golden ones, so weapons and results match what you see.
@@ -24,11 +25,13 @@ from typing import Any
 
 import uvicorn
 
+from gladaitor_engine import MatchResult
 from gladaitor_host.work import describe
+from gladaitor_runner.event import ROUNDS, health_left
 from gladaitor_runner.ratings import Ratings
+from gladaitor_runner.tournament import draw_pairings
 from gladaitor_server.app import create_app
 from gladaitor_server.arena import Arena
-from gladaitor_server.reveal import SERIES, step_count
 from gladaitor_server.settings import Settings
 
 JSON = dict[str, Any]
@@ -98,6 +101,8 @@ class Demo:
         assert job is not None
         matches = []
         for number, game in enumerate(games or [], 1):
+            if game["result"]:
+                game["health_left"] = health_left(MatchResult.from_json(game["result"]))
             if (data := game.pop("data", None)) is not None:
                 game["replay"] = f"match-{number:04}.json.gz"
                 self.arena.save_replay(job.id, game["replay"], data)
@@ -118,51 +123,53 @@ class Demo:
         games.append({"A": team, "B": others[0], "result": None, "failures": [failure]})
         self.run(games)
 
-    def round_robin(self, kind: str, repetitions: int) -> list[str]:
+    def round_robin(self, kind: str) -> list[str]:
         teams = sorted({u.team for u in self.arena.state.uploads.values() if u.version})
         self.arena.request(kind)
-        rows = {
-            t: {"team": t, "points": 0.0}
-            | dict.fromkeys(("wins", "losses", "draws", "failed", "double_forfeits"), 0)
-            for t in teams
-        }
-        games = []
-        for number in range(repetitions):
-            for a, b in combinations(teams, 2):
-                game = self.game(a, b) if self.random.random() < 0.5 else self.game(b, a)
-                if number == 0 and (a, b) == (teams[0], teams[1]):
-                    game = self.tied(a, b)
-                winner = game["result"]["winner"]
-                for side in "AB":
-                    row = rows[game[side]]
-                    row["draws" if winner is None else "wins" if winner == side else "losses"] += 1
-                    row["points"] += 0.5 if winner is None else float(winner == side)
-                games.append(game)
-        table = sorted(rows.values(), key=lambda r: (-r["points"], -r["wins"], r["team"]))
+        pairs = list(combinations(range(len(teams)), 2)) * 2
+        if kind == "round_one":
+            pairs = draw_pairings(len(teams), 6, seed=5)
+        games = [self.game(teams[a], teams[b]) for a, b in pairs]
+        games[1] = self.tied(games[1]["A"], games[1]["B"])
+        counts = ("health", "wins", "losses", "draws", "failed", "double_forfeits")
+        rows = {t: {"team": t, "points": 0.0} | dict.fromkeys(counts, 0) for t in teams}
+        for game in games:
+            left = health_left(MatchResult.from_json(game["result"]))
+            winner = game["result"]["winner"]
+            for side, health in zip("AB", left, strict=True):
+                row = rows[game[side]]
+                row["draws" if winner is None else "wins" if winner == side else "losses"] += 1
+                row["points"] += 0.5 if winner is None else float(winner == side)
+                row["health"] += health
+        table = sorted(rows.values(), key=lambda r: (-r["points"], -r["health"], r["team"]))
         for rank, row in enumerate(table, 1):
             row["rank"] = rank
         self.run(games, standings=table)
         return [row["team"] for row in table]
 
-    def bracket(self, seeds: list[str]) -> None:
+    def bracket(self, teams: list[str]) -> None:
         self.arena.request("bracket")
+        left = self.random.sample(teams, len(teams))
         games: list[JSON] = []
-        series: JSON = {}
-        for name in SERIES:
-            if name == "final":
-                high, low = sorted((s["winner"] for s in series.values()), key=seeds.index)
-            else:
-                high, low = (seeds[0], seeds[3]) if name == "semi-1" else (seeds[1], seeds[2])
-            wins = {high: 0, low: 0}
-            if name == "semi-2":  # a tie, played again
-                games.append(self.tied(high, low) | {"series": name})
-            while max(wins.values()) < 2:
-                game = self.game(*((high, low) if sum(wins.values()) % 2 == 0 else (low, high)))
-                wins[game[game["result"]["winner"]]] += 1
-                games.append(game | {"series": name})
-            winner = max(wins, key=lambda t: wins[t])
-            series[name] = {"high": high, "low": low, "wins": wins, "winner": winner}
-        self.run(games, bracket={"champion": series["final"]["winner"], "series": series})
+        series: list[JSON] = []
+        while len(left) > 1:
+            name, winners = ROUNDS[len(left)], []
+            for number, pair in enumerate(zip(left[::2], left[1::2], strict=True), 1):
+                key = name if len(left) == 2 else f"{name}-{number}"
+                wins = dict.fromkeys(pair, 0)
+                if key == "semi-2":  # a tie, played again
+                    games.append(self.tied(*pair) | {"series": key})
+                while max(wins.values()) < 2:
+                    game = self.game(*(pair if sum(wins.values()) % 2 == 0 else pair[::-1]))
+                    wins[game[game["result"]["winner"]]] += 1
+                    games.append(game | {"series": key})
+                winners.append(max(wins, key=lambda t: wins[t]))
+                series.append(
+                    {"id": key, "round": name, "teams": list(pair), "wins": wins}
+                    | {"winner": winners[-1], "decided_by": "wins"}
+                )
+            left = winners
+        self.run(games, bracket={"champion": left[0], "series": series})
 
     def fill(self, reveal: int | None) -> None:
         """Play the whole event, or stop in the middle of the hackathon."""
@@ -173,7 +180,7 @@ class Demo:
             self.submit(team, 1)
         for team in early:
             self.practice(team)
-        self.round_robin("checkpoint", 2)
+        self.round_robin("checkpoint")
         self.upload("Crixus", 2)
         self.run(
             status="rejected",
@@ -184,7 +191,7 @@ class Demo:
             self.submit("Late-Comers", 1)
             self.arena.request("lock")
             self.run()
-            self.bracket(self.round_robin("final", 4)[:4])
+            self.bracket(self.round_robin("round_one"))
             self.arena.state.revealed = reveal
             return
         for team, version in (("Maximus", 2), ("Spartacus", 2)):
@@ -219,12 +226,8 @@ def main() -> None:
         print(f"\nOrganisers: {PASSWORD}\n\n{'Team':42}Join code")
         for team in arena.state.teams.values():
             print(f"{team.name:42}{team.code}")
-        runs = (
-            next((r for r in arena.runs.values() if r["kind"] == k), None)
-            for k in ("final", "bracket")
-        )
         if args.reveal is not None:
-            print(f"\nReveal step {args.reveal} of {step_count(*runs)}")
+            print(f"\nReveal step {args.reveal} of {arena.reveal_page()['total']}")
         print()
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 

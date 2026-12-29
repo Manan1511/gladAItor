@@ -17,7 +17,6 @@ from gladaitor_server.access import Limiter, Viewer
 from gladaitor_server.app import COOKIE, PAGES, create_app
 from gladaitor_server.arena import MAX_UNCHECKED, TEAM_NAME
 from gladaitor_server.live import Hub
-from gladaitor_server.reveal import step_count
 from gladaitor_server.settings import Settings, SettingsError, from_environment
 
 PASSWORD = "correct horse battery"
@@ -102,6 +101,13 @@ class Site:
 @pytest.fixture
 def site(tmp_path):
     return Site(tmp_path)
+
+
+def series(name, teams, winner, decided_by="wins"):
+    """One series of a bracket, as the match machine reports it."""
+    kind = name.split("-")[0]
+    done = {"wins": {}, "winner": winner, "decided_by": decided_by}
+    return {"id": name, "round": kind, "teams": list(teams), **done}
 
 
 def table(*teams):
@@ -313,7 +319,7 @@ def test_dropping_the_lock_opens_submissions_again(site):
 
 
 def test_tournament_steps_only_run_in_order(site):
-    for kind in ("checkpoint", "final", "bracket", "clear_lock"):
+    for kind in ("checkpoint", "round_one", "bracket", "clear_lock"):
         assert site.control(kind).status_code == 409, kind
     assert site.control("nonsense").status_code == 422
     assert site.control("lock").status_code == 201
@@ -381,7 +387,7 @@ def test_practice_is_private_to_the_two_teams(site):
     assert site.public.get("/api/matches/..%2Fstate/replay").status_code == 404
 
 
-def test_final_and_bracket_results_never_reach_the_public(site):
+def test_tournament_results_never_reach_the_public(site):
     browsers = {n: site.team(n) for n in ("red", "blue", "green", "gold")}
     for name, browser in browsers.items():
         site.upload(browser, name)
@@ -389,22 +395,32 @@ def test_final_and_bracket_results_never_reach_the_public(site):
     site.control("lock")
     site.finish(site.next_job())
     before = site.public.get("/api/standings").json()
-    site.control("final")
+    site.control("round_one")
     ratings = [{"name": "red", "elo": 9999}]
-    site.run_games("final", ("red", "blue"), standings=table("red"), ratings=ratings)
+    everyone = table("red", "blue", "green", "gold")
+    site.run_games("round_one", ("red", "blue"), standings=everyone, ratings=ratings)
     site.control("bracket")
-    site.run_games("bracket", ("red", "gold"), bracket={"champion": "gold-secret"})
+    summary = {"champion": "gold", "series": [series("final", ("red", "gold"), "gold")]}
+    job = site.next_job()
+    game = {"A": "red", "B": "gold", "series": "final", "replay": "g.json.gz"}
+    site.finish(job, {"matches": [game | {"result": {"winner": "B"}}], "bracket": summary})
 
-    assert site.public.get("/api/standings").json() == before  # Elo included
+    page = site.public.get("/api/standings").json()
+    table_now = page.pop("round_one")
+    assert before.pop("round_one") is None
+    assert page == before  # Elo included
+    assert (table_now["played"], table_now["total"]) == (0, 1)
+    assert [row["team"] for row in table_now["standings"]] == ["blue", "gold", "green", "red"]
+    assert {(row["rank"], row["points"]) for row in table_now["standings"]} == {(1, 0)}
     secret = [m["id"] for m in site.admin.get("/api/admin/matches").json()]
     assert len(secret) == 2
     for browser in (site.public, *browsers.values()):
         for match in secret:
             assert browser.get(f"/api/matches/{match}").status_code == 404
             assert browser.get(f"/api/matches/{match}/replay").status_code == 404
-        assert browser.get("/api/runs/final/matches").json() == []
+        assert browser.get("/api/runs/round_one/matches").json() == []
     pages = json.dumps([b.get("/api/team").json() for b in browsers.values()])
-    assert "gold-secret" not in pages and "final" not in pages
+    assert "round_one" not in pages and "bracket" not in pages
     assert site.admin.get(f"/api/matches/{secret[0]}/replay").status_code == 200
 
 
@@ -413,83 +429,211 @@ def test_final_and_bracket_results_never_reach_the_public(site):
 FIVE = ("one", "two", "three", "four", "five")
 
 
+ROUND_ONE = [
+    ("one", "two", "A", (50, 0)),
+    ("three", "four", "A", (40, 0)),
+    ("five", "one", None, (0, 0)),
+    ("two", "three", "B", (0, 30)),
+    ("four", "five", "tie", (20, 20)),
+]
+BRACKET = [
+    ("semi-1", "one", "four", "A"),
+    ("semi-1", "four", "one", "B"),
+    ("semi-2", "two", "three", None),
+    ("semi-2", "two", "three", "B"),
+    ("semi-2", "three", "two", "A"),
+    ("final", "one", "three", "A"),
+    ("final", "three", "one", "B"),
+]
+DRAW = 5
+"""The step before the bracket: all of round one has been shown."""
+
+
+def play_bracket(site, played, summary):
+    """Report a bracket. Games in it before keep their replay names."""
+    job = site.next_job()
+    assert job["kind"] == "bracket"
+    matches = [
+        {"A": a, "B": b, "series": s, "result": {"winner": w}, "replay": f"{s}{a}{b}{w}.json.gz"}
+        for s, a, b, w in played
+    ]
+    aborted = {"A": "two", "B": "three", "series": "semi-2", "result": None}
+    matches.insert(2, aborted)
+    site.finish(job, {"matches": matches, "bracket": summary})
+    return job
+
+
 def finished_event(site):
-    """Five teams, a final, and a bracket with a tied game: 'one' beats 'three'."""
+    """Five teams, round one, and a bracket with a tied game: 'one' beats 'three'."""
     for name in FIVE:
         site.upload(site.team(name), name)
         site.run_submit()
     site.control("lock")
     site.finish(site.next_job())
-    site.control("final")
-    site.run_games("final", ("one", "two"), standings=table(*FIVE))
-    site.control("bracket")
-    job = site.next_job()
-    played = [
-        ("semi-1", "one", "four", "A"),
-        ("semi-1", "four", "one", "B"),
-        ("semi-2", "two", "three", None),
-        ("semi-2", "two", "three", "B"),
-        ("semi-2", "three", "two", "A"),
-        ("final", "one", "three", "A"),
-        ("final", "three", "one", "B"),
-    ]
+    site.control("round_one")
     matches = [
-        {"A": a, "B": b, "series": s, "result": {"winner": w}, "replay": f"g{n}.json.gz"}
-        for n, (s, a, b, w) in enumerate(played)
+        {"A": a, "B": b, "result": {"winner": None if won == "tie" else won}}
+        | {"replay": f"r{n}.json.gz", "health_left": health}
+        for n, (a, b, won, health) in enumerate(ROUND_ONE)
     ]
-    matches.insert(2, {"A": "two", "B": "three", "series": "semi-2", "result": None})  # aborted
-    series = {
-        "semi-1": {"high": "one", "low": "four", "wins": {}, "winner": "one"},
-        "semi-2": {"high": "two", "low": "three", "wins": {}, "winner": "three"},
-        "final": {"high": "one", "low": "three", "wins": {}, "winner": "one"},
+    matches[2] = {"A": "five", "B": "one", "result": None}  # aborted
+    standings = table("three", "one", "four", "five", "two")
+    site.finish(site.next_job(), {"matches": matches, "standings": standings, "ratings": []})
+    site.control("bracket")
+    summary = {
+        "champion": "one",
+        "series": [
+            series("semi-1", ("one", "four"), "one"),
+            series("semi-2", ("two", "three"), "three"),
+            series("final", ("one", "three"), "one"),
+        ],
     }
-    site.finish(job, {"matches": matches, "bracket": {"champion": "one", "series": series}})
+    play_bracket(site, BRACKET, summary)
+
+
+def bracket_of(site):
+    """The public bracket, by series."""
+    page = site.public.get("/api/standings").json()["bracket"]
+    return {s["id"]: s for s in page["series"]} if page else {}
 
 
 def test_each_reveal_step_shows_one_more_thing(site):
     finished_event(site)
-    runs = {kind: site.arena.latest(kind) for kind in ("final", "bracket")}
-    assert step_count(*runs.values()) == 5 + 7
-    shown = []
-    for step in range(13):
+    games_played = site.arena.latest("bracket")["matches"]
+    total = DRAW + 1 + len(games_played)
+    assert site.arena.reveal_page()["total"] == total
+    order = [m["id"] for m in games_played]
+    for step in range(total + 1):
         site.arena.state.revealed = step
         page = site.public.get("/api/standings").json()
-        places = [row["rank"] for row in (page["final"] or {"standings": []})["standings"]]
-        series = (page["bracket"] or {"series": {}})["series"]
-        games = [m for s in series.values() for m in s["games"]]
-        shown.append((places, len(games)))
+        assert page["round_one"]["played"] == min(step, DRAW)
+        shown = site.public.get("/api/runs/round_one/matches").json()
+        assert len(shown) == min(step, DRAW)
+        assert (page["bracket"] is None) == (step <= DRAW)
+        parts = bracket_of(site)
+        public = {m["id"] for s in parts.values() for m in s["games"]}
         # Nothing public hints at a result that has not been shown.
-        assert (page["bracket"] is None) == (step < 5)
-        assert bool(site.public.get("/api/runs/final/matches").json()) == (step >= 5)
-        public = {m["id"] for m in games}
-        for match in runs["bracket"]["matches"]:
-            answer = site.public.get(f"/api/matches/{match['id']}")
-            assert answer.is_success == (match["id"] in public)
-        if step >= 5:
-            assert series["semi-1"]["winner"] == ("one" if step >= 7 else None)
-            assert series["semi-2"]["winner"] == ("three" if step >= 10 else None)
-            assert series["final"]["high"] == ("one" if step >= 7 else None)
-            assert series["final"]["low"] == ("three" if step >= 10 else None)
-            assert page["bracket"]["champion"] == ("one" if step == 12 else None)
-    assert [p for p, _ in shown[:6]] == [[], [5], [4, 5], [3, 4, 5], [2, 3, 4, 5], [1, 2, 3, 4, 5]]
-    assert [n for _, n in shown] == [0] * 6 + [1, 2, 3, 4, 5, 6, 7]
+        assert public == set(order[: max(step - DRAW - 1, 0)])
+        for match in order:
+            answer = site.public.get(f"/api/matches/{match}")
+            assert answer.is_success == (match in public)
+        if step > DRAW:
+            games = step - DRAW - 1
+            assert parts["semi-1"]["winner"] == ("one" if games >= 2 else None)
+            assert parts["semi-2"]["winner"] == ("three" if games >= 6 else None)
+            finalists = ["one" if games >= 2 else None, "three" if games >= 6 else None]
+            assert parts["final"]["teams"] == finalists
+            assert page["bracket"]["champion"] == ("one" if games == 8 else None)
+
+
+def test_standings_grow_with_each_match_shown(site):
+    finished_event(site)
+
+    def rows(step):
+        site.arena.state.revealed = step
+        page = site.public.get("/api/standings").json()["round_one"]
+        return [(r["rank"], r["team"], r["points"], r["health"]) for r in page["standings"]]
+
+    assert rows(0) == [(1, team, 0, 0) for team in sorted(FIVE)]  # all equal at the start
+    assert rows(1) == [
+        (1, "one", 1, 50),
+        *((2, team, 0, 0) for team in ("five", "four", "three", "two")),
+    ]
+    assert rows(4)[:2] == [(1, "three", 2, 70), (2, "one", 1, 50)]
+    # The match machine has the last word between equals, once nothing is left to give away.
+    assert rows(5)[2:] == [(3, "four", 0.5, 20), (4, "five", 0.5, 20), (5, "two", 0, 0)]
+
+
+def test_a_winner_of_one_round_does_not_show_up_two_rounds_later(site):
+    finished_event(site)
+    run = site.arena.latest("bracket")
+    run["matches"] = [m | {"series": "quarter-1"} for m in run["matches"][:1]]
+    run["bracket"]["series"] = [
+        series("quarter-1", ("one", "four"), "one"),
+        series("semi-1", ("one", "two"), "one"),
+        series("final", ("one", "three"), "one"),
+    ]
+    run["matches"].append(run["matches"][0] | {"id": "later", "series": "semi-1"})
+    site.arena.state.revealed = DRAW + 2
+    parts = bracket_of(site)
+    assert parts["semi-1"]["teams"][0] == "one"
+    assert parts["final"]["teams"] == [None, None]
 
 
 def test_a_tied_game_counts_for_nobody(site):
     finished_event(site)
-    site.arena.state.revealed = 5 + 3
-    semi = site.public.get("/api/standings").json()["bracket"]["series"]["semi-2"]
+    site.arena.state.revealed = DRAW + 1 + 4
+    semi = bracket_of(site)["semi-2"]
     assert semi["wins"] == {"two": 0, "three": 0}
-    assert len(semi["games"]) == 1
+    assert len(semi["games"]) == 2  # one of them aborted
+
+
+def disqualify(site, team, out=True):
+    url = f"/api/admin/teams/{team}/disqualify"
+    assert site.admin.post(url, json={"disqualified": out}).is_success
 
 
 def test_a_disqualified_team_leaves_the_revealed_results(site):
     finished_event(site)
-    site.arena.state.revealed = 12
-    site.admin.post("/api/admin/teams/three/disqualify", json={"disqualified": True})
+    site.arena.state.revealed = DRAW + 9
+    disqualify(site, "three")
     page = site.public.get("/api/standings").json()
     assert "three" not in json.dumps(page)
     assert page["bracket"]["champion"] == "one"
+    assert [row["rank"] for row in page["round_one"]["standings"]] == [1, 2, 3, 4]
+
+
+def test_disqualified_teams_are_left_out_of_the_rounds_that_follow(site):
+    for name in FIVE:
+        site.upload(site.team(name), name)
+        site.run_submit()
+    site.control("lock")
+    site.finish(site.next_job())
+    disqualify(site, "five")
+    site.control("round_one")
+    assert site.next_job()["exclude"] == ["five"]
+
+
+def test_after_a_disqualification_the_bracket_is_played_again(site):
+    finished_event(site)
+    site.arena.state.revealed = DRAW + 1 + 2  # the first semi-final has been shown
+    shown = {m["id"] for m in bracket_of(site)["semi-1"]["games"]}
+    assert site.control("bracket").status_code == 409  # already done
+    disqualify(site, "two")  # lost anyway
+    assert site.control("bracket").status_code == 409
+    disqualify(site, "two", out=False)
+    disqualify(site, "three")
+    reveal = site.admin.get("/api/admin").json()["reveal"]
+    assert "play the bracket again" in reveal["refusal"]
+    assert site.arena.state.revealed == DRAW + 3
+
+    assert site.control("bracket").is_success
+    summary = {
+        "champion": "two",
+        "series": [
+            series("semi-1", ("one", "four"), "one"),
+            series("semi-2", ("two", "three"), "two", "walkover"),
+            series("final", ("one", "two"), "two"),
+        ],
+    }
+    games = [*BRACKET[:2], ("final", "one", "two", "B"), ("final", "two", "one", "A")]
+    job = site.next_job()
+    assert job["exclude"] == ["three"]
+    matches = [
+        {"A": a, "B": b, "series": s, "result": {"winner": w}, "replay": f"{s}{a}{b}{w}.json.gz"}
+        for s, a, b, w in games
+    ]
+    site.finish(job, {"matches": matches, "bracket": summary})
+
+    assert site.arena.state.revealed == DRAW + 3
+    parts = bracket_of(site)
+    assert {m["id"] for m in parts["semi-1"]["games"]} == shown
+    assert (parts["semi-2"]["winner"], parts["semi-2"]["decided_by"]) == ("two", "walkover")
+    assert parts["final"]["teams"] == ["one", "two"] and parts["final"]["winner"] is None
+    listed = [m for m in site.admin.get("/api/admin/matches").json() if m["kind"] == "bracket"]
+    assert len(listed) == 4
+    assert site.arena.reveal_page()["next"] == "one against two"
+    assert site.control("bracket").status_code == 409
 
 
 def test_a_match_page_shows_bot_health_only_to_its_own_team(site):

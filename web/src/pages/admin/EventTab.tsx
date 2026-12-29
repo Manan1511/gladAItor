@@ -5,7 +5,10 @@ import { useAction } from "./action";
 import { JOB_NAMES, When, duration } from "./words";
 
 const STEPS: { kind: ControlKind; what: string; warning?: string }[] = [
-  { kind: "checkpoint", what: "Every accepted bot plays every other. Can be run again." },
+  {
+    kind: "checkpoint",
+    what: "Practice standings: every accepted bot plays every other. Does not count. Can be run again.",
+  },
   {
     kind: "lock",
     what: "Closes submissions.",
@@ -13,14 +16,15 @@ const STEPS: { kind: ControlKind; what: string; warning?: string }[] = [
       "Teams can upload nothing more from this moment. Uploads that already arrived are still checked.",
   },
   {
-    kind: "final",
-    what: "The final round robin. Results stay secret.",
-    warning: "The final can be played only once, and it can take over an hour.",
+    kind: "round_one",
+    what: "Every bot plays 6 random opponents. Results stay secret until they are shown.",
+    warning: "Round 1 can be played only once.",
   },
   {
     kind: "bracket",
-    what: "Semi-finals and final between the top 4. Results stay secret.",
-    warning: "The bracket can be played only once. Do not stop the match machine while it runs.",
+    what: "The best 8 are drawn at random: knockouts, semi-finals, final. Results stay secret.",
+    warning:
+      "Disqualify any team that must not take part before you go on. If one is disqualified later, this can be played again: its opponent goes through.",
   },
 ];
 const CLEAR_LOCK =

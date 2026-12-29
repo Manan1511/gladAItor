@@ -22,7 +22,9 @@ BEAT: Final = 0.6
 INTRO: Final = 6.0
 HOLD: Final = 2.5
 """Seconds the arena stays in view after the last turn."""
-RESULT: Final = 10.0
+RESULT: Final = 6.0
+BREAK: Final = 5.0
+"""Seconds the standings or the bracket stay up while a round plays on by itself."""
 MIN_SPEED: Final = 0.25
 MAX_SPEED: Final = 8.0
 MAX_PLAYLIST: Final = 50
@@ -74,13 +76,17 @@ class Director:
     def _left(self) -> float | None:
         """Seconds until the scene ends by itself, or ``None`` if it does not."""
         stage = self._stage
-        if stage.match is None or not stage.playing:
+        if not stage.playing:
             return None
-        lengths = {
-            "intro": INTRO,
-            "match": self._match_seconds(stage.match),
-            "result": RESULT,
-        }
+        lengths: dict[Scene, float] = {}
+        if stage.match is not None:
+            lengths = {
+                "intro": INTRO,
+                "match": self._match_seconds(stage.match),
+                "result": RESULT,
+            }
+        elif stage.auto is not None:
+            lengths = {"standings": BREAK, "bracket": BREAK}
         if stage.scene not in lengths:
             return None
         return max(lengths[stage.scene] - self._elapsed(), 0.0) / self._rate()
@@ -89,14 +95,16 @@ class Director:
         """Move on if the scene is over, or if its match may no longer be shown."""
         stage = self._stage
         if stage.match is not None and self._arena.has_hidden_team(stage.match):
-            self._drop_match()
+            self._after_result()
         elif self._left() == 0:
             if stage.scene == "intro":
                 self._show("match")
             elif stage.scene == "match":
                 self._end_match()
-            else:
+            elif stage.scene == "result":
                 self._after_result()
+            else:
+                self._play_on()
 
     # ------------------------------------------------------------ scenes
 
@@ -115,28 +123,46 @@ class Director:
     def _end_match(self) -> None:
         """Release the match on stage and show its result."""
         arena, ended = self._arena, self._stage.match
-        coming = arena.upcoming()
-        if coming is not None and coming.match == ended:
+        if ended is not None and ended == self._due():
+            arena.settle()
             arena.state.revealed += 1
+            arena.settle()
         elif ended is not None and ended not in arena.released():
             self._stage.shown.append(ended)
         self._show("result", public=True)
 
-    def _drop_match(self) -> None:
-        """Take a disqualified team's match off. A bracket game still counts as revealed."""
-        coming = self._arena.upcoming()
-        if coming is not None and coming.match == self._stage.match:
-            self._arena.state.revealed += 1
-        self._after_result()
-        self._save(public=True)
+    def _due(self) -> str | None:
+        """The tournament match whose turn it is."""
+        match = coming[0].match if (coming := self._arena.coming()) else None
+        return str(match["id"]) if match and self._arena.playable(match) else None
 
     def _after_result(self) -> None:
+        """Go on after a match, also when it was taken off for a disqualified team."""
         ended = self._stage.match
-        if ended is not None and self._arena.find(ended)[0]["kind"] == "bracket":
-            bracket = self._arena.bracket_page() or {}
-            self._show("champion" if bracket.get("champion") else "bracket")
-        elif not self._play_next():
-            self._show("idle")
+        kind = self._arena.find(ended)[0]["kind"] if ended is not None else None
+        if self._stage.auto is None and self._play_next():
+            return
+        if kind == "round_one":
+            self._show("standings", public=True)
+        elif kind == "bracket":
+            champion = (self._arena.bracket_page() or {}).get("champion")
+            self._show("champion" if champion else "bracket", public=True)
+        else:
+            self._show("idle", public=True)
+
+    def _play_on(self) -> None:
+        """Start the next match of the round that plays by itself, or stop at its end."""
+        coming = self._arena.coming()
+        due = self._due()
+        if (
+            due is not None
+            and coming[0].round == self._stage.auto
+            and self._arena.reveal_refusal() is None
+        ):
+            self._show("intro", due)
+        else:
+            self._stage.auto = None
+            self._save()
 
     def _play_next(self) -> bool:
         playlist = self._stage.playlist
@@ -156,10 +182,8 @@ class Director:
             return "this match has no replay"
         if self._arena.has_hidden_team(match_id):
             return "a disqualified team played in this match"
-        coming = self._arena.upcoming()
-        due = coming is not None and coming.match == match_id
-        if run["kind"] == "bracket" and not due and match_id not in self._arena.released():
-            return "bracket games are shown in order: use reveal next"
+        if run["kind"] in ("round_one", "bracket") and match_id not in self._arena.released():
+            return "tournament matches are shown in order: use the tournament controls"
         return None
 
     def play(self, match_id: str) -> None:
@@ -167,6 +191,7 @@ class Director:
         self._check(match_id)
         if match_id in self._stage.playlist:
             self._stage.playlist.remove(match_id)
+        self._stage.auto = None
         self._show("intro", match_id)
 
     def add(self, match_id: str) -> None:
@@ -222,6 +247,8 @@ class Director:
             self._end_match()
         elif self._stage.scene == "result":
             self._after_result()
+        elif self._stage.auto is not None:
+            self._play_on()
         elif not self._play_next():
             raise ArenaError(409, "the playlist is empty")
 
@@ -232,26 +259,40 @@ class Director:
             raise ArenaError(409, "the bracket is not revealed yet")
         if scene == "champion" and not (bracket or {}).get("champion"):
             raise ArenaError(409, "the champion is not revealed yet")
+        self._stage.auto = None
         self._show(scene)
 
-    def reveal_next(self, step: int) -> None:
-        """Show the next places, or play the next bracket game.
+    def reveal_next(self, step: int, *, auto: bool = False) -> None:
+        """Play the next tournament match, or show the draw. ``auto`` plays the round out.
 
         ``step`` is the step the organiser asked for, so a second press or a second
         organiser cannot reveal two things.
         """
+        arena = self._arena
         if self._stage.scene in ("intro", "match"):
             raise ArenaError(409, "wait for the match on stage to end")
-        coming = self._arena.upcoming()
-        if coming is None:
-            raise ArenaError(409, "there is nothing more to reveal yet")
-        if step != self._arena.state.revealed + 1:
+        if (reason := arena.reveal_refusal()) is not None:
+            raise ArenaError(409, reason)
+        if step != arena.state.revealed + 1:
             raise ArenaError(409, "that step was already revealed")
-        if coming.match is not None and not self._arena.has_hidden_team(coming.match):
-            self._show("intro", coming.match)
+        arena.settle()
+        coming = arena.coming()
+        if not coming:  # all that was left were matches of disqualified teams
+            self._stage.auto = None
+            self._show("bracket" if arena.bracket_page() else "standings", public=True)
             return
-        self._arena.state.revealed += 1
-        self._show("bracket" if coming.match else "standings", public=True)
+        self._stage.auto = coming[0].round if auto else None
+        if (due := self._due()) is not None:
+            self._show("intro", due)
+            return
+        arena.state.revealed += 1
+        arena.settle()
+        self._show("bracket", public=True)
+
+    def stop_auto(self) -> None:
+        """Wait after the match on stage instead of playing the round out."""
+        self._stage.auto = None
+        self._save()
 
     # ------------------------------------------------------------ page
 
@@ -265,8 +306,9 @@ class Director:
             left = self._match_seconds(match) - elapsed if match else None
         turns = self._turns(match) if match else 0
         timed = stage.scene in ("idle", "match")
-        coming = self._arena.upcoming()
-        ahead = stage.playlist[0] if stage.playlist else coming.match if coming else None
+        due = self._due()
+        listed = stage.playlist[0] if stage.playlist else None
+        ahead = (due or listed) if stage.auto is not None else (listed or due)
         page: JSON = {
             "scene": stage.scene,
             "match": self._view(match) if match else None,
@@ -281,16 +323,37 @@ class Director:
         if viewer.role == "admin":
             page["playlist"] = [self._view(m) for m in stage.playlist]
             page["speed"] = stage.speed
+            page["auto"] = stage.auto is not None
+            page["round"] = self._round()
         return page
+
+    def _round(self) -> JSON | None:
+        """What is left of the round that is being shown, and how long it takes to watch."""
+        coming = self._arena.coming()
+        if not coming:
+            return None
+        left = [
+            step.match["id"]
+            for step in coming
+            if step.round == coming[0].round and step.match and self._arena.playable(step.match)
+        ]
+        extra = INTRO + RESULT + BREAK
+        seconds = sum(self._match_seconds(m) / self._stage.speed + extra for m in left)
+        return {"number": coming[0].round, "matches": len(left), "seconds": round(seconds)}
 
     def _view(self, match_id: str) -> JSON:
         run, match = self._arena.find(match_id)
-        return match_view(match, None) | {"kind": run["kind"], "series": match.get("series")}
+        number = run["matches"].index(match) + 1 if run["kind"] == "round_one" else None
+        return match_view(match, None) | {
+            "kind": run["kind"],
+            "series": match.get("series"),
+            "number": number,
+        }
 
     def _featured(self) -> tuple[str | None, float]:
         """The public match an idle stage loops now, and how far into it the loop is."""
         arena, released = self._arena, self._arena.released()
-        matches = [m for m in self._stage.shown if m in released][-_FEATURED:]
+        matches = list(released[-_FEATURED:])
         if not matches and (checkpoint := arena.latest("checkpoint")) is not None:
             playable = (m["id"] for m in checkpoint["matches"] if m.get("replay"))
             visible = (m for m in playable if not arena.has_hidden_team(m))

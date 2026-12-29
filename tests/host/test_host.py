@@ -29,7 +29,6 @@ DOCKER = os.environ.get("GLADAITOR_DOCKER_TESTS") == "1"
 BOTS = {"charger": EXAMPLES / "charger"} | {
     name: ROOT / "bots" / name for name in ("simple", "careful", "random_bot")
 }
-# Bots that fight: the runner gives up on a bracket pairing that only ever ties.
 TEAMS = {"red": "charger", "blue": "simple", "green": "random_bot", "gold": "careful"}
 
 
@@ -72,9 +71,7 @@ class Setup:
         self.arena = self.app.state.arena
         self.root = tmp_path / "event"
         self.backups = tmp_path / "backup"
-        config = EventConfig(
-            "test", 7, backend, practice_games=1, checkpoint_repetitions=1, final_repetitions=1
-        )
+        config = EventConfig("test", 7, backend, practice_games=1, checkpoint_repetitions=1)
         Event.create(self.root, config, [EXAMPLES / "idle"])
         self.network = Flaky(self.app)
         self.client = httpx.AsyncClient(
@@ -115,16 +112,16 @@ async def play_event(setup):
     for name, bot in TEAMS.items():
         setup.enter(name, bot)
     await setup.work()
-    for kind in ("checkpoint", "lock", "final", "bracket", "backup"):
+    for kind in ("checkpoint", "lock", "round_one", "bracket", "backup"):
         setup.arena.request(kind)
         await setup.work()
 
 
 def check_event(setup):
     assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
-    assert setup.arena.state.steps == ["checkpoint", "lock", "final", "bracket"]
+    assert setup.arena.state.steps == ["checkpoint", "lock", "round_one", "bracket"]
     runs = list(setup.arena.runs.values())
-    assert [r["kind"] for r in runs] == ["practice"] * 4 + ["checkpoint", "final", "bracket"]
+    assert [r["kind"] for r in runs] == ["practice"] * 4 + ["checkpoint", "round_one", "bracket"]
     names = {*TEAMS, "house:idle"}
     for run in runs:
         for match in run["matches"]:
@@ -133,10 +130,15 @@ def check_event(setup):
                 replay = setup.arena.root / "replays" / run["job"] / match["replay"]
                 assert ge.verify_replay(ge.load_replay(replay)).to_json() == match["result"]
     event = Event.open(setup.root)
-    checkpoint, final, bracket = runs[-3:]
-    assert len(checkpoint["matches"]) == len(final["matches"]) == 6
-    assert [r["team"] for r in final["standings"]][:4] == event.state.final["top4"]
-    assert "bot" not in final["standings"][0]
+    checkpoint, first, bracket = runs[-3:]
+    assert len(checkpoint["matches"]) == len(first["matches"]) == 6
+    assert "bot" not in first["standings"][0]
+    # The server counts the matches shown so far by itself: at the end both must agree.
+    setup.arena.state.revealed = 6
+    shown = setup.arena.standings_page()["round_one"]
+    assert [{k: row[k] for k in sorted(row)} for row in shown["standings"]] == [
+        {k: row[k] for k in sorted(row)} for row in first["standings"]
+    ]
     assert bracket["bracket"]["champion"] == event.state.bracket["champion"]
     assert (setup.backups / "state.json").exists()
     assert setup.arena.state.elo and all("name" in row for row in setup.arena.state.elo)
@@ -146,6 +148,26 @@ def test_a_whole_event_runs_through_the_server(tmp_path):
     setup = Setup(tmp_path)
     asyncio.run(play_event(setup))
     check_event(setup)
+
+
+def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
+    setup = Setup(tmp_path)
+
+    async def scenario():
+        await play_event(setup)
+        champion = setup.arena.latest("bracket")["bracket"]["champion"]
+        setup.arena.set_disqualified(champion, True)
+        setup.arena.request("bracket")
+        await setup.work()
+        return champion
+
+    champion = asyncio.run(scenario())
+    assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
+    again = setup.arena.latest("bracket")
+    assert again["bracket"]["champion"] not in (None, champion)
+    assert all(champion not in (m["A"], m["B"]) for m in again["matches"])
+    for match in again["matches"]:
+        assert (setup.arena.root / "replays" / again["job"] / match["replay"]).exists()
 
 
 @pytest.mark.skipif(not DOCKER, reason="requires Docker and the built worker image")
@@ -204,8 +226,9 @@ def test_a_job_that_finished_unrecorded_is_not_run_twice(tmp_path):
         event = Event.open(setup.root)
         await event.checkpoint("checkpoint-01")
         event.lock()
-        await event.final()
-        for kind in ("checkpoint", "lock", "final"):
+        await event.round_one()
+        await event.bracket()
+        for kind in ("checkpoint", "lock", "round_one", "bracket"):
             setup.arena.request(kind)
             await setup.work()
 
@@ -302,7 +325,8 @@ def test_an_event_without_docker_needs_the_unsafe_flag(tmp_path):
         house=[EXAMPLES / "idle"],
         practice_games=1,
         checkpoint_repetitions=1,
-        final_repetitions=1,
+        opponents=6,
+        qualifiers=8,
         unsafe_local=True,
     )
     assert open_event(options).config.backend == "local"

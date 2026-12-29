@@ -192,9 +192,9 @@ function Release({ release, setRelease }: ReviewProps) {
           setRelease(e.currentTarget.value);
         }}
       >
-        <option value="waiting">Before the final</option>
-        <option value="partial">Places 4 and 5 revealed</option>
-        <option value="complete">Final complete · first semi-final</option>
+        <option value="waiting">Before round 1</option>
+        <option value="partial">Round 1, 7 of 10 matches shown</option>
+        <option value="complete">Round 1 complete · first semi-final</option>
       </select>
     </label>
   );
@@ -202,7 +202,7 @@ function Release({ release, setRelease }: ReviewProps) {
 const tabs = [
   { name: "practice", title: "Practice" },
   { name: "checkpoint", title: "Checkpoint" },
-  { name: "final", title: "Final" },
+  { name: "round_one", title: "Round 1" },
 ];
 
 export function Hall(props: ReviewProps) {
@@ -231,20 +231,20 @@ export function Hall(props: ReviewProps) {
           />
         )}
         {tab === "checkpoint" && <StandingsTable caption="Latest checkpoint" rows={checkpoint} />}
-        {tab === "final" &&
-          (snapshot?.final ? (
+        {tab === "round_one" &&
+          (snapshot?.round_one ? (
             <StandingsTable
-              caption={snapshot.final.complete ? "Final standings" : "Revealed places"}
-              rows={snapshot.final.standings}
+              caption={`Round 1, ${snapshot.round_one.played} of ${snapshot.round_one.total} matches shown`}
+              rows={snapshot.round_one.standings}
             />
           ) : (
-            <Empty>Final standings await the first reveal.</Empty>
+            <Empty>Round 1 has not started.</Empty>
           ))}
         {tab === "bracket" &&
           (snapshot?.bracket ? (
             <BracketView bracket={snapshot.bracket} />
           ) : (
-            <Empty>The bracket opens after all final places are revealed.</Empty>
+            <Empty>The bracket opens with the draw after round 1.</Empty>
           ))}
       </div>
       <Release {...props} />
@@ -277,8 +277,7 @@ function ReplayPreview({ match }: { match: ExampleMatch }) {
 export function Arena(props: ReviewProps) {
   const [tab, setTab] = useState("practice");
   const [selected, setSelected] = useState<ExampleMatch | null>(null);
-  const list =
-    tab === "final" && !releases[props.release]?.final?.complete ? [] : (games[tab] ?? []);
+  const list = tab === "round_one" && !releases[props.release]?.round_one ? [] : (games[tab] ?? []);
   return (
     <div class="stack">
       <Tabs
@@ -316,7 +315,7 @@ export function Arena(props: ReviewProps) {
           {selected === match && <ReplayPreview match={match} />}
         </article>
       ))}
-      {tab === "final" && (
+      {tab === "round_one" && (
         <Release
           {...props}
           setRelease={(value) => {

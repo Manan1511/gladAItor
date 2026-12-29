@@ -52,7 +52,7 @@ class Agent:
         self._stopping = asyncio.Event()
 
     def stop(self) -> None:
-        """Finish the running job, then stop. Interrupting a bracket would replay it."""
+        """Finish the running job, then stop. An interrupted one starts over."""
         self._stopping.set()
 
     async def run(self) -> None:

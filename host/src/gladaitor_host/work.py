@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from gladaitor_engine import MatchResult
 from gladaitor_runner.archive import ArchiveLimits, SubmissionError, inspect_zip
-from gladaitor_runner.event import Event, EventError
+from gladaitor_runner.event import Event, EventError, health_left
 
 JSON = dict[str, Any]
 BOT_FAULTS: Final = frozenset(
@@ -74,10 +75,10 @@ async def perform(  # noqa: PLR0911 - one return per job kind
         if event.state.locked is None:
             event.lock()
         return Outcome({"ok": True})
-    if kind == "final":
-        return await _final(event, work)
+    if kind == "round_one":
+        return await _round_one(event, job["exclude"], work)
     if kind == "bracket":
-        return await _bracket(event, work)
+        return await _bracket(event, job["exclude"], work)
     raise EventError(f"this match machine cannot do {kind!r}: update it")
 
 
@@ -140,38 +141,28 @@ async def _checkpoint(event: Event, label: str, work: Work) -> Outcome:
     return _round_robin(folder)
 
 
-async def _final(event: Event, work: Work) -> Outcome:
-    folder = work.folder = event.root / "final"
-    if event.state.final is None:
-        work.total = event.config.final_repetitions * _pairs(len(event.state.locked or {}))
-        await event.final()
+async def _round_one(event: Event, exclude: list[str], work: Work) -> Outcome:
+    folder = work.folder = event.root / "round-one"
+    if event.state.round_one is None:
+        teams = len(set(event.state.locked or {}) - set(exclude))
+        work.total = teams * min(event.config.opponents, teams - 1) // 2
+        await event.round_one(exclude)
     return _round_robin(folder)
 
 
-async def _bracket(event: Event, work: Work) -> Outcome:
-    folder = work.folder = event.root / "bracket"
-    bracket = event.state.bracket or await event.bracket()
-    games = []
-    series = [
-        ("semi-1", bracket["semi_finals"][0]),
-        ("semi-2", bracket["semi_finals"][1]),
-        ("final", bracket["final"]),
-    ]
-    for name, played in series:
-        for number, game in enumerate(played["games"], 1):
-            for attempt, tried in enumerate(game["attempts"], 1):
-                replay = f"{name}/{tried['replay']}" if "replay" in tried else None
-                games.append(
-                    {"A": game["A"], "B": game["B"], "series": name, "game": number}
-                    | {"attempt": attempt, "result": tried.get("result")}
-                    | {"failures": tried.get("failures", []), "replay": replay}
-                )
+async def _bracket(event: Event, exclude: list[str], work: Work) -> Outcome:
+    bracket = event.state.bracket
+    number = 1 if bracket is None else bracket["number"] + 1
+    winners = set() if bracket is None else {s["winner"] for s in bracket["series"]}
+    if bracket is None or winners & set(exclude):
+        work.folder = event.root / f"bracket-{number}"
+        bracket = await event.bracket(exclude)
     summary = {
-        "seeds": bracket["seeds"],
         "champion": bracket["champion"],
-        "series": {n: {k: s[k] for k in ("high", "low", "wins", "winner")} for n, s in series},
+        "series": [{k: v for k, v in s.items() if k != "games"} for s in bracket["series"]],
     }
-    return _outcome(folder, games, bracket=summary)
+    games = [{**game, "series": s["id"]} for s in bracket["series"] for game in s["games"]]
+    return _outcome(event.root, games, bracket=summary)
 
 
 def _pairs(count: int) -> int:
@@ -191,8 +182,10 @@ def _round_robin(folder: Path) -> Outcome:
 def _outcome(folder: Path, games: Iterable[JSON], **extra: Any) -> Outcome:
     matches, replays = [], {}
     for game in games:
-        match: JSON = {k: game[k] for k in ("A", "B", "series", "game", "attempt") if k in game}
+        match: JSON = {k: game[k] for k in ("A", "B", "series") if k in game}
         match["result"] = game.get("result")
+        if match["result"]:
+            match["health_left"] = health_left(MatchResult.from_json(match["result"]))
         if failures := game.get("failures"):
             match["failures"] = failures
         if replay := game.get("replay"):

@@ -1,14 +1,14 @@
 import { useState } from "preact/hooks";
 import type { AdminMatch, BotHealth } from "../../api";
-import { Button, Empty, Field, SERIES, Table, Tabs, WeaponIcon, outcome } from "../../ui";
+import { Button, Empty, Field, Table, Tabs, WeaponIcon, outcome, seriesTitle } from "../../ui";
 
 const PAGE = 25;
 const KINDS = [
   { name: "all", title: "All" },
   { name: "practice", title: "Practice" },
   { name: "checkpoint", title: "Checkpoint" },
-  { name: "final", title: "Final" },
-  { name: "bracket", title: "Bracket" },
+  { name: "round_one", title: "Round 1" },
+  { name: "bracket", title: "Rounds 2 and 3" },
 ];
 
 function troubles(health: BotHealth | undefined): number {
@@ -30,8 +30,8 @@ export function MatchBrowser(props: {
       (kind === "all" || match.kind === kind) &&
       `${match.A} ${match.B}`.toLowerCase().includes(wanted),
   );
-  // Newest first, but a bracket reads in the order it is played.
-  if (kind !== "bracket") found.reverse();
+  // Newest first, but the tournament reads in the order it is played.
+  if (kind !== "bracket" && kind !== "round_one") found.reverse();
 
   return (
     <div class="stack">
@@ -57,7 +57,9 @@ export function MatchBrowser(props: {
               {
                 title: "From",
                 cell: (match) =>
-                  SERIES.find(([name]) => name === match.series)?.[1] ?? match.label ?? match.kind,
+                  match.series === null
+                    ? (match.label ?? (match.kind === "round_one" ? "Round 1" : match.kind))
+                    : seriesTitle(match.series),
               },
               ...(["A", "B"] as const).map((side) => ({
                 title: side === "A" ? "Red" : "Blue",

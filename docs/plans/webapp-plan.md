@@ -37,8 +37,8 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | Who | Method and path | Purpose |
 | --- | --- | --- |
 | public | `GET /api/session`, `POST /api/session/team`, `POST /api/session/admin`, `DELETE /api/session` | Who am I, sign in (rate limited) and out |
-| public | `GET /api/standings` | Practice Elo, latest checkpoint, revealed part of the final and bracket |
-| public | `GET /api/runs/{checkpoint or final}/matches`, `GET /api/matches/{id}` | Released matches of a round robin (one shown on stage early counts as released); one match |
+| public | `GET /api/standings` | Practice Elo, latest checkpoint, round one as far as it has been shown, revealed part of the bracket |
+| public | `GET /api/runs/{checkpoint or round_one}/matches`, `GET /api/matches/{id}` | Released matches of a round robin; one match |
 | public | `GET /api/matches/{id}/replay` | Released, or your own, or admin |
 | public | `GET /api/events` (SSE) | "Something you may see changed" |
 | public | `GET /api/example.zip` | Example submission |
@@ -46,7 +46,7 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | team | `GET /api/team` | Versions, queue position, practice results and errors |
 | admin | `GET /api/admin` | Teams, uploads, queue and progress, allowed controls, host status, runs |
 | admin | `POST /api/admin/teams`, `POST .../teams/{name}/code`, `.../teams/{name}/disqualify` | Manage teams |
-| admin | `POST /api/admin/jobs` (`checkpoint`, `lock`, `final`, `bracket`, `backup`, `clear_lock`) | Tournament controls |
+| admin | `POST /api/admin/jobs` (`checkpoint`, `lock`, `round_one`, `bracket`, `backup`, `clear_lock`) | Tournament controls |
 | admin | `DELETE /api/admin/jobs/{id}`, `POST .../jobs/{id}/retry` | Cancel waiting, retry failed |
 | admin | `GET /api/admin/matches` | Every match, unrevealed ones included |
 | admin | `GET /api/admin/uploads/{id}` | Download submitted code |
@@ -56,7 +56,7 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | host | `PUT /api/host/jobs/{id}/replays/{name}` | Idempotent by job and file name |
 | public | `POST /api/session/screen` | The organisers' password, for a session that can only watch the stage |
 | screen, admin | `GET /api/stage` | What `/tv` shows; organisers also get the playlist |
-| admin | `POST /api/admin/stage` | One order: `play`, `add`, `remove`, `pause`, `resume`, `restart`, `skip`, `speed`, `show`, `reveal` |
+| admin | `POST /api/admin/stage` | One order: `play`, `add`, `remove`, `pause`, `resume`, `restart`, `skip`, `speed`, `show`, `reveal` (with `auto`, the whole round), `stop_auto` |
 
 With `--web web/dist` the server also serves the built pages at `/`, `/standings`, `/match`,
 `/admin` and `/tv`.
@@ -72,7 +72,7 @@ One data folder; every file is written to a temporary name, then renamed.
 | --- | --- |
 | `state.json` | Teams and join codes, uploads, job queue, event progress, stage, what is revealed. One file, so a change to several of them is atomic |
 | `uploads/{id}.zip` | Uploaded bytes |
-| `runs/{job}.json` | Results of one practice, checkpoint, final or bracket, with its match IDs |
+| `runs/{job}.json` | Results of one practice, checkpoint, round one or bracket, with its match IDs |
 | `replays/{job}/{name}` | Replay copies |
 | `sessions.json` | Hashed session tokens and expiry |
 
@@ -97,14 +97,14 @@ has not confirmed yet.
    | Practice for one upload (2 seeds, both sides) | 128 | about 2 min |
    | Practice if all 30 teams upload together | 3,840 | about 1 h |
    | Checkpoint (2 repetitions) | 870 | about 15 min |
-   | Final (10 repetitions) | 4,350 | about 1 h 15 min |
+   | Round one (6 random opponents each) | 90 | about 2 min, then about 2 h on the big screen |
 
    Slow bots cost more: two bots that use their whole 10 s bank can add up to 20 s to a match.
    `practice_games=1` halves practice.
 
 ## Found on the second pass
 
-- **The Elo table would leak the final.** `final` updates the ratings, so the public table
+- **The Elo table would leak round one.** `round_one` updates the ratings, so the public table
   only takes ratings from practice and checkpoints and stays frozen after the lock.
 - **Match counts and IDs would leak a series.** Match IDs are random, and live-update messages
   only go to people allowed to see what changed.
@@ -114,9 +114,8 @@ has not confirmed yet.
   always goes before the lock in the queue. Waiting practice is dropped at that point.
 - **A leftover `.lock` would fail every queued job.** The host reports it and the server holds
   the queue until an admin clears it.
-- **Stopping the host during the bracket re-rolls it**: unlike a round robin, an interrupted
-  bracket saves its advanced seed counter. The host therefore finishes a running job before
-  it stops.
+- **Stopping the host during the bracket used to re-roll it.** It now starts over with the same
+  draw and seeds. The host still finishes a running job before it stops.
 - **The duplicate-ZIP error names the other team.** The site shows a neutral message.
 - **Upload cap is 6 MiB**, not the runner's 20 MiB: a 5 MB bot can never need more.
 - **Team names must differ by more than upper and lower case.**
@@ -126,11 +125,6 @@ has not confirmed yet.
 
 ## Gaps that need a decision
 
-- **Disqualifying a top-4 team.** The runner cannot leave a team out of the final or bracket,
-  so a team disqualified after the lock still takes its place. Fixing it needs a runner change.
-- **A bracket pairing that only ever ties.** After 12 undecided games the runner gives up and
-  the whole bracket fails, finished semi-final included. Seen in tests with two passive bots.
-  It needs a rule (for example the higher seed advances) and a runner change.
 - **Why a bot crashed.** The runner records that a bot crashed or timed out and on which turn,
   but not the error text, so teams will see counts and turns only.
 - **Moving to the backup machine.** Backups are hourly, so the restored event can be missing

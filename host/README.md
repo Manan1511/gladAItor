@@ -32,7 +32,7 @@ The first start creates the event; later starts reopen it and ignore the event s
 Results wait in `~/devspace.outbox` until the server confirms them, so either side can restart.
 
 - **Stop:** press Ctrl+C once. It finishes the running job first, because an interrupted
-  bracket is played again with new seeds.
+  one starts over.
 - **After a crash or power cut:** start it again. If the event is still locked it says so on
   the admin panel. Check that `docker ps --filter label=org.gladaitor.worker` lists no
   running containers, then clear the lock. The interrupted job runs again.

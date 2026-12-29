@@ -43,7 +43,7 @@ always add files by name.
 4. Write `web/src/api/` (contract 1), the stand-in viewer (contract 4) and empty versions of the
    shared parts (contract 5), so both can import them from the first day.
 5. Write `scripts/demo.py`: serves the API with teams, uploads in every state, a checkpoint, and
-   on request a final and bracket at a chosen reveal step, using the golden replays.
+   on request the whole tournament at a chosen reveal step, using the golden replays.
 6. Add a CI job for `web/`: lint, type check, test, build.
 
 **B does not wait for this.** B starts with the style sheet and the upload and standings mocks as
@@ -67,34 +67,37 @@ The full endpoint list is in [webapp-plan.md](webapp-plan.md#api).
 
 ### 2. Revealed results in `GET /api/standings`: built, shown by B
 
-The server already sends these. Only the action that moves to the next step is missing (A2).
+**Changed on December 29** with the new format ([ADR 0003](../adr/0003-tournament-format.md)):
+three rounds, no seeds, and every match is shown on stage.
 
 ```ts
-final: null | {
-  complete: boolean;               // every place revealed
-  standings: StandingRow[];        // revealed rows only, each with its true rank
+round_one: null | {                // null until round one has been played
+  played: number;                  // matches shown so far
+  total: number;
+  standings: StandingRow[];        // counts shown matches only; level teams share a place
 }
-bracket: null | {                  // null until the final is complete
-  series: Record<"semi-1" | "semi-2" | "final", {
-    high: string | null;           // null in the final until that semi-final is decided
-    low: string | null;
+bracket: null | {                  // rounds two and three. Null until the draw has been shown
+  series: {                        // round by round; in each round, neighbours meet next
+    id: string;                    // "quarter-1" ... "semi-2", "final"
+    round: "last-16" | "quarter" | "semi" | "final";
+    teams: [string | null, string | null];  // null until the series before is decided
     wins: Record<string, number>;  // counts revealed games only
     winner: string | null;
+    decided_by: "wins" | "round_one" | "walkover" | null;
     games: Match[];                // revealed games only
-  }>;
+  }[];
   champion: string | null;
 }
 ```
 
-A final can have over 4,000 matches, so match lists are fetched only when needed, from
-`GET /api/runs/checkpoint/matches` and `GET /api/runs/final/matches` (empty until complete).
-`GET /api/matches/{id}` describes one match for `/match?id=...`.
+Match lists are fetched only when needed, from `GET /api/runs/checkpoint/matches` and
+`GET /api/runs/round_one/matches` (shown matches only). `GET /api/matches/{id}` describes one match
+for `/match?id=...`.
 
 The page always says "best of 3", never "game 2 of 2": the count would give away the winner.
 A tied game counts for nobody and is played again, so a series can show more than three games.
 
-**Reveal order:** fifth place and below together, then fourth, third, second, first; then semi-final
-1, semi-final 2 and the final, one game at a time.
+**Reveal order:** every round-one match, the draw, then every bracket game, series by series.
 
 ### 3. Stage: built and used by A
 
@@ -141,9 +144,9 @@ A builds `/admin` and `/tv` from these and adds only layout of its own, in `admi
 | A1 | Phase 0 | **Done.** B can run `npm run dev` with demo data and see all five empty pages |
 | A2 | **Done.** The "reveal next" action (what each step shows is built and tested) | Tests show no public or team request can reach an unrevealed result at any reveal step |
 | A3 | **Done.** Stage state, playlist and *screen* session (contract 3) | Server restart in mid-match resumes at the right turn |
-| A4 | Runner changes, once decided (see below) | Runner tests pass on Windows and in WSL2 with Docker |
+| A4 | **Built.** Runner changes: the three-round format, disqualifications, series that only tie | Runner tests pass on Windows and in WSL2 with Docker |
 | A5 | **Built.** `/admin`: teams and join codes, tournament controls, queue with progress, host status and backup, clear lock | Every step that cannot be undone asks first; disabled buttons say why |
-| A6 | **Built.** `/admin`: browse and preview matches, play now, playlist, pause, speed, skip, reveal next | An organiser can run the whole closing show from this page |
+| A6 | **Built.** `/admin`: browse and preview matches, play now, playlist, pause, speed, skip, play the next match or a whole round | An organiser can run the whole closing show from this page |
 | A7 | **Built.** `/tv`: all scenes, preloading the next match, quiet reconnect | Two screens show the same turn; a lost connection does not stop the match |
 | A8 | One-command start, HTTPS deployment files, fallback on the match machine, re-sending uploads after moving to the backup machine | Tested on this PC; nothing is deployed or paid for without approval |
 | A9 | Rehearsal script and organiser runbook | The script goes from creating teams to a revealed champion |
@@ -159,7 +162,7 @@ A2 to A4 need no shared parts, so A is not held up while B builds them.
 | B3 | `/` signed out: the gate, with team name and join code | Wrong code and too many attempts give clear messages |
 | B4 | `/` signed in: drag-and-drop upload, layout help, example ZIP, steps from received to done | Every state in the demo data is shown, including "waiting for the match machine" |
 | B5 | `/`: version history, own matches with timeouts, crashes and illegal moves, replays | A rejected upload shows its reason in plain words |
-| B6 | `/standings`: practice Elo, checkpoint, final and top 4, live updates | Readable on a second monitor; every reveal step looks right |
+| B6 | `/standings`: practice Elo, checkpoint, round 1 and the bracket, live updates | Readable on a second monitor; every reveal step looks right |
 | B7 | `BracketView`, the champion moment, and `/match?id=...` with the full viewer | Works at every reveal step without hinting at what comes next |
 | B8 | Browser tests with Playwright; screenshots at 1366 × 768, 1920 × 1080 and 3440 × 1440; keyboard, reduced motion and zoom checks | Covers **all** pages, A's included |
 
@@ -213,7 +216,7 @@ Do these together, in order:
 1. Merge both branches and the viewer into `feat/webapp`. All checks pass on Windows and WSL2.
 2. Start the built site and the match machine with their one-command starts, not in development mode.
 3. Upload a real ZIP and follow it through Docker to its replay in the real viewer.
-4. Run the rehearsal: teams, uploads, practice, checkpoint, lock, final, bracket, reveal to champion,
+4. Run the rehearsal: teams, uploads, practice, checkpoint, lock, round one, bracket, reveal to champion,
    with `/admin`, `/tv`, `/standings` and a team page all open.
 5. Try to spoil it: signed out and as a team, ask for unrevealed results and replays at every step.
 6. Break it on purpose: restart the server in mid-match, kill the match machine, unplug the TV,
@@ -229,11 +232,9 @@ plainly as not verified.
 
 | Question | Suggested answer | Holds up |
 | --- | --- | --- |
-| A bracket pairing that only ties | The higher seed goes through | A4 |
-| A top-4 team disqualified after the lock | Fifth place moves up | A4 |
-| Show teams the error message from a crash? | Yes, but only if there is time: it is a larger runner change | A4 |
+| Show teams the error message from a crash? | Yes, but only if there is time: it is a larger runner change | nothing |
 
-Decided: the pages use Preact, and the viewer stays plain TypeScript.
+Decided: the tournament format ([ADR 0003](../adr/0003-tournament-format.md)); the pages use Preact, and the viewer stays plain TypeScript.
 
 ## Prompt for Person B's coding assistant
 

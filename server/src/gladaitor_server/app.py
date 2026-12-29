@@ -86,7 +86,7 @@ class Disqualify(BaseModel):
 class NewJob(BaseModel):
     """An organiser's job."""
 
-    kind: Literal["checkpoint", "lock", "final", "bracket", "backup", "clear_lock"]
+    kind: Literal["checkpoint", "lock", "round_one", "bracket", "backup", "clear_lock"]
 
 
 class PlayMatch(BaseModel):
@@ -122,9 +122,19 @@ class RevealNext(BaseModel):
     action: Literal["reveal"]
     step: int = Field(ge=1)
     """The step to reveal, so pressing twice reveals one thing."""
+    auto: bool = False
+    """Play on by itself until the round is over."""
 
 
-class StageOrder(RootModel[PlayMatch | ControlMatch | SetSpeed | ShowScene | RevealNext]):
+class StopAuto(BaseModel):
+    """Let the match on stage end, then wait."""
+
+    action: Literal["stop_auto"]
+
+
+class StageOrder(
+    RootModel[PlayMatch | ControlMatch | SetSpeed | ShowScene | RevealNext | StopAuto]
+):
     """One thing an organiser does to the stage."""
 
 
@@ -359,7 +369,7 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         return arena.standings_page()
 
     @app.get("/api/runs/{kind}/matches")
-    async def run_matches(kind: Literal["checkpoint", "final"]) -> list[dict[str, Any]]:
+    async def run_matches(kind: Literal["checkpoint", "round_one"]) -> list[dict[str, Any]]:
         return arena.run_page(kind)
 
     @app.get("/api/matches/{match_id}")
@@ -413,7 +423,9 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
             case ShowScene():
                 director.show(order.scene)
             case RevealNext():
-                director.reveal_next(order.step)
+                director.reveal_next(order.step, auto=order.auto)
+            case StopAuto():
+                director.stop_auto()
         return director.page(who)
 
     # ------------------------------------------------------------ teams

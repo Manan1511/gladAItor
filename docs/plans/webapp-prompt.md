@@ -22,6 +22,10 @@ Read these before writing code, then tell me your plan and wait for my go-ahead:
 4. `web/README.md` and the viewer's `mountViewer` API.
 5. `docs/kit-walkthrough.md`: what a team knows about making a bot.
 
+> **Format change, December 29:** the tournament now has three rounds and no seeds. Where this
+> prompt says final round robin or top 4, follow
+> [ADR 0003](../adr/0003-tournament-format.md).
+
 ## Two machines, two programs
 
 **The web server never runs a bot or loads a model.** Teams submit through the web app, and

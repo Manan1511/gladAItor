@@ -105,12 +105,26 @@ body:has(.tv) {
 .tv-pair .table-large {
   font-size: 1em;
 }
+/* Four series fit under each other, or eight in small type when 16 teams qualify. */
 .tv .bracket-large {
-  font-size: 1.35em;
-  min-width: 70vw;
+  font-size: 1.15em;
+  width: 90vw;
+  gap: 0.6em 1.5em;
+  text-align: left;
+}
+.tv .bracket-large:has(.bracket-round:nth-child(4)) {
+  font-size: 0.68em;
+}
+.tv .bracket-large section {
+  padding: 0.35em 0.7em;
 }
 .tv .bracket-large h3 {
-  font-size: 1em;
+  margin: 0;
+  font-size: 0.9em;
+}
+.tv .bracket-large p {
+  margin: 0.1em 0;
+  padding: 0 0.3em;
 }
 .tv .replay-frame {
   width: 100%;
@@ -122,4 +136,53 @@ body:has(.tv) {
   color: var(--ink);
   background: var(--paper);
   border: 4px solid var(--ink);
+}
+/* Every team is on one screen, so a row is one line and long names are cut. */
+.tv:has(.tv-every-team, .bracket) {
+  gap: 2.5vh;
+  padding-block: 2.5vh;
+}
+.tv:has(.tv-every-team, .bracket) h1 {
+  font-size: 2.6em;
+}
+.tv-every-team {
+  width: 80vw;
+}
+.tv-every-team .table-large {
+  table-layout: fixed;
+  width: 100%;
+  font-size: 1em;
+}
+.tv-every-team .table-large :is(th, td) {
+  height: 2em;
+  padding-block: 0;
+}
+.tv-every-team th:first-child {
+  width: 3.5em;
+}
+.tv-every-team th:not(:first-child, :nth-child(2)) {
+  width: 4.7em;
+}
+.tv-every-team td:nth-child(2),
+.tv .bracket-large section p > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-every-team .laurel {
+  font-size: 0.8em;
+}
+.tv-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1vw;
+  width: 100%;
+}
+.tv-columns .table-large {
+  font-size: 0.95em;
+}
+.tv-columns caption {
+  font-size: 1.2em;
 }

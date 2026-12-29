@@ -24,7 +24,7 @@ npm ci
 npm run dev                          # http://localhost:5173
 ```
 
-`demo.py --reveal 7` shows a finished event at reveal step 7, and `--host-offline` shows what
+`demo.py --reveal 25` shows a finished event after round one and the draw, and `--host-offline` shows what
 teams see when the match machine is away. To try the show, start it with `--reveal 0`, then open
 `/admin` and `/tv`; both take the organisers' password. The data is made afresh on every start.
 

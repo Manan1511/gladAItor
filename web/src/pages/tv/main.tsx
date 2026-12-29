@@ -1,7 +1,14 @@
 import "../../styles/roman.css";
 import "./tv.css";
 import { useEffect } from "preact/hooks";
-import { api, useLive, type Stage, type StageMatch, type Standings } from "../../api";
+import {
+  api,
+  useLive,
+  type Stage,
+  type StageMatch,
+  type StandingRow,
+  type Standings,
+} from "../../api";
 import { keepReplays } from "../../stage/replays";
 import { useStage, type Moment } from "../../stage/clock";
 import { PasswordForm } from "../../stage/PasswordForm";
@@ -12,16 +19,18 @@ import {
   Confetti,
   Laurel,
   Panel,
-  SERIES,
+  Place,
   StandingsTable,
   Table,
   WeaponIcon,
 } from "../../ui";
 import { start } from "../start";
-import { ending } from "./words";
+import { ending, occasion, progress } from "./words";
 
 /** Rows that fit on a screen and can be read from the back of the hall. */
 const ROWS = 10;
+/** Every team should find itself after a round-one match, so that table has columns. */
+const COLUMN = 11;
 
 function TvPage() {
   const { stage, moment, now, error } = useStage();
@@ -73,13 +82,14 @@ function SceneView(props: {
   const { stage, moment, now, standings } = props;
   const { match } = stage;
   const bracket = standings?.bracket;
+  const knockouts = bracket?.series.filter(({ round }) => round !== "semi" && round !== "final");
   if (moment.scene === "bracket" && bracket) {
     return (
       <>
-        <Title>The bracket</Title>
-        <Panel>
-          <BracketView bracket={bracket} large />
-        </Panel>
+        <Title>
+          {knockouts?.some(({ winner }) => winner === null) ? "The knockouts" : "The playoffs"}
+        </Title>
+        <BracketView bracket={bracket} large />
       </>
     );
   }
@@ -94,7 +104,7 @@ function SceneView(props: {
       </>
     );
   }
-  if (match && moment.scene === "intro") return <Intro match={match} />;
+  if (match && moment.scene === "intro") return <Intro match={match} standings={standings} />;
   if (match && moment.scene === "match") {
     return <StageReplay key={match.id} match={match} stage={stage} now={now} />;
   }
@@ -103,23 +113,18 @@ function SceneView(props: {
     return (
       <div class="tv-pair">
         <StageReplay key={match.id} match={match} stage={stage} now={now} />
-        <Leaders standings={standings} />
+        <Beside standings={standings} />
       </div>
     );
   }
-  if (moment.scene === "standings") return <Table10 standings={standings} />;
+  if (moment.scene === "standings") return <Tables standings={standings} />;
   return <Title>The games begin soon</Title>;
 }
 
-function Occasion({ match }: { match: StageMatch }) {
-  const series = SERIES.find(([name]) => name === match.series);
-  return <Title>{series ? `${series[1]}, best of 3` : "Next in the arena"}</Title>;
-}
-
-function Intro({ match }: { match: StageMatch }) {
+function Intro({ match, standings }: { match: StageMatch; standings: Standings | null }) {
   return (
     <>
-      <Occasion match={match} />
+      <Title>{occasion(match, standings)}</Title>
       <div class="tv-duel">
         {(["A", "B"] as const).map((side) => (
           <div key={side} class="tv-fighter">
@@ -153,18 +158,16 @@ function Result({ match }: { match: StageMatch }) {
   );
 }
 
-/** A narrow table, for beside a match. */
-function Leaders({ standings }: { standings: Standings | null }) {
-  const table = standings?.final ?? standings?.checkpoint;
-  if (!table) return <Table10 standings={standings} />;
+/** A narrow table, for beside a match or in columns. */
+function Leaders(props: { caption: string; rows: StandingRow[] }) {
   return (
     <Panel>
       <Table
-        caption={standings?.final ? "Final standings" : "Latest checkpoint"}
-        rows={table.standings.slice(0, ROWS)}
+        caption={props.caption}
+        rows={props.rows}
         rowKey={(row) => row.team}
         columns={[
-          { title: "Place", cell: (row) => <Laurel rank={row.rank} />, number: true },
+          { title: "Place", cell: (row) => <Place row={row} />, number: true },
           { title: "Team", cell: (row) => row.team },
           { title: "Points", cell: (row) => row.points, number: true },
         ]}
@@ -174,16 +177,52 @@ function Leaders({ standings }: { standings: Standings | null }) {
   );
 }
 
-/** The final as far as it is revealed, or else the newest table there is. */
-function Table10({ standings }: { standings: Standings | null }) {
+function Beside({ standings }: { standings: Standings | null }) {
+  const table = standings?.round_one ?? standings?.checkpoint;
+  if (!table) return <Tables standings={standings} />;
+  const caption = standings?.round_one ? "Round 1" : "Latest checkpoint";
+  return <Leaders caption={caption} rows={table.standings.slice(0, ROWS)} />;
+}
+
+/** Every team in round one, or else the best of the newest table there is. */
+function Tables({ standings }: { standings: Standings | null }) {
   if (!standings) return null;
-  const table = standings.final ?? standings.checkpoint;
-  if (table) {
+  const { round_one: first, checkpoint } = standings;
+  if (first && first.standings.length > COLUMN) {
+    const starts = [0, COLUMN, 2 * COLUMN].filter((start) => start < first.standings.length);
+    return (
+      <>
+        <Title>{progress(first)}</Title>
+        <div class="tv-every-team tv-columns">
+          {starts.map((start) => (
+            <Leaders
+              key={start}
+              caption={start === 0 ? "Standings" : "Standings, continued"}
+              rows={first.standings.slice(start, start + COLUMN)}
+            />
+          ))}
+        </div>
+      </>
+    );
+  }
+  if (first) {
+    return (
+      <>
+        <Title>{progress(first)}</Title>
+        <div class="tv-every-team">
+          <Panel>
+            <StandingsTable caption="Standings" rows={first.standings} large />
+          </Panel>
+        </div>
+      </>
+    );
+  }
+  if (checkpoint) {
     return (
       <Panel>
         <StandingsTable
-          caption={standings.final ? "Final standings" : "Latest checkpoint"}
-          rows={table.standings.slice(0, ROWS)}
+          caption="Latest checkpoint"
+          rows={checkpoint.standings.slice(0, ROWS)}
           large
         />
       </Panel>

@@ -12,6 +12,7 @@ export const checkpoint: StandingRow[] = [
     rank: 1,
     team: "Iron Laurel",
     points: 7,
+    health: 310,
     wins: 6,
     draws: 2,
     losses: 0,
@@ -22,6 +23,7 @@ export const checkpoint: StandingRow[] = [
     rank: 2,
     team: "Crimson Cohort",
     points: 5,
+    health: 280,
     wins: 4,
     draws: 2,
     losses: 2,
@@ -32,6 +34,7 @@ export const checkpoint: StandingRow[] = [
     rank: 3,
     team: "Blue Phalanx",
     points: 4,
+    health: 190,
     wins: 4,
     draws: 0,
     losses: 4,
@@ -42,6 +45,7 @@ export const checkpoint: StandingRow[] = [
     rank: 4,
     team: "Marble Legion",
     points: 3,
+    health: 150,
     wins: 3,
     draws: 0,
     losses: 5,
@@ -52,6 +56,7 @@ export const checkpoint: StandingRow[] = [
     rank: 5,
     team: "Vesta",
     points: 1,
+    health: 40,
     wins: 1,
     draws: 0,
     losses: 7,
@@ -59,11 +64,12 @@ export const checkpoint: StandingRow[] = [
     double_forfeits: 0,
   },
 ];
-export const finalRows: StandingRow[] = [
+export const roundOneRows: StandingRow[] = [
   {
     rank: 1,
     team: "Blue Phalanx",
     points: 32,
+    health: 1510,
     wins: 30,
     draws: 4,
     losses: 6,
@@ -74,6 +80,7 @@ export const finalRows: StandingRow[] = [
     rank: 2,
     team: "Iron Laurel",
     points: 26,
+    health: 1390,
     wins: 24,
     draws: 4,
     losses: 12,
@@ -84,6 +91,7 @@ export const finalRows: StandingRow[] = [
     rank: 3,
     team: "Marble Legion",
     points: 19,
+    health: 1120,
     wins: 19,
     draws: 0,
     losses: 21,
@@ -94,6 +102,7 @@ export const finalRows: StandingRow[] = [
     rank: 4,
     team: "Vesta",
     points: 14,
+    health: 860,
     wins: 14,
     draws: 0,
     losses: 26,
@@ -104,6 +113,7 @@ export const finalRows: StandingRow[] = [
     rank: 5,
     team: "Crimson Cohort",
     points: 9,
+    health: 420,
     wins: 9,
     draws: 0,
     losses: 31,
@@ -111,20 +121,22 @@ export const finalRows: StandingRow[] = [
     double_forfeits: 0,
   },
 ];
-// Independent review snapshots. Only the final-complete view has a bracket.
-export const releases: Record<string, Pick<Standings, "final" | "bracket">> = {
-  waiting: { final: null, bracket: null },
-  partial: { final: { complete: false, standings: finalRows.slice(3) }, bracket: null },
+// Independent review snapshots. Only the view after round one has a bracket.
+export const releases: Record<string, Pick<Standings, "round_one" | "bracket">> = {
+  waiting: { round_one: null, bracket: null },
+  partial: { round_one: { played: 7, total: 10, standings: roundOneRows }, bracket: null },
   complete: {
-    final: { complete: true, standings: finalRows },
+    round_one: { played: 10, total: 10, standings: roundOneRows },
     bracket: {
       champion: null,
-      series: {
-        "semi-1": {
-          high: "Blue Phalanx",
-          low: "Vesta",
+      series: [
+        {
+          id: "semi-1",
+          round: "semi",
+          teams: ["Blue Phalanx", "Vesta"],
           wins: { "Blue Phalanx": 1 },
           winner: null,
+          decided_by: null,
           games: [
             {
               id: "S1",
@@ -136,9 +148,25 @@ export const releases: Record<string, Pick<Standings, "final" | "bracket">> = {
             },
           ],
         },
-        "semi-2": { high: "Iron Laurel", low: "Marble Legion", wins: {}, winner: null, games: [] },
-        final: { high: null, low: null, wins: {}, winner: null, games: [] },
-      },
+        {
+          id: "semi-2",
+          round: "semi",
+          teams: ["Iron Laurel", "Marble Legion"],
+          wins: {},
+          winner: null,
+          decided_by: null,
+          games: [],
+        },
+        {
+          id: "final",
+          round: "final",
+          teams: [null, null],
+          wins: {},
+          winner: null,
+          decided_by: null,
+          games: [],
+        },
+      ],
     },
   },
 };
@@ -181,7 +209,7 @@ export const games: Record<string, ExampleMatch[]> = {
     { id: "C-014", A: "Iron Laurel", B: "Vesta", outcome: "Iron Laurel won", turns: 41 },
     { id: "C-018", A: "Crimson Cohort", B: "Iron Laurel", outcome: "Tie", turns: 200 },
   ],
-  final: [
+  round_one: [
     { id: "F-072", A: "Vesta", B: "Marble Legion", outcome: "Vesta won", turns: 76 },
     { id: "F-073", A: "Iron Laurel", B: "Blue Phalanx", outcome: "Blue Phalanx won", turns: 94 },
   ],

@@ -346,12 +346,14 @@ name = "gladaitor-host"
 version = "0.1.0"
 source = { editable = "host" }
 dependencies = [
+    { name = "gladaitor-engine" },
     { name = "gladaitor-runner" },
     { name = "httpx" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "gladaitor-engine", editable = "engine" },
     { name = "gladaitor-runner", editable = "runner" },
     { name = "httpx", specifier = ">=0.27" },
 ]

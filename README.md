@@ -40,7 +40,7 @@ uv run python -m gladaitor_runner event replays/dry-run submit simple bots/simpl
 uv run python -m gladaitor_runner event replays/dry-run submit random bots/random_bot
 uv run python -m gladaitor_runner event replays/dry-run checkpoint
 uv run python -m gladaitor_runner event replays/dry-run lock
-uv run python -m gladaitor_runner event replays/dry-run final
+uv run python -m gladaitor_runner event replays/dry-run round-one
 uv run python -m gladaitor_runner event replays/dry-run bracket
 uv run python -m gladaitor_runner backup replays/dry-run replays/dry-run-backup
 ```

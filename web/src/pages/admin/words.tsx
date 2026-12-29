@@ -3,8 +3,8 @@ import type { Job } from "../../api";
 export const JOB_NAMES: Record<Job["kind"], string> = {
   checkpoint: "Run checkpoint",
   lock: "Lock submissions",
-  final: "Play the final",
-  bracket: "Play the bracket",
+  round_one: "Play round 1",
+  bracket: "Play rounds 2 and 3",
   backup: "Back up",
   clear_lock: "Clear the lock",
   submit: "Check upload",

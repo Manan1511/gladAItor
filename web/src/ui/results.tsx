@@ -1,12 +1,18 @@
 /** Plain first versions. Person B restyles them; keep the props (docs/plans/webapp-split.md). */
-import type { Match, SeriesName, StandingRow, Standings } from "../api";
+import type { Bracket, BracketRound, Match, Series, StandingRow } from "../api";
 import { Empty, Table, type Column } from "./basics";
 import { Laurel } from "./game";
 
+/** Nobody wears a laurel before scoring: at the start of round one everyone is level. */
+export function Place({ row }: { row: StandingRow }) {
+  return row.points > 0 ? <Laurel rank={row.rank} /> : <>{row.rank}</>;
+}
+
 const COLUMNS: Column<StandingRow>[] = [
-  { title: "Place", cell: (row) => <Laurel rank={row.rank} />, number: true },
+  { title: "Place", cell: (row) => <Place row={row} />, number: true },
   { title: "Team", cell: (row) => row.team },
   { title: "Points", cell: (row) => row.points, number: true },
+  { title: "Health", cell: (row) => row.health, number: true },
   { title: "Won", cell: (row) => row.wins, number: true },
   { title: "Drawn", cell: (row) => row.draws, number: true },
   { title: "Lost", cell: (row) => row.losses, number: true },
@@ -16,34 +22,55 @@ export function StandingsTable(props: { caption: string; rows: StandingRow[]; la
   return <Table {...props} columns={COLUMNS} rowKey={(row) => row.team} />;
 }
 
-export const SERIES: [SeriesName, string][] = [
-  ["semi-1", "First semi-final"],
-  ["semi-2", "Second semi-final"],
-  ["final", "Final"],
-];
+const ROUNDS: Record<BracketRound, string> = {
+  "last-16": "Last-16 series",
+  quarter: "Quarter-final",
+  semi: "Semi-final",
+  final: "Final",
+};
 
-/** Says "best of 3" and never how many games were played in all: that gives away the winner. */
-export function BracketView(props: {
-  bracket: NonNullable<Standings["bracket"]>;
-  large?: boolean;
-}) {
+/** `quarter-2` becomes "Quarter-final 2". */
+export function seriesTitle(id: string): string {
+  const found = /^(.+?)(?:-(\d))?$/.exec(id);
+  const title = ROUNDS[found?.[1] as BracketRound] as string | undefined;
+  return [title ?? id, title && found?.[2]].filter(Boolean).join(" ");
+}
+
+const DECIDED: Partial<Record<NonNullable<Series["decided_by"]>, string>> = {
+  round_one: "Level: the better round 1 result goes through",
+  walkover: "The other team is out",
+};
+
+/** One column per round. Never says how many games were played: that gives away the winner. */
+export function BracketView(props: { bracket: Bracket; large?: boolean }) {
+  const { series, champion } = props.bracket;
+  const rounds = [...new Set(series.map((one) => one.round))];
   return (
     <div class={props.large ? "bracket bracket-large" : "bracket"}>
-      {SERIES.map(([name, title]) => {
-        const series = props.bracket.series[name];
-        return (
-          <section key={name}>
-            <h3>{title}, best of 3</h3>
-            {[series.high, series.low].map((team, seat) => (
-              <p key={seat}>
-                {team ?? "To be decided"} {team !== null && (series.wins[team] ?? 0)}
-                {team !== null && team === series.winner && " (winner)"}
-              </p>
+      {rounds.map((round) => (
+        <div key={round} class="bracket-round">
+          {series
+            .filter((one) => one.round === round)
+            .map((one) => (
+              <section key={one.id}>
+                <h3>{seriesTitle(one.id)}</h3>
+                {one.teams.map((team, seat) => (
+                  <p key={seat} class={team !== null && team === one.winner ? "winner" : undefined}>
+                    <span>{team ?? "To be decided"}</span>
+                    {team !== null && <b>{one.wins[team] ?? 0}</b>}
+                    {team !== null && team === one.winner && (
+                      <span class="visually-hidden">(winner)</span>
+                    )}
+                  </p>
+                ))}
+                {one.decided_by && DECIDED[one.decided_by] && (
+                  <small>{DECIDED[one.decided_by]}</small>
+                )}
+              </section>
             ))}
-          </section>
-        );
-      })}
-      {props.bracket.champion !== null && <p>Champion: {props.bracket.champion}</p>}
+        </div>
+      ))}
+      {champion !== null && !props.large && <p>Champion: {champion}</p>}
     </div>
   );
 }

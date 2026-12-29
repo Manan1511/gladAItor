@@ -315,6 +315,25 @@
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: 0.6rem;
 }
+.roman .bracket-round {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 0.6rem;
+}
+.roman .bracket section p {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.roman .bracket section p > span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.roman .bracket .winner {
+  font-weight: 700;
+  background: var(--gold);
+}
 .roman .bracket section,
 .roman .duel,
 .roman .notice,
@@ -443,4 +462,13 @@
 .roman.sheet > h1,
 .roman.sheet > a {
   color: #ffe9bd;
+}
+/* Read out, but not drawn. */
+.roman .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.server.test_server import Site, finished_event, table
+from tests.server.test_server import DRAW, Site, disqualify, finished_event, table
 
-from gladaitor_server.stage import BEAT, HOLD, INTRO, RESULT, Director
+from gladaitor_server.stage import BEAT, BREAK, HOLD, INTRO, RESULT, Director
 
 TURNS = 100
 LENGTH = TURNS * BEAT + HOLD
@@ -68,14 +68,13 @@ def practice(hall):
 
 @pytest.fixture
 def finale(hall):
-    """Everything is played and nothing is revealed. The bracket games, in order."""
+    """Everything is played and nothing is shown. The bracket games with a replay, in order."""
     finished_event(hall)
-    for match in hall.arena.latest("bracket")["matches"]:
-        if match.get("replay"):
-            folder = hall.arena.root / "replays" / hall.arena.latest("bracket")["job"]
-            folder.mkdir(parents=True, exist_ok=True)
+    for kind in ("round_one", "bracket"):
+        folder = hall.arena.root / "replays" / hall.arena.latest(kind)["job"]
+        folder.mkdir(parents=True, exist_ok=True)
+        for match in hall.run_of(kind):
             (folder / match["replay"]).write_bytes(b"\x1f\x8b")
-    hall.run_of("final")
     return [m["id"] for m in hall.run_of("bracket")]
 
 
@@ -175,75 +174,154 @@ def test_leaving_a_match_does_not_release_it(hall, practice):
     assert hall.replays(practice[0]) == [False, False]
 
 
-def test_reveal_next_runs_the_whole_closing_show(hall, finale):
+def test_the_whole_tournament_is_shown_match_by_match(hall, finale):
     team = hall.browser()
     code = hall.arena.team("two").code
     assert team.post("/api/session/team", json={"team": "two", "code": code}).is_success
+    first = [m["id"] for m in hall.run_of("round_one")]
+    due = [*first, None, *finale]
     seen = []
-    for step in range(1, 5 + len(finale) + 1):
+    for number, match in enumerate(due):
         reveal = hall.admin.get("/api/admin").json()["reveal"]
-        assert (reveal["done"], reveal["total"]) == (step - 1, 12)
-        seen.append(reveal["next"])
+        seen.append((reveal["round"], reveal["next"]))
+        step = reveal["done"] + 1
         assert hall.order("reveal", step=step).is_success
         assert hall.order("reveal", step=step).status_code == 409  # pressed twice
-        if step <= 5:
-            assert hall.stage()["scene"] == "standings"
+        if match is None:
+            assert hall.stage()["scene"] == "bracket"
             continue
-        games = finale[: step - 5]
         for scene in ("intro", "match"):
-            assert hall.stage()["scene"] == scene
-            assert hall.stage()["match"]["id"] == games[-1]
-            before = hall.public.get("/api/standings").json()["bracket"]
-            assert sum(len(s["games"]) for s in before["series"].values()) == len(games) - 1
+            assert (hall.stage()["scene"], hall.stage()["match"]["id"]) == (scene, match)
+            assert hall.stage()["match"]["number"] == (
+                number + 1 + (number > 1) if match in first else None
+            )
             for browser in (hall.public, team):
-                assert browser.get(f"/api/matches/{games[-1]}").status_code == 404
+                assert browser.get(f"/api/matches/{match}").status_code == 404
             hall.wait(INTRO if scene == "intro" else LENGTH)
         assert hall.stage()["scene"] == "result"
-        assert hall.public.get(f"/api/matches/{games[-1]}").is_success
-        for later in finale[step - 5 :]:
+        assert hall.public.get(f"/api/matches/{match}").is_success
+        for later in filter(None, due[number + 1 :]):
             assert hall.replays(later)[0] is False
         hall.wait(RESULT)
-        assert hall.stage()["scene"] == ("champion" if step == 12 else "bracket")
-    assert seen[0] == "Show place 5 and below" and seen[4] == "Show place 1"
-    assert seen[5] == "Play the next game of semi-final 1"
-    assert hall.admin.get("/api/admin").json()["reveal"]["next"] is None
-    assert hall.order("reveal", step=13).status_code == 409
+        after = "standings" if match in first else "bracket"
+        assert hall.stage()["scene"] == ("champion" if match == due[-1] else after)
+    assert seen[0] == (1, "match 1, one against two")
+    assert seen[2] == (1, "match 4, two against three")  # the third was aborted
+    assert seen[4] == (3, "the draw")
+    assert seen[5] == (3, "one against four")
+    reveal = hall.admin.get("/api/admin").json()["reveal"]
+    assert (reveal["next"], reveal["refusal"]) == (None, "everything is revealed")
+    assert hall.order("reveal", step=reveal["done"] + 1).status_code == 409
 
 
-def test_bracket_games_cannot_be_shown_out_of_order(hall, finale):
-    for match in finale:
+def test_a_round_plays_on_by_itself_and_stops_at_its_end(hall, finale):
+    hall.order("reveal", step=1, auto=True)
+    shown = []
+    for _ in range(4):
+        shown.append(hall.stage()["match"]["id"])
+        page = hall.admin.get("/api/stage").json()
+        assert page["auto"] is True
+        assert (page["round"]["number"], page["round"]["matches"]) == (1, 5 - len(shown))
+        each = INTRO + LENGTH + RESULT + BREAK
+        assert page["round"]["seconds"] == round((5 - len(shown)) * each)
+        for seconds in (INTRO, LENGTH, RESULT):
+            hall.wait(seconds)
+        assert hall.stage()["scene"] == "standings"
+        assert hall.stage()["ends_in"] == BREAK
+        hall.wait(BREAK)
+    assert shown == [m["id"] for m in hall.run_of("round_one")]
+    hall.wait(10_000)
+    page = hall.admin.get("/api/stage").json()
+    assert (page["scene"], page["auto"], page["ends_in"]) == ("standings", False, None)
+    assert page["round"]["number"] == 3 and page["round"]["matches"] == len(finale)
+    assert "auto" not in hall.stage() and "round" not in hall.stage()
+
+
+def test_a_round_can_be_stopped_after_the_match_on_stage(hall, finale):
+    hall.order("reveal", step=1, auto=True)
+    assert hall.order("stop_auto").json()["auto"] is False
+    for seconds in (INTRO, LENGTH, RESULT):
+        hall.wait(seconds)
+    hall.wait(10_000)
+    assert hall.stage()["scene"] == "standings"
+    assert hall.arena.state.revealed == 1
+
+    hall.order("reveal", step=2, auto=True)
+    hall.order("skip")
+    hall.order("skip")
+    assert hall.stage()["scene"] == "standings"
+    hall.order("skip")  # no need to wait for the next one
+    assert hall.stage()["scene"] == "intro"
+    hall.order("show", scene="idle")
+    assert hall.admin.get("/api/stage").json()["auto"] is False
+
+
+def test_the_playlist_waits_while_a_round_plays(hall, finale):
+    shown = hall.run_of("round_one")[0]["id"]
+    hall.order("reveal", step=1)
+    hall.order("skip")
+    hall.order("add", match=shown)
+    hall.order("reveal", step=2, auto=True)
+    second = hall.stage()["match"]["id"]
+    for _ in range(3):
+        hall.order("skip")
+    assert hall.stage()["match"]["id"] not in (shown, second)
+
+
+def test_tournament_matches_cannot_be_shown_out_of_order(hall, finale):
+    for match in [m["id"] for m in hall.run_of("round_one")] + finale:
         assert hall.order("play", match=match).status_code == 409
         assert hall.order("add", match=match).status_code == 409
     for scene in ("bracket", "champion"):
         assert hall.order("show", scene=scene).status_code == 409
-    hall.arena.state.revealed = 5
-    assert hall.order("play", match=finale[1]).status_code == 409
-    assert hall.order("play", match=finale[0]).is_success
+    hall.order("reveal", step=1)
     hall.order("skip")
-    assert hall.arena.state.revealed == 6
+    assert hall.arena.state.revealed == 1
     hall.order("restart")  # showing it again reveals nothing more
     hall.order("skip")
-    assert hall.arena.state.revealed == 6
+    assert hall.arena.state.revealed == 1
+    assert hall.order("play", match=hall.run_of("round_one")[0]["id"]).is_success
 
 
 def test_a_screen_can_only_load_what_is_on_or_next(hall, finale):
     secret = [m["id"] for m in hall.admin.get("/api/admin/matches").json()]
-    assert not any(hall.replays(match)[1] for match in secret)
-    hall.arena.state.revealed = 5
+    first = hall.run_of("round_one")[0]["id"]
+    assert [m for m in secret if hall.replays(m)[1]] == [first]
+    hall.arena.state.revealed = DRAW + 1
     assert [m for m in finale if hall.replays(m)[1]] == finale[:1]
 
 
-def test_a_disqualified_team_leaves_the_stage(hall, finale):
-    hall.arena.state.revealed = 5
-    hall.order("reveal", step=6)
-    hall.admin.post("/api/admin/teams/four/disqualify", json={"disqualified": True})
-    assert hall.stage()["scene"] == "bracket"
-    assert hall.arena.state.revealed == 6
-    assert hall.order("reveal", step=7).is_success  # its next game is counted, not played
+def test_a_disqualified_loser_leaves_the_stage_and_the_show_goes_on(hall, finale):
+    hall.arena.state.revealed = DRAW + 1
+    hall.order("reveal", step=DRAW + 2, auto=True)
+    disqualify(hall, "four")
     assert hall.stage()["scene"] == "bracket"
     assert "four" not in json.dumps([hall.stage(), hall.public.get("/api/standings").json()])
+    hall.wait(BREAK)
+    assert hall.stage()["match"]["id"] == finale[2]
+    hall.order("skip")
     bracket = hall.public.get("/api/standings").json()["bracket"]
-    assert bracket["series"]["semi-1"]["winner"] == "one"
+    assert bracket["series"][0]["winner"] == "one"
+
+
+def test_nothing_is_left_to_show_when_only_a_disqualified_team_remains(hall, finale):
+    hall.arena.state.revealed = 3
+    disqualify(hall, "two")
+    disqualify(hall, "five")
+    assert hall.arena.reveal_page()["next"] == "the draw"
+    assert hall.order("reveal", step=4).is_success
+    assert hall.stage()["scene"] == "bracket"
+
+
+def test_a_disqualified_winner_stops_the_show_until_the_bracket_is_played_again(hall, finale):
+    hall.arena.state.revealed = DRAW + 1
+    hall.order("reveal", step=DRAW + 2, auto=True)
+    disqualify(hall, "one")
+    assert hall.stage()["scene"] == "bracket"
+    hall.wait(BREAK)
+    assert hall.admin.get("/api/stage").json()["auto"] is False
+    answer = hall.order("reveal", step=DRAW + 2)
+    assert answer.status_code == 409 and "play the bracket again" in answer.json()["error"]
 
 
 def test_a_disqualified_team_leaves_the_playlist_and_the_loop(hall, practice):

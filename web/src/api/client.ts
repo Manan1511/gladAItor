@@ -67,8 +67,9 @@ export const api = {
   signOut: () => ask<Session>("DELETE", "/api/session"),
 
   standings: () => ask<Standings>("GET", "/api/standings"),
-  /** Released matches of the latest checkpoint or the final. Can be thousands. */
-  runMatches: (kind: "checkpoint" | "final") => ask<Match[]>("GET", `/api/runs/${kind}/matches`),
+  /** Released matches of the latest checkpoint or of round one. */
+  runMatches: (kind: "checkpoint" | "round_one") =>
+    ask<Match[]>("GET", `/api/runs/${kind}/matches`),
   match: (id: string) => ask<MatchPage>("GET", `/api/matches/${part(id)}`),
   replayUrl: (id: string) => `/api/matches/${part(id)}/replay`,
   exampleUrl: "/api/example.zip",

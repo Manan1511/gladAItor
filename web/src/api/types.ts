@@ -53,7 +53,8 @@ export interface OwnMatch extends Match {
   my_failures: { kind: string; turn: number | null }[];
 }
 
-export type RunKind = "practice" | "checkpoint" | "final" | "bracket";
+/** `round_one` is the round robin. `bracket` holds rounds two (knockouts) and three (playoffs). */
+export type RunKind = "practice" | "checkpoint" | "round_one" | "bracket";
 
 /** One match on its own page. Health is there only for a team that played in it. */
 export interface MatchPage extends Match, Partial<Pick<OwnMatch, "my_bot" | "my_failures">> {
@@ -73,6 +74,8 @@ export interface StandingRow {
   rank: number;
   team: string;
   points: number;
+  /** Health left at the end of its matches, in total. Settles who is ahead on equal points. */
+  health: number;
   wins: number;
   losses: number;
   draws: number;
@@ -80,26 +83,39 @@ export interface StandingRow {
   double_forfeits: number;
 }
 
-export type SeriesName = "semi-1" | "semi-2" | "final";
+export type RoundNumber = 1 | 2 | 3;
+export type BracketRound = "last-16" | "quarter" | "semi" | "final";
 
 export interface Series {
-  /** The better seed. Null in the final until the semi-final it comes from is decided. */
-  high: string | null;
-  low: string | null;
+  /** `quarter-1`, `semi-2`, or just `final`. */
+  id: string;
+  round: BracketRound;
+  /** As drawn: there are no seeds. Null until the series a team comes from is decided. */
+  teams: [string | null, string | null];
   /** Counts revealed games only. */
   wins: Record<string, number>;
   winner: string | null;
+  /** `walkover`: the other team was disqualified. `round_one`: level after every extra game,
+   * so the better round-one result went through. Null until the series is decided. */
+  decided_by: "wins" | "round_one" | "walkover" | null;
   /** Revealed games only. A tied game is played again, so there can be more than three. */
   games: Match[];
+}
+
+export interface Bracket {
+  /** Round by round. In each round, neighbours play each other next. */
+  series: Series[];
+  champion: string | null;
 }
 
 export interface Standings {
   elo: EloRow[];
   checkpoint: { label: string; finished: string; standings: StandingRow[] } | null;
-  /** Null until the first reveal. `standings` holds revealed places only. */
-  final: { complete: boolean; standings: StandingRow[] } | null;
-  /** Null until every place in the final is revealed. */
-  bracket: { series: Record<SeriesName, Series>; champion: string | null } | null;
+  /** Null until round one has been played. The table counts only the `played` matches that
+   * have been shown, so everyone starts level. */
+  round_one: { played: number; total: number; standings: StandingRow[] } | null;
+  /** Null until the draw has been shown. */
+  bracket: Bracket | null;
   submissions_closed: boolean;
 }
 
@@ -142,7 +158,7 @@ export interface Team {
   disqualified: boolean;
 }
 
-export type ControlKind = "checkpoint" | "lock" | "final" | "bracket" | "backup" | "clear_lock";
+export type ControlKind = "checkpoint" | "lock" | "round_one" | "bracket" | "backup" | "clear_lock";
 
 export interface Job {
   id: string;
@@ -152,6 +168,8 @@ export interface Job {
   team: string | null;
   upload: string | null;
   label: string | null;
+  /** Teams that were disqualified when a tournament round started. */
+  exclude: string[];
   started: string | null;
   finished: string | null;
   error: string;
@@ -175,8 +193,12 @@ export interface AdminPage {
     /** Steps shown so far. */
     done: number;
     total: number;
-    /** What the next step does, in words. Null if there is nothing to reveal yet or any more. */
+    /** The round the next step belongs to. */
+    round: RoundNumber | null;
+    /** What the next step shows: a pair, or "the draw". */
     next: string | null;
+    /** Why nothing can be revealed now, or null if it can. */
+    refusal: string | null;
   };
   submissions_closed: boolean;
   host: { connected: boolean; problem: string | null; last_backup: string | null };
@@ -192,7 +214,7 @@ export interface AdminPage {
     /** The whole bracket, winners included, revealed or not. */
     bracket: {
       champion: string;
-      series: Record<SeriesName, Omit<Series, "games">>;
+      series: Omit<Series, "games">[];
     } | null;
   }[];
 }
@@ -201,7 +223,9 @@ export type Scene = "idle" | "intro" | "match" | "result" | "standings" | "brack
 
 export interface StageMatch extends Match {
   kind: RunKind;
-  series: SeriesName | null;
+  series: string | null;
+  /** Its place in the order of round one. */
+  number: number | null;
 }
 
 /** What the screens in the hall show, at the moment the server answered. */
@@ -222,6 +246,10 @@ export interface Stage {
   next: StageMatch | null;
   /** Organisers only. */
   playlist?: StageMatch[];
+  /** Organisers only: the round plays on by itself, match after match. */
+  auto?: boolean;
+  /** Organisers only: what is left to watch of the round, at the current speed. */
+  round?: { number: RoundNumber; matches: number; seconds: number } | null;
 }
 
 export type StageOrder =
@@ -231,14 +259,16 @@ export type StageOrder =
   /** Leaves the match on stage without making it public. */
   | { action: "show"; scene: "idle" | "standings" | "bracket" | "champion" }
   /** `step` is `reveal.done + 1`, so pressing twice reveals one thing. */
-  | { action: "reveal"; step: number };
+  | { action: "reveal"; step: number; auto?: boolean }
+  /** The match on stage still ends; then the stage waits. */
+  | { action: "stop_auto" };
 
 /** Every match, unrevealed ones included. */
 export interface AdminMatch extends Match {
   kind: RunKind;
   label: string | null;
   job: string;
-  series: SeriesName | null;
+  series: string | null;
   stats: Record<Side, BotHealth> | null;
   failures: { side: Side | null; kind: string; turn?: number | null; message?: string }[];
 }

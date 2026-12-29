@@ -44,7 +44,8 @@ def open_event(args: argparse.Namespace) -> Event:
             backend="local" if args.unsafe_local else "docker",
             practice_games=args.practice_games,
             checkpoint_repetitions=args.checkpoint_repetitions,
-            final_repetitions=args.final_repetitions,
+            opponents=args.opponents,
+            qualifiers=args.qualifiers,
         )
         Event.create(args.event, config, args.house)
     event = Event.open(args.event)
@@ -78,7 +79,7 @@ def main() -> int:
     defaults = EventConfig(name="defaults")
     new.add_argument("--seed", type=int, default=0)
     new.add_argument("--house", type=Path, nargs="*", default=[], help="trusted bot folders")
-    for name in ("practice_games", "checkpoint_repetitions", "final_repetitions"):
+    for name in ("practice_games", "checkpoint_repetitions", "opponents", "qualifiers"):
         flag = f"--{name.replace('_', '-')}"
         new.add_argument(flag, type=int, default=getattr(defaults, name))
     parser.add_argument(

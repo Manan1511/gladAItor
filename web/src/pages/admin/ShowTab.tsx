@@ -6,7 +6,8 @@ import {
   type AdminPage,
   type Stage,
   type StageOrder,
-  type Standings,
+  type Bracket,
+  type RoundNumber,
 } from "../../api";
 import { useStage, type Moment } from "../../stage/clock";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../../ui";
 import { useAction } from "./action";
 import { MatchBrowser } from "./MatchBrowser";
+import { duration } from "./words";
 
 const SCENES: Record<Stage["scene"], string> = {
   idle: "Waiting, with public matches",
@@ -34,6 +36,11 @@ const SCENES: Record<Stage["scene"], string> = {
   standings: "Standings",
   bracket: "Bracket",
   champion: "Champion",
+};
+const ROUNDS: Record<RoundNumber, string> = {
+  1: "Round 1: round robin",
+  2: "Round 2: knockouts",
+  3: "Round 3: playoffs",
 };
 const SPEEDS = ["0.5", "1", "2", "4"].map((name) => ({ name, title: `${name}×` }));
 
@@ -57,7 +64,7 @@ export function ShowTab({ page, reload }: { page: AdminPage; reload: () => void 
       <div class="admin-columns">
         <Controls stage={show.stage} moment={show.moment} bracket={bracket} order={order} />
         <div class="stack">
-          <Reveal page={page} scene={show.moment.scene} order={order} />
+          <Tournament page={page} stage={show.stage} moment={show.moment} order={order} />
           <Panel title="Playlist">
             {playlist.length === 0 ? (
               <Empty>Add matches from the list below.</Empty>
@@ -84,8 +91,8 @@ export function ShowTab({ page, reload }: { page: AdminPage; reload: () => void 
       </div>
       <Panel title="Matches">
         <p>
-          Only you see results here. A match becomes public when it ends on stage. A bracket game
-          can be shown only when it is its turn.
+          Only you see results here. A match becomes public when it ends on stage. Tournament
+          matches are shown in order, with the tournament controls above.
         </p>
         <Matches
           runs={page.runs.length}
@@ -126,7 +133,7 @@ function Controls(props: {
   stage: Stage;
   moment: Moment;
   /** The revealed part. */
-  bracket: Standings["bracket"];
+  bracket: Bracket | null;
   order: (what: StageOrder) => void;
 }) {
   const { stage, moment, bracket, order } = props;
@@ -221,39 +228,67 @@ function Controls(props: {
   );
 }
 
-function Reveal(props: {
+function Tournament(props: {
   page: AdminPage;
-  scene: Stage["scene"];
+  stage: Stage;
+  moment: Moment;
   order: (what: StageOrder) => void;
 }) {
-  const { done, total, next } = props.page.reveal;
-  const played = props.page.steps.includes("bracket");
-  const blocked = ["intro", "match"].includes(props.scene)
-    ? "wait for the match on stage to end"
-    : next === null
-      ? total === 0
-        ? "play the final first"
-        : played
-          ? "everything is revealed"
-          : "play the bracket first"
-      : null;
+  const { stage, order } = props;
+  const { done, total, next, round, refusal } = props.page.reveal;
+  const busy = ["intro", "match"].includes(props.moment.scene);
+  const blocked = busy ? "wait for the match on stage to end" : refusal;
+  const reveal = (auto: boolean) => {
+    order({ action: "reveal", step: done + 1, auto });
+  };
+  const draw = next === "the draw";
   return (
-    <Panel title="Reveal">
+    <Panel title="Tournament">
       <div class="stack">
+        <h3>{round === null ? "No round is ready" : ROUNDS[round]}</h3>
         <Progress label="Shown" done={done} total={total} />
+        {stage.round && stage.round.matches > 0 && (
+          <p>
+            {stage.round.matches} {stage.round.matches === 1 ? "match" : "matches"} left in this
+            round, about {duration(stage.round.seconds)} at {stage.speed}× speed
+          </p>
+        )}
         <p>
-          Next: <strong>{next ?? "nothing yet"}</strong>
+          Next: <strong>{next ?? "nothing"}</strong>
         </p>
-        <Button
-          kind="main"
-          blocked={blocked}
-          onClick={() => {
-            props.order({ action: "reveal", step: done + 1 });
-          }}
-        >
-          Reveal next
-        </Button>
-        <small>A place cannot be hidden again once it is shown.</small>
+        {stage.auto ? (
+          <>
+            <Status tone="busy">Playing the whole round</Status>
+            <Button
+              onClick={() => {
+                order({ action: "stop_auto" });
+              }}
+            >
+              Stop after this match
+            </Button>
+          </>
+        ) : (
+          <div class="admin-row">
+            <Button
+              kind="main"
+              blocked={blocked}
+              onClick={() => {
+                reveal(true);
+              }}
+            >
+              Play the whole round
+            </Button>
+            <Button
+              blocked={blocked}
+              onClick={() => {
+                reveal(false);
+              }}
+            >
+              {draw ? "Show only the draw" : "Play only the next match"}
+            </Button>
+          </div>
+        )}
+        <small>A result cannot be hidden again once its match has ended on stage.</small>
       </div>
     </Panel>
   );
