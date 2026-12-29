@@ -3,9 +3,12 @@
 # No ``from __future__ import annotations``: FastAPI must see the real parameter types, and
 # the dependencies below are defined inside ``create_app``.
 import asyncio
+import hashlib
 import io
 import json
 import mimetypes
+import re
+import secrets
 import time
 import zipfile
 from collections.abc import AsyncIterator, Callable
@@ -13,7 +16,7 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from http import HTTPStatus
 from pathlib import Path
-from typing import Annotated, Any, Final, Literal, TypeVar
+from typing import Annotated, Any, Final, Literal, TypeVar, cast
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Query, Request
@@ -27,7 +30,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .access import PUBLIC, Limiter, Sessions, SessionStore, Viewer, same_secret
 from .arena import Arena, ArenaError
 from .live import Hub
+from .postgres import PostgresStore
 from .settings import Settings
+from .shared import RequestProxy, SharedEventMiddleware
 from .stage import MAX_SPEED, MIN_SPEED, Director
 
 COOKIE: Final = "gladaitor_session"
@@ -36,6 +41,8 @@ PAGES: Final = ("standings", "match", "admin", "tv")
 """Pages besides the team page at ``/``, each built to one HTML file."""
 RESULT_BODY: Final = 64 * 1024**2
 REPLAY_BODY: Final = 8 * 1024**2
+CHUNK_BODY: Final = 1024**2
+CHUNK_LIFETIME: Final = 3600
 _SECURITY_HEADERS: Final = {
     "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; "
     "frame-ancestors 'none'; form-action 'self'",
@@ -75,6 +82,21 @@ class NewTeam(BaseModel):
     """A team to create."""
 
     name: str = Field(max_length=40)
+
+
+class UploadStart(BaseModel):
+    """Size of a submission that will be uploaded in bounded chunks."""
+
+    size: int = Field(gt=0)
+
+
+class HostTransfer(BaseModel):
+    """A large replay or result sent by the match machine."""
+
+    kind: Literal["replay", "result"]
+    name: str = Field(default="", max_length=64)
+    size: int = Field(gt=0)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class Disqualify(BaseModel):
@@ -248,32 +270,60 @@ def example_zip() -> bytes:
     return buffer.getvalue()
 
 
+def stream_file(data: bytes, media_type: str, filename: str | None = None) -> StreamingResponse:
+    """Stream a file in bounded pieces, including on serverless hosts."""
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'} if filename else None
+    chunks = (data[offset : offset + CHUNK_BODY] for offset in range(0, len(data), CHUNK_BODY))
+    return StreamingResponse(chunks, media_type=media_type, headers=headers)
+
+
 def create_app(  # noqa: PLR0915 - one flat list of routes
-    settings: Settings, *, session_store: SessionStore | None = None
+    settings: Settings,
+    *,
+    session_store: SessionStore | None = None,
+    shared_store: PostgresStore | None = None,
+    event_id: str = "main",
 ) -> FastAPI:
     """Build the application around one data folder."""
     hub = Hub()
-    arena = Arena(settings.data, hub)
-    director = Director(arena)
+    local_arena = Arena(settings.data, hub)
+    local_director = Director(local_arena)
+    arena = cast(Arena, RequestProxy("arena")) if shared_store is not None else local_arena
+    director = (
+        cast(Director, RequestProxy("director")) if shared_store is not None else local_director
+    )
 
     @asynccontextmanager
     async def show(_app: FastAPI) -> AsyncIterator[None]:
-        running = asyncio.create_task(director.run())
-        yield
-        running.cancel()
-        with suppress(asyncio.CancelledError):
-            await running
+        if shared_store is None:
+            running = asyncio.create_task(director.run())
+            yield
+            running.cancel()
+            with suppress(asyncio.CancelledError):
+                await running
+        else:
+            yield
 
     # No interactive docs: they load scripts from a CDN and list every endpoint.
     app = FastAPI(title="GladAItor", docs_url=None, redoc_url=None, openapi_url=None, lifespan=show)
     sessions = (
-        session_store if session_store is not None else Sessions(settings.data / "sessions.json")
+        session_store
+        if session_store is not None
+        else (
+            shared_store.sessions(event_id)
+            if shared_store is not None
+            else Sessions(settings.data / "sessions.json")
+        )
     )
-    app.state.arena, app.state.director = arena, director
+    app.state.arena, app.state.director = local_arena, local_director
     # Venue Wi-Fi puts many teams behind one address, so the limit per address is generous
     # and the tight one is per address and team. Only failures count.
     failures, address_failures = Limiter(8, 300), Limiter(100, 300)
     uploads = Limiter(1, settings.upload_interval)
+    if shared_store is not None:
+        failures = cast(Limiter, RequestProxy("failures"))
+        address_failures = cast(Limiter, RequestProxy("address_failures"))
+        uploads = cast(Limiter, RequestProxy("uploads"))
 
     # ------------------------------------------------------------ who is asking
 
@@ -303,6 +353,14 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
 
     # ------------------------------------------------------------ every request
 
+    if shared_store is not None:
+        app.add_middleware(
+            SharedEventMiddleware,
+            store=shared_store,
+            event_id=event_id,
+            root=settings.data,
+            upload_interval=settings.upload_interval,
+        )
     app.add_middleware(Guard)
 
     @app.exception_handler(ArenaError)
@@ -394,9 +452,7 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
 
     @app.get("/api/matches/{match_id}/replay")
     async def replay(match_id: str, who: Asking) -> Response:
-        return Response(
-            arena.file_bytes(arena.replay_path(who, match_id)), media_type="application/gzip"
-        )
+        return stream_file(arena.file_bytes(arena.replay_path(who, match_id)), "application/gzip")
 
     @app.get("/api/events")
     async def events(who: Asking) -> Response:
@@ -469,6 +525,86 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
         received = arena.receive_upload(name, await read_body(request, settings.max_upload))
         return {"id": received.id, "received": received.received}
 
+    @app.post("/api/team/uploads/chunks", status_code=201)
+    async def start_chunked_upload(request: Request, name: TeamName) -> dict[str, Any]:
+        body = await read_model(request, UploadStart)
+        arena.check_may_upload(name)
+        if body.size > settings.max_upload:
+            raise ArenaError(413, "the upload is too large")
+        if uploads.blocked(name):
+            raise ArenaError(429, f"wait {settings.upload_interval:.0f} seconds between uploads")
+        key = f"pending/{name}.json"
+        if arena.storage.exists(key):
+            old = arena.storage.read_json(key)
+            if old["expires"] > time.time():
+                raise ArenaError(409, "an upload is already in progress")
+            for index in range(old["chunks"]):
+                arena.storage.delete(f"pending/{old['id']}/{index}")
+        uploads.record(name)
+        pending = {
+            "id": secrets.token_hex(16),
+            "size": body.size,
+            "chunks": (body.size + CHUNK_BODY - 1) // CHUNK_BODY,
+            "expires": time.time() + CHUNK_LIFETIME,
+        }
+        arena.storage.write_json(key, pending)
+        return {"id": pending["id"], "chunk_size": CHUNK_BODY}
+
+    def pending_upload(name: str, upload_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"[a-f0-9]{32}", upload_id):
+            raise ArenaError(404, "no such upload")
+        key = f"pending/{name}.json"
+        if not arena.storage.exists(key):
+            raise ArenaError(404, "no such upload")
+        pending = cast(dict[str, Any], arena.storage.read_json(key))
+        if pending["id"] != upload_id or pending["expires"] <= time.time():
+            raise ArenaError(404, "no such upload")
+        return pending
+
+    @app.put("/api/team/uploads/chunks/{upload_id}/{index}")
+    async def put_upload_chunk(
+        upload_id: str, index: int, request: Request, name: TeamName
+    ) -> dict[str, bool]:
+        pending = pending_upload(name, upload_id)
+        if index < 0 or index >= pending["chunks"]:
+            raise ArenaError(422, "invalid chunk number")
+        expected = min(CHUNK_BODY, pending["size"] - index * CHUNK_BODY)
+        body = await read_body(request, CHUNK_BODY)
+        if len(body) != expected:
+            raise ArenaError(422, "invalid chunk size")
+        key = f"pending/{upload_id}/{index}"
+        if arena.storage.exists(key) and arena.storage.read(key) != body:
+            raise ArenaError(409, "this chunk was already uploaded")
+        arena.storage.write(key, body)
+        return {"ok": True}
+
+    @app.post("/api/team/uploads/chunks/{upload_id}/finish", status_code=201)
+    async def finish_chunked_upload(upload_id: str, name: TeamName) -> dict[str, Any]:
+        if not re.fullmatch(r"[a-f0-9]{32}", upload_id):
+            raise ArenaError(404, "no such upload")
+        done_key = f"pending/done/{name}/{upload_id}.json"
+        if arena.storage.exists(done_key):
+            return cast(dict[str, Any], arena.storage.read_json(done_key))
+        pending = pending_upload(name, upload_id)
+        keys = [f"pending/{upload_id}/{index}" for index in range(pending["chunks"])]
+        if not all(arena.storage.exists(key) for key in keys):
+            raise ArenaError(409, "some upload chunks are missing")
+        received = arena.receive_upload(name, b"".join(arena.storage.read(key) for key in keys))
+        for key in keys:
+            arena.storage.delete(key)
+        arena.storage.delete(f"pending/{name}.json")
+        result = {"id": received.id, "received": received.received}
+        arena.storage.write_json(done_key, result)
+        return result
+
+    @app.delete("/api/team/uploads/chunks/{upload_id}")
+    async def cancel_chunked_upload(upload_id: str, name: TeamName) -> dict[str, bool]:
+        pending = pending_upload(name, upload_id)
+        for index in range(pending["chunks"]):
+            arena.storage.delete(f"pending/{upload_id}/{index}")
+        arena.storage.delete(f"pending/{name}.json")
+        return {"ok": True}
+
     # ------------------------------------------------------------ organisers
 
     @app.get("/api/admin", dependencies=admins)
@@ -520,18 +656,14 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
     @app.get("/api/admin/uploads/{upload_id}", dependencies=admins)
     async def submitted_code(upload_id: str) -> Response:
         path = arena.upload_path(upload_id)
-        return Response(
-            arena.file_bytes(path),
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{path.name}"'},
-        )
+        return stream_file(arena.file_bytes(path), "application/zip", path.name)
 
     # ------------------------------------------------------------ match machine
 
     @app.post("/api/host/jobs/next", dependencies=hosts)
     async def next_job(request: Request) -> dict[str, Any]:
         hello = await read_model(request, HostHello)
-        deadline = time.monotonic() + settings.long_poll
+        deadline = time.monotonic() + (0 if shared_store is not None else settings.long_poll)
         while True:
             job = arena.next_job(
                 hello.problem, hello.last_backup, supports_live=hello.supports_live
@@ -548,9 +680,7 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
 
     @app.get("/api/host/uploads/{upload_id}", dependencies=hosts)
     async def host_upload(upload_id: str) -> Response:
-        return Response(
-            arena.file_bytes(arena.upload_path(upload_id)), media_type="application/zip"
-        )
+        return stream_file(arena.file_bytes(arena.upload_path(upload_id)), "application/zip")
 
     @app.post("/api/host/jobs/{job_id}/progress", dependencies=hosts)
     async def progress(job_id: str, request: Request) -> dict[str, bool]:
@@ -562,6 +692,108 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
     async def live_update(job_id: str, request: Request) -> dict[str, Any]:
         body = await read_model(request, LiveUpdate, limit=REPLAY_BODY)
         return director.live_update(job_id, body.fight, body.index, body.phase, body.data)
+
+    @app.post("/api/host/jobs/{job_id}/transfers", dependencies=hosts)
+    async def start_host_transfer(job_id: str, request: Request) -> dict[str, Any]:
+        body = await read_model(request, HostTransfer)
+        job = arena.job(job_id)
+        if job.state in ("done", "failed", "cancelled"):
+            return {"done": True}
+        if job.state != "running":
+            raise ArenaError(409, "this job was not started")
+        if body.size > (REPLAY_BODY if body.kind == "replay" else RESULT_BODY):
+            raise ArenaError(413, "the transfer is too large")
+        if body.kind == "replay" and not re.fullmatch(
+            r"[a-z0-9][a-z0-9.-]{0,60}\.json\.gz", body.name
+        ):
+            raise ArenaError(422, "not a replay")
+        if body.kind == "result" and body.name:
+            raise ArenaError(422, "results have no filename")
+        key = f"transfers/{job_id}.json"
+        if arena.storage.exists(key):
+            previous = arena.storage.read_json(key)
+            if (previous["kind"], previous["name"], previous["size"], previous["sha256"]) == (
+                body.kind,
+                body.name,
+                body.size,
+                body.sha256,
+            ):
+                return {"id": previous["id"], "chunk_size": CHUNK_BODY}
+            for index in range(previous["chunks"]):
+                arena.storage.delete(f"transfers/{previous['id']}/{index}")
+        transfer = {
+            "id": secrets.token_hex(16),
+            "kind": body.kind,
+            "name": body.name,
+            "size": body.size,
+            "sha256": body.sha256,
+            "chunks": (body.size + CHUNK_BODY - 1) // CHUNK_BODY,
+        }
+        arena.storage.write_json(key, transfer)
+        return {"id": transfer["id"], "chunk_size": CHUNK_BODY}
+
+    def host_transfer(job_id: str, transfer_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"[a-f0-9]{32}", transfer_id):
+            raise ArenaError(404, "no such transfer")
+        arena.job(job_id)
+        key = f"transfers/{job_id}.json"
+        if not arena.storage.exists(key):
+            raise ArenaError(404, "no such transfer")
+        transfer = cast(dict[str, Any], arena.storage.read_json(key))
+        if transfer["id"] != transfer_id:
+            raise ArenaError(404, "no such transfer")
+        return transfer
+
+    @app.put("/api/host/jobs/{job_id}/transfers/{transfer_id}/{index}", dependencies=hosts)
+    async def put_host_chunk(
+        job_id: str, transfer_id: str, index: int, request: Request
+    ) -> dict[str, bool]:
+        transfer = host_transfer(job_id, transfer_id)
+        if index < 0 or index >= transfer["chunks"]:
+            raise ArenaError(422, "invalid chunk number")
+        expected = min(CHUNK_BODY, transfer["size"] - index * CHUNK_BODY)
+        body = await read_body(request, CHUNK_BODY)
+        if len(body) != expected:
+            raise ArenaError(422, "invalid chunk size")
+        key = f"transfers/{transfer_id}/{index}"
+        if arena.storage.exists(key) and arena.storage.read(key) != body:
+            raise ArenaError(409, "this chunk was already uploaded")
+        arena.storage.write(key, body)
+        return {"ok": True}
+
+    @app.post("/api/host/jobs/{job_id}/transfers/{transfer_id}/finish", dependencies=hosts)
+    async def finish_host_transfer(job_id: str, transfer_id: str) -> dict[str, bool]:
+        if not re.fullmatch(r"[a-f0-9]{32}", transfer_id):
+            raise ArenaError(404, "no such transfer")
+        arena.job(job_id)
+        done = f"transfers/done/{job_id}/{transfer_id}.json"
+        if arena.storage.exists(done):
+            return {"ok": True}
+        transfer = host_transfer(job_id, transfer_id)
+        keys = [f"transfers/{transfer_id}/{index}" for index in range(transfer["chunks"])]
+        if not all(arena.storage.exists(key) for key in keys):
+            raise ArenaError(409, "some transfer chunks are missing")
+        data = b"".join(arena.storage.read(key) for key in keys)
+        if hashlib.sha256(data).hexdigest() != transfer["sha256"]:
+            raise ArenaError(422, "transfer checksum mismatch")
+        if transfer["kind"] == "replay":
+            arena.save_replay(job_id, transfer["name"], data)
+        else:
+            try:
+                outcome = json.loads(data)
+            except ValueError as exc:
+                raise ArenaError(422, "the result is not JSON") from exc
+            if not isinstance(outcome, dict):
+                raise ArenaError(422, "the result is not an object")
+            running = arena.job(job_id).state == "running"
+            arena.finish(job_id, outcome)
+            if running:
+                director.live_finished(job_id)
+        for key in keys:
+            arena.storage.delete(key)
+        arena.storage.delete(f"transfers/{job_id}.json")
+        arena.storage.write_json(done, {"ok": True})
+        return {"ok": True}
 
     @app.put("/api/host/jobs/{job_id}/replays/{name}", dependencies=hosts)
     async def put_replay(job_id: str, name: str, request: Request) -> dict[str, bool]:

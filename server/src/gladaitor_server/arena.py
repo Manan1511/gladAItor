@@ -121,7 +121,7 @@ class HostStatus:
     @property
     def connected(self) -> bool:
         """Whether it spoke recently."""
-        return self.seen is not None and time.monotonic() - self.seen < HOST_SILENT_AFTER
+        return self.seen is not None and time.time() - self.seen < HOST_SILENT_AFTER
 
 
 @dataclass
@@ -469,7 +469,7 @@ class Arena:
     ) -> Job | None:
         """The job to run now. A machine that restarted gets its unfinished job again."""
         was = (self.host.connected, self.host.problem, self.host.last_backup)
-        self.host = HostStatus(time.monotonic(), problem, last_backup)
+        self.host = HostStatus(time.time(), problem, last_backup)
         if was != (True, problem, last_backup):
             self.hub.publish({"admin", *self._team_audiences()})
         waiting = self._waiting()
@@ -498,7 +498,7 @@ class Arena:
     def progress(self, job_id: str, done: int, total: int | None) -> None:
         """Note how far the running job is. Kept in memory only."""
         job = self.job(job_id)
-        self.host.seen = time.monotonic()
+        self.host.seen = time.time()
         if job.state == "running" and (job.done, job.total) != (done, total):
             job.done, job.total = done, total
             # The bracket's match count would give its length away, so only admins hear it.
@@ -507,7 +507,7 @@ class Arena:
     def save_replay(self, job_id: str, name: str, data: bytes) -> None:
         """Store one replay of the running job. Sending it twice changes nothing."""
         job = self.job(job_id)
-        self.host.seen = time.monotonic()
+        self.host.seen = time.time()
         if not REPLAY_NAME.fullmatch(name) or not data.startswith(b"\x1f\x8b"):
             raise ArenaError(422, "not a replay")
         if job.state == "running":
@@ -516,7 +516,7 @@ class Arena:
     def finish(self, job_id: str, outcome: dict[str, Any]) -> None:
         """Record a job's outcome. A repeated report is accepted and ignored."""
         job = self.job(job_id)
-        self.host.seen = time.monotonic()
+        self.host.seen = time.time()
         if job.state in ("done", "failed", "cancelled"):
             return
         if job.state != "running":

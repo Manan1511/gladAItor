@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import secrets
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -33,12 +35,15 @@ CREATE TABLE IF NOT EXISTS gladaitor_objects (
 );
 CREATE TABLE IF NOT EXISTS gladaitor_sessions (
     token_hash text PRIMARY KEY,
+    event_id text NOT NULL DEFAULT 'main',
     role text NOT NULL CHECK (role IN ('team', 'screen', 'admin')),
     team text,
     expires_at timestamptz NOT NULL
 );
+ALTER TABLE gladaitor_sessions ADD COLUMN IF NOT EXISTS event_id text NOT NULL DEFAULT 'main';
 CREATE INDEX IF NOT EXISTS gladaitor_sessions_team ON gladaitor_sessions (team);
 CREATE INDEX IF NOT EXISTS gladaitor_sessions_expiry ON gladaitor_sessions (expires_at);
+CREATE INDEX IF NOT EXISTS gladaitor_sessions_event_team ON gladaitor_sessions (event_id, team);
 """
 
 
@@ -56,8 +61,7 @@ class EventTransaction:
             "SELECT revision, state FROM gladaitor_events WHERE event_id = %s",
             (self.event_id,),
         ).fetchone()
-        assert row is not None
-        return row[0], row[1]
+        return (int(row[0]), row[1]) if row is not None else (0, {})
 
     def save(self, state: dict[str, Any]) -> int:
         """Replace the state and increment its revision inside this transaction."""
@@ -85,6 +89,23 @@ class EventTransaction:
         ).fetchone()
         return bytes(row[0]) if row is not None else None
 
+    def has_object(self, key: str) -> bool:
+        """Check for an object without transferring its bytes."""
+        return (
+            self._connection.execute(
+                "SELECT 1 FROM gladaitor_objects WHERE event_id = %s AND object_key = %s",
+                (self.event_id, key),
+            ).fetchone()
+            is not None
+        )
+
+    def delete_object(self, key: str) -> None:
+        """Delete one object belonging to this event."""
+        self._connection.execute(
+            "DELETE FROM gladaitor_objects WHERE event_id = %s AND object_key = %s",
+            (self.event_id, key),
+        )
+
 
 class PostgresEventFiles:
     """The event's JSON documents and binary objects inside one transaction."""
@@ -98,7 +119,7 @@ class PostgresEventFiles:
 
     def exists(self, name: str) -> bool:
         """Check for an event document or object."""
-        return name in self._documents or self._tx.get_object(name) is not None
+        return name in self._documents or self._tx.has_object(name)
 
     def read(self, name: str) -> bytes:
         """Read a binary object or JSON document."""
@@ -116,10 +137,12 @@ class PostgresEventFiles:
         self._tx.put_object(name, data)
 
     def delete(self, name: str) -> None:
-        """Remove a JSON document if present."""
+        """Remove an event document or object if present."""
         if name in self._documents:
             del self._documents[name]
             self._dirty = True
+        else:
+            self._tx.delete_object(name)
 
     def read_json(self, name: str) -> Any:
         """Read an independent copy of a JSON document."""
@@ -127,8 +150,10 @@ class PostgresEventFiles:
 
     def write_json(self, name: str, value: object) -> None:
         """Replace a JSON document in the event snapshot."""
-        self._documents[name] = json.loads(json.dumps(value))
-        self._dirty = True
+        copied = json.loads(json.dumps(value))
+        if name not in self._documents or self._documents[name] != copied:
+            self._documents[name] = copied
+            self._dirty = True
 
     def flush(self) -> None:
         """Persist the modified snapshot in the current transaction."""
@@ -143,11 +168,61 @@ class PostgresStore:
     def __init__(self, database_url: str) -> None:
         """Store the connection string without opening a connection."""
         self._database_url = database_url
+        self._live_lock = threading.Lock()
+        self._live_cache: dict[
+            tuple[str, int], tuple[float, tuple[str, Any, list[Any]] | None]
+        ] = {}
 
     def initialize(self) -> None:
         """Create missing storage tables without altering existing data."""
         with psycopg.connect(self._database_url) as connection:
             connection.execute(SCHEMA)
+
+    def sessions(self, event_id: str = "main") -> PostgresSessions:
+        """Create a session store using the same database."""
+        return PostgresSessions(self._database_url, event_id)
+
+    def live_turns(self, event_id: str, after: int) -> tuple[str, Any, list[Any]] | None:
+        """Read only published turns of an active live fight, without loading the whole event."""
+        key = (event_id, after)
+        # Public spectators often ask for the same turn at once. Coalesce these requests
+        # briefly per function instance; the cached value contains only published data.
+        with self._live_lock:
+            cached = self._live_cache.get(key)
+            if cached is not None and cached[0] > time.monotonic():
+                return cached[1]
+            result = self._read_live_turns(event_id, after)
+            if len(self._live_cache) >= 256:
+                self._live_cache.clear()
+            self._live_cache[key] = (time.monotonic() + 0.25, result)
+            return result
+
+    def _read_live_turns(self, event_id: str, after: int) -> tuple[str, Any, list[Any]] | None:
+        """Fetch the current published live-turn range from PostgreSQL."""
+        with psycopg.connect(self._database_url) as connection:
+            row = connection.execute(
+                """
+                SELECT live->'match'->>'id', live->'start',
+                       COALESCE((SELECT jsonb_agg(t.value ORDER BY t.ordinality)
+                                 FROM jsonb_array_elements(live->'turns')
+                                 WITH ORDINALITY AS t(value, ordinality)
+                                 WHERE t.ordinality > %s), '[]'::jsonb)
+                FROM gladaitor_events AS e
+                CROSS JOIN LATERAL (SELECT e.state #> '{documents,live-stage.json}' AS live) AS s
+                WHERE e.event_id = %s AND live IS NOT NULL
+                  AND EXISTS (
+                    SELECT 1 FROM jsonb_array_elements(
+                        COALESCE(e.state #> '{documents,state.json,jobs}', '[]'::jsonb)
+                    ) AS job
+                    WHERE job->>'id' = live->>'job' AND job->>'state' = 'running'
+                      AND job->'live' = 'true'::jsonb
+                  )
+                """,
+                (after, event_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return str(row[0]), row[1], list(row[2])
 
     @contextmanager
     def transaction(self, event_id: str) -> Iterator[EventTransaction]:
@@ -165,13 +240,23 @@ class PostgresStore:
             )
             yield EventTransaction(connection, event_id)
 
+    @contextmanager
+    def read_transaction(self, event_id: str) -> Iterator[EventTransaction]:
+        """Read a consistent snapshot without blocking event writers."""
+        if not event_id:
+            raise ValueError("event_id must not be empty")
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            yield EventTransaction(connection, event_id)
+
 
 class PostgresSessions:
     """Shared revocable sessions, with only hashes of bearer tokens stored."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, event_id: str = "main") -> None:
         """Keep the connection string private to this store."""
         self._database_url = database_url
+        self._event_id = event_id
 
     def create(self, viewer: Viewer) -> str:
         """Create a session whose lifetime is enforced by the database clock."""
@@ -180,10 +265,14 @@ class PostgresSessions:
         token = secrets.token_urlsafe(32)
         with psycopg.connect(self._database_url) as connection:
             connection.execute(
-                "INSERT INTO gladaitor_sessions (token_hash, role, team, expires_at) "
-                "VALUES (%s, %s, %s, CURRENT_TIMESTAMP + %s)",
+                "DELETE FROM gladaitor_sessions WHERE expires_at <= CURRENT_TIMESTAMP"
+            )
+            connection.execute(
+                "INSERT INTO gladaitor_sessions (token_hash, event_id, role, team, expires_at) "
+                "VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP + %s)",
                 (
                     Sessions._key(token),
+                    self._event_id,
                     viewer.role,
                     viewer.team,
                     timedelta(seconds=SESSION_SECONDS),
@@ -198,8 +287,8 @@ class PostgresSessions:
         with psycopg.connect(self._database_url) as connection:
             row = connection.execute(
                 "SELECT role, team FROM gladaitor_sessions "
-                "WHERE token_hash = %s AND expires_at > CURRENT_TIMESTAMP",
-                (Sessions._key(token),),
+                "WHERE token_hash = %s AND event_id = %s AND expires_at > CURRENT_TIMESTAMP",
+                (Sessions._key(token), self._event_id),
             ).fetchone()
         if row is None:
             return PUBLIC
@@ -213,10 +302,14 @@ class PostgresSessions:
         if token:
             with psycopg.connect(self._database_url) as connection:
                 connection.execute(
-                    "DELETE FROM gladaitor_sessions WHERE token_hash = %s", (Sessions._key(token),)
+                    "DELETE FROM gladaitor_sessions WHERE token_hash = %s AND event_id = %s",
+                    (Sessions._key(token), self._event_id),
                 )
 
     def end_team(self, team: str) -> None:
         """Revoke a team's sessions after its join code changes."""
         with psycopg.connect(self._database_url) as connection:
-            connection.execute("DELETE FROM gladaitor_sessions WHERE team = %s", (team,))
+            connection.execute(
+                "DELETE FROM gladaitor_sessions WHERE event_id = %s AND team = %s",
+                (self._event_id, team),
+            )

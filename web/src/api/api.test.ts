@@ -43,6 +43,25 @@ test("a ZIP is sent as it is, and names are escaped in paths", async () => {
   expect(mock.mock.calls[1]?.[0]).toBe("/api/admin/teams/a%2F..%2Fb/code");
 });
 
+test("large ZIPs use bounded chunks and finish the upload", async () => {
+  const fetcher = vi.fn<typeof fetch>((input) => {
+    const path = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
+    const body = path.endsWith("/chunks")
+      ? '{"id":"abc","chunk_size":1048576}'
+      : path.endsWith("/finish")
+        ? '{"id":"done","received":"now"}'
+        : '{"ok":true}';
+    return Promise.resolve(new Response(body, { status: 200 }));
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const result = await api.upload(new Blob([new Uint8Array(3 * 1024 * 1024 + 1)]));
+  expect(result.id).toBe("done");
+  expect(fetcher).toHaveBeenCalledTimes(6);
+  for (const call of fetcher.mock.calls.slice(1, -1)) {
+    expect((call[1]?.body as Blob).size).toBeLessThanOrEqual(1024 * 1024);
+  }
+});
+
 class FakeSource {
   static readonly CLOSED = 2;
   static all: FakeSource[] = [];

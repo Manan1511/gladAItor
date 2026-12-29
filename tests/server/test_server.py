@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import hashlib
 import io
 import json
 import zipfile
@@ -103,6 +104,57 @@ def site(tmp_path):
     return Site(tmp_path)
 
 
+def test_chunked_upload_is_private_and_retries_completion(site):
+    team = site.team("red")
+    other = site.team("blue")
+    data = bot_zip("x" * (1024 * 1024))
+    pending = team.post("/api/team/uploads/chunks", json={"size": len(data)})
+    assert pending.status_code == 201
+    upload_id = pending.json()["id"]
+    base = f"/api/team/uploads/chunks/{upload_id}"
+    assert other.put(f"{base}/0", content=data[: 1024 * 1024]).status_code == 404
+    assert team.post(f"{base}/finish").status_code == 409
+    for index, start in enumerate(range(0, len(data), 1024 * 1024)):
+        assert (
+            team.put(f"{base}/{index}", content=data[start : start + 1024 * 1024]).status_code
+            == 200
+        )
+    result = team.post(f"{base}/finish")
+    assert result.status_code == 201
+    assert team.post(f"{base}/finish").json() == result.json()
+    assert site.arena.upload_path(result.json()["id"]).read_bytes() == data
+
+
+def test_chunked_host_result_is_verified_and_retryable(site):
+    assert site.control("backup").status_code == 201
+    job = site.next_job()
+    base = f"/api/host/jobs/{job['id']}/transfers"
+    data = json.dumps({"ok": True, "padding": "x" * (1024 * 1024)}).encode()
+    start = site.public.post(
+        base,
+        json={
+            "kind": "result",
+            "name": "",
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        },
+        headers=HOST,
+    )
+    assert start.status_code == 200
+    transfer = f"{base}/{start.json()['id']}"
+    assert site.public.post(f"{transfer}/finish", headers=HOST).status_code == 409
+    for index, start in enumerate(range(0, len(data), 1024 * 1024)):
+        assert (
+            site.public.put(
+                f"{transfer}/{index}", content=data[start : start + 1024 * 1024], headers=HOST
+            ).status_code
+            == 200
+        )
+    assert site.public.post(f"{transfer}/finish", headers=HOST).status_code == 200
+    assert site.public.post(f"{transfer}/finish", headers=HOST).status_code == 200
+    assert site.arena.job(job["id"]).state == "done"
+
+
 def series(name, teams, winner, decided_by="wins"):
     """One series of a bracket, as the match machine reports it."""
     kind = name.split("-")[0]
@@ -140,8 +192,18 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
         ("POST", "/api/host/jobs/x/result"),
         ("POST", "/api/host/jobs/x/live"),
         ("PUT", "/api/host/jobs/x/replays/match-0001.json.gz"),
+        ("POST", "/api/host/jobs/x/transfers"),
+        ("PUT", "/api/host/jobs/x/transfers/" + "0" * 32 + "/0"),
+        ("POST", "/api/host/jobs/x/transfers/" + "0" * 32 + "/finish"),
     ]
-    team_calls = [("GET", "/api/team"), ("POST", "/api/team/uploads")]
+    team_calls = [
+        ("GET", "/api/team"),
+        ("POST", "/api/team/uploads"),
+        ("POST", "/api/team/uploads/chunks"),
+        ("PUT", "/api/team/uploads/chunks/" + "0" * 32 + "/0"),
+        ("POST", "/api/team/uploads/chunks/" + "0" * 32 + "/finish"),
+        ("DELETE", "/api/team/uploads/chunks/" + "0" * 32),
+    ]
     listed = {
         (method, route.path)
         for route in site.app.routes

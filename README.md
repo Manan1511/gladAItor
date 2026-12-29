@@ -23,9 +23,9 @@ grid, and the crowd throws gifts.
 | `docs/` | All | Rules, API, walkthrough, balance reports, ADRs, plans |
 | `tests/` | All | `engine/`, `kit/`, `bots/` and `runner/` suites |
 
-Only the frontend is still to come: the submission page, the leaderboard and the TV viewer.
-They read the replay files and the event folder's JSON (`state.json`, `ratings.json`, and
-the `results.json` and `standings.json` files), so they need no engine changes.
+The website includes participant submissions, organiser controls and a TV viewer for live
+matches. For Vercel, Neon and a separate match machine, see
+[`docs/vercel-neon-deployment.md`](docs/vercel-neon-deployment.md).
 
 ## The whole path on one machine
 

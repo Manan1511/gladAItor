@@ -21,22 +21,30 @@ vi.mock("../../api", () => ({
 }));
 
 const place = document.createElement("div");
-afterEach(() => render(null, place));
+afterEach(() => {
+  render(null, place);
+});
 
-test("battle-only hides standings without restarting the battle and can be reversed", () => {
-  act(() => render(<TvPage />, place));
+test("battle-only hides standings without restarting the battle and can be reversed", async () => {
+  await act(() => {
+    render(<TvPage />, place);
+  });
   const battle = place.querySelector('[data-testid="battle"]');
   expect(place.textContent).toContain("Round 1");
   const toggle = [...place.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Battle only"),
+    button.textContent.includes("Battle only"),
   );
   expect(toggle).toBeDefined();
-  act(() => toggle?.click());
+  await act(() => {
+    toggle?.click();
+  });
   expect(place.textContent).not.toContain("Round 1");
   expect(place.querySelector('[data-testid="battle"]')).toBe(battle);
   expect(toggle?.getAttribute("aria-pressed")).toBe("true");
   expect(toggle?.textContent).toBe("Show standings");
-  act(() => toggle?.click());
+  await act(() => {
+    toggle?.click();
+  });
   expect(place.textContent).toContain("Round 1");
   expect(place.querySelector('[data-testid="battle"]')).toBe(battle);
 });

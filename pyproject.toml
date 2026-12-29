@@ -6,6 +6,7 @@ version = "0.0.0"
 description = "GladAItor monorepo workspace root (not a published package)."
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.115",
     "gladaitor-engine",
     "gladaitor-host",
     "gladaitor-kit[gym]",
@@ -36,6 +37,16 @@ gladaitor-host = { workspace = true }
 gladaitor-kit = { workspace = true }
 gladaitor-runner = { workspace = true }
 gladaitor-server = { workspace = true }
+
+[tool.vercel]
+entrypoint = "vercel_app:app"
+
+[tool.vercel.scripts]
+build = "npm ci --prefix web && npm run build --prefix web"
+
+[tool.vercel.fastapi.static]
+# The built frontend is public; API routes still run through the server guards.
+cdn = true
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]

@@ -37,6 +37,9 @@ export function TvPage() {
   const { stage, moment, now } = useStage();
   const standings = useLive(api.standings).data;
   const [battleOnly, setBattleOnly] = useState(false);
+  const toggleBattleOnly = () => {
+    setBattleOnly((current) => !current);
+  };
 
   useEffect(() => {
     // Public idle screens also load whole replays. Release each one and its
@@ -58,8 +61,7 @@ export function TvPage() {
     );
   }
   // Problems stay off the big screen: it keeps what it has and tries again by itself.
-  if (!stage || !moment)
-    return <Waiting battleOnly={battleOnly} onToggle={() => setBattleOnly(!battleOnly)} />;
+  if (!stage || !moment) return <Waiting battleOnly={battleOnly} onToggle={toggleBattleOnly} />;
   return (
     <main class="roman tv">
       <SceneView
@@ -69,7 +71,7 @@ export function TvPage() {
         standings={standings}
         battleOnly={battleOnly}
       />
-      <Controls battleOnly={battleOnly} onToggle={() => setBattleOnly(!battleOnly)} />
+      <Controls battleOnly={battleOnly} onToggle={toggleBattleOnly} />
     </main>
   );
 }

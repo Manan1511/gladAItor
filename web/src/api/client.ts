@@ -57,6 +57,30 @@ function reason(answer: unknown): string | null {
 
 const part = encodeURIComponent;
 
+/** Large ZIPs are sent in small requests so the hosting platform can accept them. */
+async function uploadBot(zip: Blob): Promise<{ id: string; received: string }> {
+  if (zip.size <= 3 * 1024 * 1024) {
+    return ask("POST", "/api/team/uploads", zip);
+  }
+  const pending = await ask<{ id: string; chunk_size: number }>(
+    "POST",
+    "/api/team/uploads/chunks",
+    {
+      size: zip.size,
+    },
+  );
+  const base = `/api/team/uploads/chunks/${part(pending.id)}`;
+  try {
+    for (let start = 0, index = 0; start < zip.size; start += pending.chunk_size, index += 1) {
+      await ask("PUT", `${base}/${index}`, zip.slice(start, start + pending.chunk_size));
+    }
+    return await ask("POST", `${base}/finish`);
+  } catch (error) {
+    await ask("DELETE", base).catch(() => undefined);
+    throw error;
+  }
+}
+
 /** One function per endpoint. After signing in or out, reload the page: live updates are
  * tied to who you were when they started. */
 export const api = {
@@ -79,7 +103,7 @@ export const api = {
   exampleUrl: "/api/example.zip",
 
   team: () => ask<TeamPage>("GET", "/api/team"),
-  upload: (zip: Blob) => ask<{ id: string; received: string }>("POST", "/api/team/uploads", zip),
+  upload: uploadBot,
 
   stage: () => ask<Stage>("GET", "/api/stage"),
   stageTurns: (match: string, after: number) =>

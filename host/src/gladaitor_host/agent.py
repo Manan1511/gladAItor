@@ -9,6 +9,7 @@ import logging
 import tempfile
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -88,8 +89,9 @@ class Agent:
             ask.cancel()  # a job handed over in this instant is handed over again next time
             return None
         job: JSON | None = ask.result().json()["job"]
-        if job is None and hello["problem"]:
-            await self._pause()
+        if job is None:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), self._retry_delay)
         return job
 
     def _problem(self) -> str | None:
@@ -189,14 +191,38 @@ class Agent:
         job = f"/api/host/jobs/{path.stem}"
         try:
             for name, replay in saved["replays"].items():
-                await self._send("PUT", f"{job}/replays/{name}", content=Path(replay).read_bytes())
-            await self._send("POST", f"{job}/result", json=saved["report"])
+                data = Path(replay).read_bytes()
+                if len(data) > 3 * 1024**2:
+                    await self._transfer(job, "replay", name, data)
+                else:
+                    await self._send("PUT", f"{job}/replays/{name}", content=data)
+            report = json.dumps(saved["report"], separators=(",", ":")).encode()
+            if len(report) > 3 * 1024**2:
+                await self._transfer(job, "result", "", report)
+            else:
+                await self._send("POST", f"{job}/result", content=report)
         except httpx.HTTPStatusError as exc:
             # The server will never take it. Keep it for an organiser and go on.
             log.error("the server refused job %s: %s", path.stem, exc.response.text[:500])
             path.replace(path.with_suffix(".refused"))
         else:
             path.unlink()
+
+    async def _transfer(self, job: str, kind: str, name: str, data: bytes) -> None:
+        """Send a large replay or result in bounded, retryable requests."""
+        info = {
+            "kind": kind,
+            "name": name,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        started = (await self._send("POST", f"{job}/transfers", json=info)).json()
+        if started.get("done"):
+            return
+        prefix, chunk_size = f"{job}/transfers/{started['id']}", started["chunk_size"]
+        for index, offset in enumerate(range(0, len(data), chunk_size)):
+            await self._send("PUT", f"{prefix}/{index}", content=data[offset : offset + chunk_size])
+        await self._send("POST", f"{prefix}/finish")
 
     # ------------------------------------------------------------ backups
 

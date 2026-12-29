@@ -119,6 +119,20 @@ async def play_event(setup):
         await setup.work()
 
 
+def test_large_result_is_sent_as_chunks(tmp_path):
+    setup = Setup(tmp_path)
+    job = setup.arena.request("backup")
+    setup.arena.next_job(None, None)
+    outbox = tmp_path / f"{job.id}.json"
+    outbox.write_text(
+        json.dumps({"report": {"ok": True, "padding": "x" * (3 * 1024**2)}, "replays": {}}),
+        encoding="utf-8",
+    )
+    asyncio.run(setup.agent._deliver(outbox))
+    assert not outbox.exists()
+    assert setup.arena.job(job.id).state == "done"
+
+
 def check_event(setup):
     assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
     assert setup.arena.state.steps == ["checkpoint", "lock", "round_one", "bracket"]

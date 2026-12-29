@@ -38,7 +38,14 @@ export function streamMatch(id: string, total: number, followLive = false): Stre
       }
     },
     feed(viewer, onAppend) {
-      if (followLive) viewer.seek(have);
+      let played = have;
+      if (followLive) {
+        viewer.seek(have);
+        viewer.on("turn", ({ turn }) => {
+          played = turn;
+        });
+        viewer.play();
+      }
       const ask = async () => {
         while (!over()) {
           await later();
@@ -49,7 +56,9 @@ export function streamMatch(id: string, total: number, followLive = false): Stre
             if (!turns.length) continue;
             viewer.append(turns);
             have += turns.length;
-            if (followLive) viewer.seek(have);
+            // Preserve the animation for new turns. If the line was interrupted,
+            // catch up to the last turn rather than replaying a long backlog.
+            if (followLive && have - played > 2) viewer.seek(have - 1);
           } catch {
             // The line dropped or the match just ended. The stage says which, so ask again.
             continue;

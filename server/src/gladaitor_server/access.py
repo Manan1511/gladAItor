@@ -137,6 +137,16 @@ class Limiter:
         """Count one event."""
         self._events.setdefault(key, deque(maxlen=self._limit)).append(self._clock())
 
+    def snapshot(self) -> dict[str, list[float]]:
+        """Return the unexpired events for shared storage."""
+        self._forget()
+        return {key: list(events) for key, events in self._events.items()}
+
+    def restore(self, records: dict[str, list[float]]) -> None:
+        """Restore events saved with the same clock."""
+        self._events = {key: deque(values, maxlen=self._limit) for key, values in records.items()}
+        self._forget()
+
     def _forget(self) -> None:
         oldest = self._clock() - self._seconds
         for key in list(self._events):
