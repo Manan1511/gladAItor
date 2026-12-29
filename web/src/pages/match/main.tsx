@@ -19,13 +19,16 @@ function MatchPage() {
   const id = new URLSearchParams(location.search).get("id");
   return (
     <main class="roman sheet public-page">
-      <p>
-        <a href="/">← Colosseum</a> · <a href="/standings">Standings</a>
-        {" · "}
-        <a href={watchLiveHref(id?.trim() ? `/match?id=${encodeURIComponent(id)}` : "/")}>
-          Watch live
+      <nav class="public-nav" aria-label="Page navigation">
+        <a href="/">← Colosseum</a>
+        <a href="/standings">Standings</a>
+        <a
+          class="public-nav-live"
+          href={watchLiveHref(id?.trim() ? `/match?id=${encodeURIComponent(id)}` : "/")}
+        >
+          Watch live <span aria-hidden="true">↗</span>
         </a>
-      </p>
+      </nav>
       <h1>Match</h1>
       <Panel>
         {!id?.trim() ? <Empty>No match selected.</Empty> : <MatchDetails key={id} id={id} />}

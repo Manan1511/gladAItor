@@ -3,8 +3,40 @@ body:has(.public-page) {
   background: #311e26;
 }
 
-.roman.public-page > p a {
-  color: var(--light);
+.roman.public-page .public-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 1.5rem;
+}
+.roman.public-page .public-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid #bd8d53;
+  background: #251711;
+  color: #fff1d3;
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.roman.public-page .public-nav a:hover {
+  background: #4a2920;
+  border-color: #f4c778;
+}
+.roman.public-page .public-nav a:focus-visible {
+  outline: 3px solid #ffd170;
+  outline-offset: 3px;
+}
+.roman.public-page .public-nav .public-nav-live {
+  background: #782e20;
+  border-color: #e0a85d;
 }
 .roman .center {
   text-align: center;

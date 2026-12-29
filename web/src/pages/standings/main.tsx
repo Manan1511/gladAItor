@@ -13,10 +13,12 @@ function StandingsPage() {
   }
   return (
     <main class="roman sheet public-page">
-      <p>
-        <a href="/">← Colosseum</a> ·{" "}
-        <a href={watchLiveHref(`/standings?tab=${tab}`)}>Watch live</a>
-      </p>
+      <nav class="public-nav" aria-label="Page navigation">
+        <a href="/">← Colosseum</a>
+        <a class="public-nav-live" href={watchLiveHref(`/standings?tab=${tab}`)}>
+          Watch live <span aria-hidden="true">↗</span>
+        </a>
+      </nav>
       <h1>Hall of Fame</h1>
       <Panel>
         <LiveHall tab={tab} onTabChange={selectTab} />
