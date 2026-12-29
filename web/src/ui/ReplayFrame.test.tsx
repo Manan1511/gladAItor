@@ -2,7 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ReplayFrame } from "./ReplayFrame";
-import { mountViewer, type Viewer } from "../viewer";
+import { loadReplay, mountViewer, type Viewer } from "../viewer";
 
 vi.mock("../viewer", () => ({
   mountViewer: vi.fn(),
@@ -54,4 +54,36 @@ it("suppresses readiness from a replaced viewer while its load is pending", asyn
       render(null, host);
     });
   }
+});
+
+it("retries an unavailable public replay and destroys each mounted viewer", async () => {
+  const host = document.createElement("div");
+  const first = { load: vi.fn(), destroy: vi.fn() };
+  const second = { load: vi.fn(() => Promise.resolve()), destroy: vi.fn() };
+  vi.mocked(mountViewer)
+    .mockReturnValueOnce(first as unknown as Viewer)
+    .mockReturnValueOnce(second as unknown as Viewer);
+  vi.mocked(loadReplay).mockRejectedValueOnce(new Error("Unavailable"));
+
+  await act(async () => {
+    render(<ReplayFrame match={{ id: "retry", A: "A", B: "B" }} mode="full" />, host);
+    await Promise.resolve();
+  });
+  await vi.waitFor(() => {
+    expect(host.textContent).toContain("This replay could not be loaded.");
+  });
+  expect(first.destroy).toHaveBeenCalledOnce();
+  await act(async () => {
+    host.querySelector("button")?.click();
+    await Promise.resolve();
+  });
+  expect(first.destroy).toHaveBeenCalledOnce();
+  await vi.waitFor(() => {
+    expect(second.load).toHaveBeenCalledOnce();
+    expect(host.querySelector("[hidden]")).toBeNull();
+  });
+  await act(() => {
+    render(null, host);
+  });
+  expect(second.destroy).toHaveBeenCalledOnce();
 });

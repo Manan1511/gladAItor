@@ -18,10 +18,12 @@ import {
 } from "../../../ui";
 import { mountViewer } from "../../../viewer";
 import { checkpoint, games, practice, releases, type ExampleMatch } from "./examples";
+import { World } from "./Review";
+import "./preview.css";
 import example from "./example-bot.zip?url";
 import cinzelLicense from "../../../styles/fonts/cinzel-LICENSE.txt?url";
 
-export function SignIn() {
+function SignIn() {
   const [team, setTeam] = useState("");
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
@@ -62,7 +64,7 @@ const versions = [
   { id: "v1", time: "12:09", state: "Done", detail: "Practice complete", tone: "good" },
 ] as const;
 
-export function Armoury() {
+function Armoury() {
   const [file, setFile] = useState("");
   const [drag, setDrag] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -202,7 +204,7 @@ const tabs = [
   { name: "round_one", title: "Round 1" },
 ];
 
-export function Hall(props: ReviewProps) {
+function Hall(props: ReviewProps) {
   const [tab, setTab] = useState("practice");
   const snapshot = releases[props.release];
   return (
@@ -269,7 +271,7 @@ function ReplayPreview({ match }: { match: ExampleMatch }) {
   }, [match]);
   return <div ref={target} />;
 }
-export function Arena(props: ReviewProps) {
+function Arena(props: ReviewProps) {
   const [tab, setTab] = useState("practice");
   const [selected, setSelected] = useState<ExampleMatch | null>(null);
   const list = tab === "round_one" && !releases[props.release]?.round_one ? [] : (games[tab] ?? []);
@@ -323,7 +325,7 @@ export function Arena(props: ReviewProps) {
   );
 }
 
-export function Sheet() {
+function Sheet() {
   const [release, setRelease] = useState("complete");
   const [name, setName] = useState("Iron Laurel");
   return (
@@ -365,5 +367,22 @@ export function Sheet() {
       <a href="/">Review the entrance and dialogs</a>
       <a href={cinzelLicense}>Cinzel font license</a>
     </main>
+  );
+}
+
+export function Review() {
+  const [release, setRelease] = useState("waiting");
+  const panels = [Armoury, Hall, Arena];
+  if (new URLSearchParams(location.search).has("sheet")) return <Sheet />;
+  return (
+    <World
+      preview={{
+        signIn: <SignIn />,
+        roomPanel(room) {
+          const Panel = panels[room] ?? Armoury;
+          return <Panel release={release} setRelease={setRelease} />;
+        },
+      }}
+    />
   );
 }

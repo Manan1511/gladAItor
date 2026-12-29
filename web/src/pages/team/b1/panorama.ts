@@ -1,5 +1,5 @@
 // One unit of yaw is a 120-degree room. The camera stays on the cylinder axis.
-export const turnMs = 740;
+const turnMs = 740;
 const steps = 14;
 const bend = 0.35;
 const angle = Math.atan(bend);
@@ -29,7 +29,7 @@ export function signPosition(room: number, yaw: number) {
   return plane(2 * (distance - 3 * Math.round(distance / 3)));
 }
 
-export function drawTurn(
+function drawTurn(
   canvas: HTMLCanvasElement,
   images: HTMLImageElement[],
   signs: HTMLElement[],
