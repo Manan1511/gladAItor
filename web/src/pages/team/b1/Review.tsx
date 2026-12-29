@@ -253,6 +253,9 @@ function World() {
           >
             Sign In
           </button>
+          <a class="plate" href="/tv">
+            Big screen
+          </a>
           <button
             class="plate"
             aria-pressed={reduced}
@@ -262,7 +265,7 @@ function World() {
             }}
           >
             <Icon name="motion" />
-            {reduced ? "Reduced motion" : "Full motion"}
+            <span>{reduced ? "Reduced motion" : "Full motion"}</span>
           </button>
         </header>
       )}
