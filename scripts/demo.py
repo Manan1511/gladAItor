@@ -5,7 +5,7 @@
     uv run python scripts/demo.py --reveal 24   # round one has been shown: next is the draw
 
 It prints the sign-ins. Everything lives in a temporary folder and is gone when it stops.
-The replays are the engine's golden ones, so weapons and results match what you see.
+The replays use the engine's golden matches, with shorter bouts for the demo draws.
 """
 
 from __future__ import annotations
@@ -25,7 +25,15 @@ from typing import Any
 
 import uvicorn
 
-from gladaitor_engine import MatchResult
+from gladaitor_engine import (
+    MatchResult,
+    ReplayWriter,
+    Rules,
+    new_match,
+    parse_action,
+    parse_loadout,
+    step,
+)
 from gladaitor_host.work import describe
 from gladaitor_runner.event import ROUNDS, health_left
 from gladaitor_runner.ratings import Ratings
@@ -80,10 +88,22 @@ class Demo:
         return game
 
     def tied(self, a: str, b: str) -> JSON:
-        """A match that ended level. No golden replay does, so one is adjusted."""
+        """End the opening on time while both fighters still have 40 HP."""
         game = self.game(a, b)
-        replay = json.loads(gzip.decompress(game["data"]))
-        replay["result"] |= {"winner": None, "reason": "tie", "hp": [40, 40]}
+        source = json.loads(gzip.decompress(game["data"]))
+        rules = Rules(max_turns=20, base_hp=40, axe_hp=40)
+        red, blue = (parse_loadout(game["weapons"][side]) for side in "AB")
+        state = new_match(red, blue, source["seed"], rules=rules)
+        writer = ReplayWriter()
+        writer.start(state)
+        for turn in source["turns"][: rules.max_turns]:
+            left, right = (parse_action(turn["moves"][side]) for side in "AB")
+            assert left and right
+            played = step(state, left, right)
+            writer.record_turn((left, right), played)
+            state = played.state
+        writer.finish(state)
+        replay = writer.to_json()
         return game | {
             "result": replay["result"],
             "data": gzip.compress(json.dumps(replay).encode()),

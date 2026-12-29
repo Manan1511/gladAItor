@@ -54,11 +54,11 @@ export class Playback {
 
   private schedule() {
     // A live stream may be playing but waiting. Time spent waiting never advances it.
-    if (!this.playing || this.turn >= this.loaded) return;
+    if (!this.playing || (this.turn === this.loaded && this.loaded < this.total)) return;
     this.started = performance.now();
     const delay = Math.max(0, Math.ceil((BEAT_MS - this.offset) / this.speed));
     this.timer = setTimeout(this.commit, delay);
-    this.frame = requestAnimationFrame(this.animate);
+    if (this.turn < this.total) this.frame = requestAnimationFrame(this.animate);
   }
 
   private stop() {
@@ -75,7 +75,8 @@ export class Playback {
     this.stop();
     // Carry late timer delivery forward instead of accumulating drift.
     this.offset = Math.max(0, this.offset - BEAT_MS);
-    this.turn++;
+    // A thumbnail holds the last pose for one beat before returning to the opening.
+    this.turn = this.turn === this.total ? 0 : this.turn + 1;
     if (this.turn === this.loaded) this.offset = 0;
     if (this.turn === this.total && !this.loop) {
       this.pause();
@@ -84,15 +85,13 @@ export class Playback {
       this.display.emit("end", this.turn, this.total);
       return;
     }
-    const completed = this.turn;
-    if (this.turn === this.total) this.turn = 0;
     this.schedule();
     this.display.paint(this.turn, 0);
-    this.display.emit("turn", completed, this.total);
+    this.display.emit("turn", this.turn, this.total);
   };
 
   play() {
-    if (this.playing || this.turn >= this.total) return;
+    if (this.playing || !this.total || (!this.loop && this.turn === this.total)) return;
     this.playing = true;
     this.display.playing(true);
     this.schedule();
@@ -117,7 +116,7 @@ export class Playback {
     this.stop();
     this.turn = Math.min(Math.max(Math.trunc(to), 0), this.loaded);
     this.offset = 0;
-    if (this.turn === this.total) this.pause();
+    if (!this.loop && this.turn === this.total) this.pause();
     this.display.paint(this.turn, 0);
     this.schedule();
     this.display.emit("turn", this.turn, this.total);

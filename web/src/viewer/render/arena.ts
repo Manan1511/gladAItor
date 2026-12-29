@@ -22,15 +22,9 @@ function context(canvas: HTMLCanvasElement) {
 function title(word: string) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
-export async function createArena(
-  canvas: HTMLCanvasElement,
-  start: Validated,
-  names: Names,
-  mode: "full" | "tv" | "thumbnail",
-) {
+async function loadArt(start: Validated) {
   const image = new Image();
   image.src = "/atlas/arena.png";
-  const size = start.rules.board_size;
   const fighter = (side: "A" | "B") => {
     const { weapon, shield } = start.loadouts[side];
     return loadGladiator(side === "A" ? "Red" : "Blue", title(weapon), title(shield ?? ""));
@@ -42,6 +36,32 @@ export async function createArena(
     loadLayer("gifts"),
     image.decode(),
   ]);
+  return { image, A, B, flame, gifts };
+}
+
+// Keep the art for as long as the hall keeps this replay, including across a
+// restart. A failed download must be retried while the stage still wants it.
+const prepared = new WeakMap<Validated, ReturnType<typeof loadArt>>();
+export function prepareArena(start: Validated) {
+  let art = prepared.get(start);
+  if (!art) {
+    art = loadArt(start).catch((error: unknown) => {
+      prepared.delete(start);
+      throw error;
+    });
+    prepared.set(start, art);
+  }
+  return art;
+}
+
+export async function createArena(
+  canvas: HTMLCanvasElement,
+  start: Validated,
+  names: Names,
+  mode: "full" | "tv" | "thumbnail",
+) {
+  const { image, A, B, flame, gifts } = await prepareArena(start);
+  const size = start.rules.board_size;
   const drawFire = fireLayer(start, flame);
   const crowd = crowdLayer(start.seed);
   const sprites = { A, B };

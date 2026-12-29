@@ -31,6 +31,9 @@ const sides = ["A", "B"] as const;
 function checkState(start: Start, state: Snapshot, index: number) {
   if (state.turn !== index || state.seed !== start.seed)
     throw new Error("Invalid snapshot at turn " + String(index));
+  for (const gift of [state.floor_gift, state.incoming_gift])
+    if (gift?.pos.some((n) => n >= start.rules.board_size))
+      throw new Error("Invalid gift position at turn " + String(index));
   for (const [i, g] of state.gladiators.entries()) {
     const loadout = start.loadouts[g.side];
     if (
@@ -68,7 +71,12 @@ function advance(start: Start, previous: Scene, turn: Turn): Scene {
     if (event.turn !== index || !Object.hasOwn(effects, event.kind))
       throw new Error("Invalid event at turn " + String(index));
     if (event.kind === "fire_spread") {
-      if (typeof event.rings !== "number" || !Number.isInteger(event.rings) || event.rings < rings)
+      if (
+        typeof event.rings !== "number" ||
+        !Number.isInteger(event.rings) ||
+        event.rings < rings ||
+        event.rings > Math.floor(start.rules.board_size / 2)
+      )
         throw new Error("Invalid fire ring count");
       rings = event.rings;
     }

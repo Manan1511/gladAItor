@@ -115,3 +115,49 @@ test("the TV page owns its controls and result", async () => {
   expect(host.textContent).not.toContain("wins!");
   viewer.destroy();
 });
+
+test("a thumbnail shows the last frame, loops without ending and releases its timers", async () => {
+  const host = document.createElement("div");
+  const viewer = mountViewer(host, { mode: "thumbnail" });
+  const ended = vi.fn();
+  viewer.on("end", ended);
+  await viewer.load(replay);
+  expect(host.querySelector("button")).toBeNull();
+  vi.advanceTimersByTime(3 * BEAT_MS);
+  expect(host.textContent).toContain("Turn 3 of 3");
+  vi.advanceTimersByTime(BEAT_MS);
+  expect(host.textContent).toContain("Turn 0 of 3");
+  vi.advanceTimersByTime(BEAT_MS);
+  expect(host.textContent).toContain("Turn 1 of 3");
+  expect(ended).not.toHaveBeenCalled();
+  viewer.destroy();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(host.childElementCount).toBe(0);
+});
+
+test.each(["tie", "double_forfeit", "double_knockout"] as const)(
+  "a %s ends as a draw",
+  async (reason) => {
+    const host = document.createElement("div");
+    const viewer = mountViewer(host, { mode: "full" });
+    const file = golden("forfeit");
+    const immediate = reason === "double_forfeit";
+    if (immediate) {
+      file.turns = [];
+      file.forfeit = { sides: ["A", "B"], after_turn: 0, reason: "crash" };
+    } else {
+      delete file.forfeit;
+      const last = file.turns.at(-1);
+      if (!last) throw new Error("Missing final turn");
+      for (const f of last.state.gladiators) f.hp = reason === "tie" ? 20 : 0;
+    }
+    const [a, b] = (file.turns.at(-1)?.state ?? file.initial_state).gladiators;
+    file.result = { winner: null, reason, turn: file.turns.length, hp: [a.hp, b.hp] };
+    await viewer.load(file);
+    if (immediate) expect(host.querySelector("button")?.disabled).toBe(true);
+    else viewer.seek(file.result.turn);
+    expect(host.textContent).toContain("Draw - ");
+    expect(host.textContent).not.toContain("wins!");
+    viewer.destroy();
+  },
+);

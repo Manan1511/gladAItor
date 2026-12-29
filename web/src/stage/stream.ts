@@ -7,7 +7,7 @@ const ASK_MS = 1500;
 export interface Streamed {
   load: () => Promise<Replay>;
   /** Hand the viewer each new turn. */
-  feed: (viewer: Viewer) => void;
+  feed: (viewer: Viewer, onAppend: () => void) => void;
   stop: () => void;
 }
 
@@ -16,8 +16,10 @@ export function streamMatch(id: string, total: number): Streamed {
   let stopped = false;
   const over = () => stopped || have >= total;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let wake: (() => void) | undefined;
   const later = () =>
     new Promise<void>((resolve) => {
+      wake = resolve;
       timer = setTimeout(resolve, ASK_MS);
     });
 
@@ -30,23 +32,27 @@ export function streamMatch(id: string, total: number): Streamed {
           have = turns.length;
           return { ...start, turns, total };
         } catch (problem) {
+          if (!stopped) await later();
           if (stopped) throw problem;
-          await later();
         }
       }
     },
-    feed(viewer) {
+    feed(viewer, onAppend) {
       const ask = async () => {
         while (!over()) {
           await later();
+          if (over()) return;
           try {
             const { turns } = await api.stageTurns(id, have);
             if (over()) return;
+            if (!turns.length) continue;
+            viewer.append(turns);
             have += turns.length;
-            if (turns.length > 0) viewer.append(turns);
           } catch {
             // The line dropped or the match just ended. The stage says which, so ask again.
+            continue;
           }
+          onAppend();
         }
       };
       void ask();
@@ -54,6 +60,7 @@ export function streamMatch(id: string, total: number): Streamed {
     stop() {
       stopped = true;
       clearTimeout(timer);
+      wake?.();
     },
   };
 }

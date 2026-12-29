@@ -1,5 +1,6 @@
-import "./playground";
+import { showPlayground } from "./playground";
 import { loadReplay, mountViewer } from ".";
+import { verifyReplays } from "./verify";
 
 const app = document.getElementById("app");
 if (!app) throw new Error("Missing viewer container");
@@ -19,20 +20,28 @@ for (const [path, url] of Object.entries(files)) {
 }
 const problem = document.createElement("p");
 problem.role = "alert";
-app.append(samples, picker, problem);
-const viewer = mountViewer(app, { mode: "full" });
+const arenaHost = document.createElement("div");
+app.append(samples, picker, problem, arenaHost);
+const viewer = mountViewer(arenaHost, { mode: "full" });
 let request = 0;
 async function open(source: string | Blob, play = false) {
   const ticket = ++request;
   viewer.pause();
+  arenaHost.hidden = true;
   problem.textContent = "";
   try {
     const replay = await loadReplay(source);
     if (ticket !== request) return;
     await viewer.load(replay);
-    if (ticket === request && play) viewer.play();
+    if (ticket !== request) return;
+    arenaHost.hidden = false;
+    if (play && !app?.closest("[hidden]")) viewer.play();
   } catch (error) {
-    if (ticket === request) problem.textContent = String(error);
+    if (ticket === request) {
+      problem.textContent = error instanceof Error ? error.message : "Unable to load this replay.";
+      picker.value = "";
+      samples.selectedIndex = -1;
+    }
   }
 }
 samples.value =
@@ -59,18 +68,30 @@ app.parentElement?.addEventListener("drop", (event) => {
   if (file) upload(file);
 });
 
-const url = new URLSearchParams(location.search).get("replay");
+const query = new URLSearchParams(location.search);
+const url = query.get("replay");
+const verify = query.has("verify");
 function switchView() {
-  const arena = location.hash === "#arena" || (!location.hash && !!url);
+  const arena = location.hash === "#arena" || (!location.hash && (!!url || verify));
   for (const panel of document.querySelectorAll<HTMLElement>("main > section"))
     panel.hidden = (panel.id === "arena") !== arena;
   for (const link of document.querySelectorAll<HTMLAnchorElement>("nav a"))
     link.toggleAttribute("aria-current", (link.hash === "#arena") === arena);
+  showPlayground(!arena);
+  if (verify) return;
   if (!arena) viewer.pause();
   else if (!request) {
     if (url) samples.selectedIndex = -1;
     void open(url ?? samples.value, !!url);
   }
+}
+if (verify) {
+  viewer.destroy();
+  const status = document.createElement("p");
+  status.role = "status";
+  app.replaceChildren(status, arenaHost);
+  arenaHost.inert = true;
+  void verifyReplays(arenaHost, samples.options, status);
 }
 window.onhashchange = switchView;
 switchView();

@@ -3,11 +3,13 @@ import { announce, resultTitle, reasons } from "./render/announcer";
 import { compileTimeline } from "./replay/timeline";
 import { validateFile } from "./replay/validate";
 import type { Complete } from "./replay/types";
-import { createArena } from "./render/arena";
-import { Playback } from "./player/playback";
+import { createArena, prepareArena } from "./render/arena";
+import { Playback, type BEAT_MS as PLAYER_BEAT_MS } from "./player/playback";
 import "./arena.css";
 
-export { BEAT_MS } from "./player/playback";
+// The server reads this literal to check its clock. TypeScript also checks it
+// against the player without making the player import the viewer entry point.
+export const BEAT_MS = 600 satisfies typeof PLAYER_BEAT_MS;
 
 export type Side = "A" | "B";
 
@@ -45,6 +47,9 @@ export interface Viewer {
   destroy(): void;
 }
 
+/** Bound decompression before allocating the full JSON string and parsed objects. */
+const MAX_REPLAY_BYTES = 64 * 1024 * 1024;
+
 /** Fetch or open a `.json.gz` replay. */
 export async function loadReplay(source: string | Blob): Promise<Complete> {
   let file: Blob;
@@ -57,11 +62,37 @@ export async function loadReplay(source: string | Blob): Promise<Complete> {
   }
   // Hosts such as Vite may have already decoded Content-Encoding: gzip.
   const header = new Uint8Array(await file.slice(0, 2).arrayBuffer());
-  const text =
-    header[0] === 0x1f && header[1] === 0x8b
-      ? await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).text()
-      : await file.text();
-  return validateFile(JSON.parse(text));
+  const gzip = header[0] === 0x1f && header[1] === 0x8b;
+  let size = 0;
+  const limit = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > MAX_REPLAY_BYTES) throw new Error("Replay exceeds 64 MiB when unpacked.");
+      controller.enqueue(chunk);
+    },
+  });
+  let data: unknown;
+  try {
+    const stream = gzip
+      ? file.stream().pipeThrough(new DecompressionStream("gzip"))
+      : file.stream();
+    data = await new Response(stream.pipeThrough(limit)).json();
+  } catch (error) {
+    if (size > MAX_REPLAY_BYTES) throw error;
+    if (error instanceof SyntaxError)
+      throw new Error("The replay contains invalid JSON.", { cause: error });
+    throw new Error("Cannot read the replay. The file may be damaged or incomplete.", {
+      cause: error,
+    });
+  }
+  return validateFile(data);
+}
+
+/** A hall screen must be able to mount the arena after losing its connection. */
+export async function preloadReplay(source: string): Promise<Complete> {
+  const replay = await loadReplay(source);
+  await prepareArena(replay);
+  return replay;
 }
 
 export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {

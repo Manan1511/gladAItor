@@ -69,3 +69,19 @@ test("invalid completed and partial replays are rejected before rendering", () =
   input.initial_state.gladiators[0].pos[0] = input.rules.board_size;
   expect(() => compileTimeline(input)).toThrow(/gladiator/);
 });
+
+test("unsafe event and rule values are rejected before drawing, including in a stream", () => {
+  const input = live(1);
+  const turn = input.turns[0];
+  if (!turn) throw new Error("Missing first turn");
+  const unsafe = { toString: null };
+  const timeline = compileTimeline({ ...input, turns: [] });
+  turn.events = [{ kind: "attack_hit", turn: 1, side: "A", damage: unsafe }];
+  expect(() => {
+    timeline.append([turn]);
+  }).toThrow(/damage/);
+  expect(timeline.scenes).toHaveLength(1);
+  turn.events = [];
+  input.rules.fire_start_turn = unsafe;
+  expect(() => compileTimeline(input)).toThrow(/fire_start_turn/);
+});

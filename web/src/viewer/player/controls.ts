@@ -126,6 +126,7 @@ export function controls(
       sync();
     },
     show(turn: number, total: number) {
+      toggle.disabled = scrub.disabled = jump.disabled = pace.disabled = total === 0;
       scrub.value = String(turn);
       scrub.setAttribute("aria-valuetext", `Turn ${turn} of ${total}`);
       if (document.activeElement !== jump) jump.value = String(turn);

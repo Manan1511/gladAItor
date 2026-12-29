@@ -27,6 +27,20 @@ const refs = new Map<string, Schema>([
 ]);
 for (const [key, value] of Object.entries(replay.$defs)) refs.set("#/$defs/" + key, value);
 
+// The engine leaves event payloads open. Validate the fields that the HUD
+// formats or uses for arithmetic before they reach an animation frame.
+refs.set("#/$defs/event", {
+  ...replay.$defs.event,
+  properties: {
+    ...replay.$defs.event.properties,
+    damage: { type: "integer", minimum: 0 },
+    absorbed: { type: "integer", minimum: 0 },
+    gift: { enum: ["bread", "helmet", "laurel"] },
+    reason: { type: "string" },
+    effect: { type: "string" },
+  },
+});
+
 function problem(schema: Schema, value: unknown, path: string): string | undefined {
   if (schema.$ref) {
     const target = refs.get(schema.$ref);
@@ -111,9 +125,26 @@ export function validate(value: unknown, streamed = false): Validated {
     size > 99 ||
     size % 2 !== 1 ||
     !Number.isInteger(data.rules.max_turns) ||
-    data.rules.max_turns < 1
+    data.rules.max_turns < 1 ||
+    data.rules.max_turns > 10_000
   )
     throw new Error("Invalid replay rules");
+  for (const key of [
+    "spear_reach",
+    "guard_streak_limit",
+    "gift_warning_turns",
+    "fire_start_turn",
+    "fire_ring_interval",
+  ]) {
+    const value = data.rules[key];
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < (key === "gift_warning_turns" ? 0 : 1) ||
+      value > 1_000_000
+    )
+      throw new Error("Invalid or missing replay.rules." + key);
+  }
   const total = "total" in data ? data.total : data.result.turn;
   if (
     total > data.rules.max_turns ||

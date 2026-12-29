@@ -63,10 +63,13 @@ test("streaming stops rendering at the buffer edge and waits a whole beat on res
   expect(emit).toHaveBeenLastCalledWith("end", 2, 2);
 });
 
-test("thumbnail playback loops and reports the completed turn", () => {
+test("thumbnail turn events follow the displayed frame through the loop", () => {
   const { clock, paint, emit } = player(2, 2, true);
   vi.advanceTimersByTime(2 * BEAT_MS);
-  expect(paint).toHaveBeenLastCalledWith(0, 0);
+  expect(paint).toHaveBeenLastCalledWith(2, 0);
   expect(emit).toHaveBeenLastCalledWith("turn", 2, 2);
+  vi.advanceTimersByTime(BEAT_MS);
+  expect(paint).toHaveBeenLastCalledWith(0, 0);
+  expect(emit).toHaveBeenLastCalledWith("turn", 0, 2);
   clock.pause();
 });

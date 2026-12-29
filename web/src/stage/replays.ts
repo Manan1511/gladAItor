@@ -1,6 +1,6 @@
 /** Replays loaded before they are needed, so a match starts on time and without a connection. */
 import { api } from "../api";
-import { loadReplay, type Replay } from "../viewer";
+import { preloadReplay, type Replay } from "../viewer";
 
 const RETRY_MS = 2000;
 const kept = new Map<string, Promise<Replay>>();
@@ -18,7 +18,7 @@ export function getReplay(id: string): Promise<Replay> {
 async function persist(id: string): Promise<Replay> {
   for (;;) {
     try {
-      return await loadReplay(api.replayUrl(id));
+      return await preloadReplay(api.replayUrl(id));
     } catch (problem) {
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
       if (!kept.has(id)) throw problem;

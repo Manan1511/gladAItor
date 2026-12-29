@@ -131,6 +131,7 @@ async function reload() {
   }
 }
 
+let animationFrame: number;
 function tick(now: number) {
   if (sprite && playing && !play.disabled) {
     const interval = 1000 / fps.valueAsNumber;
@@ -141,7 +142,7 @@ function tick(now: number) {
       paint();
     }
   }
-  requestAnimationFrame(tick);
+  animationFrame = requestAnimationFrame(tick);
 }
 
 for (const control of [team, weapon, shield]) control.onchange = () => void reload();
@@ -164,5 +165,10 @@ prev.onclick = () => {
 next.onclick = () => {
   step(1);
 };
-void reload();
-requestAnimationFrame(tick);
+export function showPlayground(visible: boolean) {
+  cancelAnimationFrame(animationFrame);
+  if (!visible) return;
+  if (!sprite) void reload();
+  last = performance.now();
+  animationFrame = requestAnimationFrame(tick);
+}
