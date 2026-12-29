@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gzip
 import io
 import json
 import os
@@ -17,6 +18,7 @@ import gladaitor_engine as ge
 from gladaitor_host.__main__ import check_server, open_event
 from gladaitor_host.agent import Agent, AgentStoppedError
 from gladaitor_host.work import describe
+from gladaitor_runner.archive import ArchiveSource
 from gladaitor_runner.event import Event, EventConfig, EventError
 from gladaitor_runner.match import Failure, MatchError, run_match
 from gladaitor_server.app import create_app
@@ -170,13 +172,32 @@ def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
         assert (setup.arena.root / "replays" / again["job"] / match["replay"]).exists()
 
 
-def test_a_no_show_is_settled_through_the_server(tmp_path, monkeypatch):
-    setup = Setup(tmp_path)
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "local",
+        pytest.param(
+            "docker",
+            marks=pytest.mark.skipif(
+                not DOCKER, reason="requires Docker and the built worker image"
+            ),
+        ),
+    ],
+)
+def test_a_no_show_is_settled_through_the_server(tmp_path, monkeypatch, backend):
+    setup = Setup(tmp_path, backend)
     real, broken = run_match, {"red"}
 
     async def flaky(a, b, **options):
         for side, bot in (("A", a), ("B", b)):
-            if Path(bot).parent.name in broken:
+            if isinstance(bot, ArchiveSource):
+                is_broken = any(
+                    upload.team in broken and upload.sha256 == bot.digest
+                    for upload in setup.arena.state.uploads.values()
+                )
+            else:
+                is_broken = Path(bot).parent.name in broken
+            if is_broken:
                 raise MatchError([Failure("startup", "WorkerExitedError", "gone", side)])
         return await real(a, b, **options)
 
@@ -228,6 +249,47 @@ def test_a_whole_event_runs_in_docker(tmp_path):
     setup = Setup(tmp_path, "docker")
     asyncio.run(play_event(setup))
     check_event(setup)
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "local",
+        pytest.param(
+            "docker",
+            marks=pytest.mark.skipif(
+                not DOCKER, reason="requires Docker and the built worker image"
+            ),
+        ),
+    ],
+)
+def test_team_upload_through_http_to_practice_replay(tmp_path, backend):
+    setup = Setup(tmp_path, backend)
+
+    async def scenario():
+        team = setup.arena.create_team("red")
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=setup.app), base_url="https://testserver"
+        ) as browser:
+            headers = {"Origin": "https://testserver"}
+            signed_in = await browser.post(
+                "/api/session/team", json={"team": "red", "code": team.code}, headers=headers
+            )
+            assert signed_in.status_code == 200
+            response = await browser.post(
+                "/api/team/uploads", content=bot_zip("charger", "browser"), headers=headers
+            )
+            assert response.status_code == 201, response.text
+            await setup.work()
+            page = (await browser.get("/api/team")).json()
+            assert page["uploads"][0]["status"] == "accepted"
+            match = next(m for m in page["matches"] if m["has_replay"])
+            details = await browser.get(f"/api/matches/{match['id']}")
+            replay = await browser.get(f"/api/matches/{match['id']}/replay")
+            assert details.status_code == replay.status_code == 200
+            assert json.loads(gzip.decompress(replay.content))["turns"]
+
+    asyncio.run(scenario())
 
 
 def test_lost_connections_never_repeat_or_lose_a_submission(tmp_path):

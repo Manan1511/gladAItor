@@ -1,6 +1,8 @@
 # Web app: work split for two people
 
-Status: **approved 2026-12-28. Done: A1 to A3, B1. Built and waiting for review: A5 to A7.** [webapp-prompt.md](webapp-prompt.md) says what to
+Status: **updated 2026-12-29.** The organiser, TV and team pages are connected to the server;
+the animated viewer, production deployment, backup reconciliation and event-day verification
+remain open. The team pages need full browser and real-device coverage. [webapp-prompt.md](webapp-prompt.md) says what to
 build and [webapp-plan.md](webapp-plan.md) says how the server works. This file says who builds
 which part, what they agree on first, and how the parts are joined.
 
@@ -29,7 +31,10 @@ Neither A nor B edits it. Both work against a stand-in until it is ready.
 - Stage control, reveals, `/admin` and `/tv`, on the stand-in viewer.
 - The Roman style sheet, `web/src/styles/roman.css` (B1).
 
-Not built: `/`, `/standings` and `/match` (B3 to B7), browser tests, runner changes, deployment.
+The normal build uses the Colosseum at `/`, with team sign-in, upload and real standings and
+matches, plus `/standings` and `/match`. The stand-in viewer remains. Browser tests, production
+deployment, automatic recovery from an older host backup and the venue rehearsal remain open.
+See the [organiser runbook](../organiser-runbook.md) for operational limits.
 
 ## Phase 0: before the work divides
 
