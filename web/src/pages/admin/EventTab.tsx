@@ -17,12 +17,12 @@ const STEPS: { kind: ControlKind; what: string; warning?: string }[] = [
   },
   {
     kind: "round_one",
-    what: "Every bot plays 6 random opponents. Results stay secret until they are shown.",
-    warning: "Round 1 can be played only once.",
+    what: "Starts live on the big screen. Every bot plays 6 random opponents.",
+    warning: "Open the big screen before starting. Round 1 can be played only once.",
   },
   {
     kind: "bracket",
-    what: "The best 8 are drawn at random: knockouts, semi-finals, final. Results stay secret.",
+    what: "The best 8 are drawn at random and play live through to the final.",
     warning:
       "Disqualify any team that must not take part before you go on. If one is disqualified later, this can be played again: its opponent goes through.",
   },

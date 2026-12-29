@@ -20,6 +20,9 @@ There are no seeds. Every match of rounds one to three is meant to be watched, s
 schedules are short and a series never runs on for long: tied games are played again, and
 after ``tie_replays`` extra games the better round-one result goes through.
 
+If one bot does not start in rounds one to three, its opponent is ``awarded`` the win. That is
+only provisional: ``rule`` plays the match again or takes the win away, for whoever checks it.
+
 Every match seed comes from the event seed and a counter kept in ``state.json``, so an
 event replays exactly. Only one command may change an event at a time (``.lock``).
 """
@@ -32,19 +35,27 @@ import random
 import re
 import shutil
 import tempfile
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
-from gladaitor_engine import MatchResult, ResultReason, Side, load_bot
+from gladaitor_engine import (
+    DEFAULT_RULES,
+    MatchResult,
+    ResultReason,
+    Side,
+    load_bot,
+    parse_loadout,
+)
 
 from .archive import ArchiveSource
 from .competition import CompetitionPolicy
 from .execution import Backend, BotSource
-from .match import MatchError, run_match
+from .match import CompletedMatch, LiveRulingError, LiveShow, MatchError, run_match, run_on_stage
 from .ratings import Ratings
 from .submission import SubmissionStore
 from .tournament import draw_pairings, run_tournament
@@ -56,6 +67,7 @@ ROUNDS: Final = {16: "last-16", 8: "quarter", 4: "semi", 2: "final"}
 """Name of the bracket round with this many teams left. Its series are ``quarter-1`` and so on;
 the last one is just ``final``."""
 _SEED_SPACE: Final = 2**63
+_Games = Sequence[dict[str, Any] | None]
 _IGNORED: Final = shutil.ignore_patterns(".*", "__pycache__")
 
 
@@ -171,12 +183,40 @@ def health_left(result: MatchResult) -> tuple[int, int]:
     return a, b
 
 
+def awarded_side(failures: list[dict[str, Any]]) -> str | None:
+    """The side that wins an unfinished match because only the other bot did not start.
+
+    ``None`` if both sides failed, or if the match broke off for any other reason.
+    """
+    sides = {f.get("side") for f in failures}
+    if len(sides) == 1 and any(f.get("phase") in ("startup", "restart") for f in failures):
+        return {"A": "B", "B": "A"}.get(str(sides.pop()))
+    return None
+
+
+def _winner(game: dict[str, Any]) -> str | None:
+    """The side a tournament game counts for."""
+    side = game["result"]["winner"] if "result" in game else game.get("awarded")
+    return None if side is None else str(side)
+
+
+def _columns(game: dict[str, Any]) -> tuple[str, str]:
+    """The column of the standings a round-robin game counts in, for sides A and B."""
+    if (winner := _winner(game)) is not None:
+        return ("wins", "losses") if winner == "A" else ("losses", "wins")
+    if "result" not in game:
+        return "failed", "failed"
+    double = game["result"]["reason"] == ResultReason.DOUBLE_FORFEIT.value
+    return ("double_forfeits", "double_forfeits") if double else ("draws", "draws")
+
+
 class Event:
     """An event folder. Create one with :meth:`create`, reopen it with :meth:`open`."""
 
     def __init__(self, root: Path, config: EventConfig, state: State, ratings: Ratings) -> None:
         """Use :meth:`create` or :meth:`open` instead."""
         self.root, self.config, self.state, self.ratings = root, config, state, ratings
+        self.live: LiveShow | None = None
 
     # ------------------------------------------------------------ lifecycle
 
@@ -342,11 +382,19 @@ class Event:
     # ------------------------------------------------------------ playing
 
     async def _match(
-        self, a: BotSource, b: BotSource, replay: Path, seed: int
+        self,
+        a: BotSource,
+        b: BotSource,
+        replay: Path,
+        seed: int,
+        game: dict[str, Any] | None = None,
     ) -> MatchResult | list[dict[str, Any]]:
         """Play one match; return its result or the failures if it was aborted."""
         try:
-            done = await run_match(
+            play: Callable[..., Awaitable[CompletedMatch]] = run_match
+            if self.live is not None and game is not None:
+                play = partial(run_on_stage, names=(game["A"], game["B"]), live=self.live)
+            done = await play(
                 a,
                 b,
                 seed=seed,
@@ -358,6 +406,8 @@ class Event:
         except MatchError as exc:
             if exc.cleanup_uncertain:
                 raise
+            if isinstance(exc, LiveRulingError) and game is not None:
+                game.update(live_decided=True, awarded=exc.awarded)
             return [asdict(f) for f in exc.failures]
         return done.result
 
@@ -366,6 +416,21 @@ class Event:
             return
         score = 0.5 if result.winner is None else (1.0 if result.winner is Side.A else 0.0)
         self.ratings.record(a, b, score)
+
+    def _award(self, game: dict[str, Any], teams: tuple[str, str]) -> None:
+        """Give an unfinished game to the bot that did start, unhurt."""
+        side = (
+            game.get("awarded")
+            if game.get("live_decided")
+            else awarded_side(game.get("failures", []))
+        )
+        if side is not None:
+            assert self.state.locked is not None
+            winner = teams["AB".index(side)]
+            loadout = parse_loadout(self.state.locked[winner]["loadout"])
+            health = DEFAULT_RULES.max_hp(loadout)
+            game["awarded"] = side
+            game["health_left"] = [health, 0] if side == "A" else [0, health]
 
     async def practice(self, team: str) -> dict[str, Any]:
         """Play ``team``'s latest version against the house bots and every other team.
@@ -419,8 +484,12 @@ class Event:
         *,
         repetitions: int = 1,
         opponents: int | None = None,
+        award: bool = False,
     ) -> dict[str, Any]:
-        """Everyone plays everyone ``repetitions`` times, or ``opponents`` random others once."""
+        """Everyone plays everyone ``repetitions`` times, or ``opponents`` random others once.
+
+        ``award``: a bot that does not start loses.
+        """
         if len(entrants) < 2:
             raise EventError("a round robin needs at least two teams with submissions")
         names = list(entrants)
@@ -439,24 +508,42 @@ class Event:
             backend=self.config.backend,
             timeout=self.config.timeout,
             competition=self.config.policy(),
+            live=self.live if award else None,
+            teams=names,
         )
-        results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+        results = _read_json(folder / "results.json")
         # Counted only once the games exist, so a rerun after an interruption uses the same
         # seeds and stopping a round robin cannot re-roll it.
         self.state.matches_played += len(results["matches"])
         label = {_label(s): n for s, n in zip(sources, names, strict=True)}
-        health = dict.fromkeys(names, 0)
         for game in results["matches"]:
+            a, b = label[game["A"]], label[game["B"]]
             if "result" in game:
-                result = MatchResult.from_json(game["result"])
-                a, b = label[game["A"]], label[game["B"]]
-                self._rate(a, b, result)
-                for name, left in zip((a, b), health_left(result), strict=True):
-                    health[name] += left
-        table = []
-        for row in results["standings"]:
-            team = label[row["bot"]]
-            table.append({**row, "team": team, "points": _points(row), "health": health[team]})
+                self._rate(a, b, MatchResult.from_json(game["result"]))
+            elif award:
+                self._award(game, (a, b))
+        if award:
+            write_json(folder / "results.json", results)
+        return self._standings(folder, results, label)
+
+    def _standings(
+        self, folder: Path, results: dict[str, Any], label: dict[str, str]
+    ) -> dict[str, Any]:
+        """Work out and save the table of a round robin. ``label``: the team behind each bot."""
+        counts = ("wins", "losses", "draws", "failed", "double_forfeits")
+        rows: dict[str, dict[str, Any]] = {
+            row["bot"]: {k: 0 if k in counts else v for k, v in row.items()}
+            | {"team": label[row["bot"]], "health": 0}
+            for row in results["standings"]
+        }
+        for game in results["matches"]:
+            left = game.get("health_left", (0, 0))
+            if "result" in game:
+                left = health_left(MatchResult.from_json(game["result"]))
+            for side, column, health in zip("AB", _columns(game), left, strict=True):
+                rows[game[side]][column] += 1
+                rows[game[side]]["health"] += health
+        table = [{**row, "points": _points(row)} for row in rows.values()]
         table.sort(
             key=lambda r: (-r["points"], -r["health"], -self.ratings.rating(r["team"]), r["team"])
         )
@@ -506,7 +593,7 @@ class Event:
                 raise EventError("round one already ran")
             entrants = {n: s for n, s in self.state.locked.items() if n not in exclude}
             self.state.round_one = await self._round_robin(
-                entrants, self.root / "round-one", opponents=self.config.opponents
+                entrants, self.root / "round-one", opponents=self.config.opponents, award=True
             )
         return self.state.round_one
 
@@ -539,33 +626,49 @@ class Event:
                 draw, out = before["draw"], {*before["out"], *exclude}
                 if not out & {series["winner"] for series in before["series"]}:
                     raise EventError("the bracket already ran")
-            folder = self.root / f"bracket-{1 if before is None else before['number'] + 1}"
-            _set_aside(folder)
-            played = self.state.matches_played
-            try:
-                series = await self._knock_out(draw, order, out, before, folder)
-            except BaseException:
-                self.state.matches_played = played  # so stopping it cannot re-roll it
-                raise
-            self.state.bracket = {
-                "number": 1 if before is None else before["number"] + 1,
-                "draw": draw,
-                "out": sorted(out),
-                "series": series,
-                "champion": series[-1]["winner"],
-            }
-            write_json(folder / "bracket.json", self.state.bracket)
-        return self.state.bracket
+            return await self._play_bracket(draw, out, before)
+
+    async def _play_bracket(
+        self,
+        draw: list[str],
+        out: set[str],
+        before: dict[str, Any] | None,
+        reopened: dict[str, _Games] | None = None,
+    ) -> dict[str, Any]:
+        """Play the bracket into a new folder. ``before`` and ``reopened``: see ``_knock_out``."""
+        number = 1 if before is None else before["number"] + 1
+        folder = self.root / f"bracket-{number}"
+        _set_aside(folder)
+        played = self.state.matches_played
+        try:
+            series = await self._knock_out(draw, out, before, reopened or {}, folder)
+        except BaseException:
+            self.state.matches_played = played  # so stopping it cannot re-roll it
+            raise
+        bracket = self.state.bracket = {
+            "number": number,
+            "draw": draw,
+            "out": sorted(out),
+            "series": series,
+            "champion": series[-1]["winner"],
+        }
+        write_json(folder / "bracket.json", bracket)
+        return bracket
 
     async def _knock_out(
         self,
         draw: list[str],
-        order: list[str],
         out: set[str],
         before: dict[str, Any] | None,
+        reopened: dict[str, _Games],
         folder: Path,
     ) -> list[dict[str, Any]]:
-        """Every series, round by round. One that was played before between the same teams stays."""
+        """Every series, round by round. One that was played before between the same teams stays.
+
+        ``reopened`` has the games of a series that must be counted again, by its ID.
+        """
+        assert self.state.round_one is not None
+        order = [row["team"] for row in self.state.round_one["standings"]]
         known = {s["id"]: s for s in before["series"]} if before else {}
         done: list[dict[str, Any]] = []
         left: list[str | None] = list(draw)
@@ -578,17 +681,25 @@ class Event:
                 if len(able) < 2:
                     winner = able[0] if able else None
                     series |= {"wins": {}, "winner": winner, "decided_by": "walkover", "games": []}
-                elif key in known and known[key]["teams"] == series["teams"]:
-                    series = known[key]
-                else:
+                elif known.get(key, {}).get("teams") != series["teams"]:
                     series |= await self._series(able[0], able[1], order, folder / key)
+                elif key in reopened:
+                    games = reopened[key]
+                    series |= await self._series(able[0], able[1], order, folder / key, games)
+                else:
+                    series = known[key]
                 done.append(series)
                 winners.append(series["winner"])
             left = winners
         return done
 
-    async def _series(self, x: str, y: str, order: list[str], folder: Path) -> dict[str, Any]:
-        """Best of N, changing sides every game. Ties and aborted games are played again."""
+    async def _series(
+        self, x: str, y: str, order: list[str], folder: Path, earlier: _Games = ()
+    ) -> dict[str, Any]:
+        """Best of N, changing sides every game. A game nobody won is played again.
+
+        ``earlier`` games count as they are; ``None`` stands for one to play anew.
+        """
         assert self.state.locked is not None
         sources = {t: self._source(self.state.locked[t]) for t in (x, y)}
         need = self.config.best_of // 2 + 1
@@ -598,19 +709,22 @@ class Event:
         while (
             max(wins.values()) < need and len(games) < self.config.best_of + self.config.tie_replays
         ):
-            a, b = (y, x) if len(games) % 2 else (x, y)
-            replay = folder / f"game-{len(games) + 1}.json.gz"
-            game: dict[str, Any] = {"A": a, "B": b, "seed": self._next_seed()}
-            outcome = await self._match(sources[a], sources[b], replay, game["seed"])
-            if isinstance(outcome, MatchResult):
-                game |= {
-                    "result": outcome.to_json(),
-                    "replay": replay.relative_to(self.root).as_posix(),
-                }
-                if outcome.winner is not None:
-                    wins[a if outcome.winner is Side.A else b] += 1
-            else:
-                game["failures"] = outcome
+            number = len(games)
+            game = earlier[number] if number < len(earlier) else None
+            if game is None:
+                a, b = (y, x) if number % 2 else (x, y)
+                replay = folder / f"game-{number + 1}.json.gz"
+                game = {"A": a, "B": b, "seed": self._next_seed()}
+                outcome = await self._match(sources[a], sources[b], replay, game["seed"], game)
+                if isinstance(outcome, MatchResult):
+                    game["result"] = outcome.to_json()
+                    game["replay"] = replay.relative_to(self.root).as_posix()
+                else:
+                    game["failures"] = outcome
+                    if not game.get("live_decided") and (side := awarded_side(outcome)) is not None:
+                        game["awarded"] = side
+            if (winner := _winner(game)) is not None:
+                wins[game[winner]] += 1
             games.append(game)
         level = wins[x] == wins[y]
         winner = min((x, y), key=order.index) if level else max(wins, key=lambda t: wins[t])
@@ -620,6 +734,70 @@ class Event:
             "decided_by": "round_one" if level else "wins",
             "games": games,
         }
+
+    # ------------------------------------------------------------ rulings
+
+    async def rule(
+        self, step: Literal["round_one", "bracket"], seed: int, verdict: Literal["again", "nobody"]
+    ) -> None:
+        """Settle an unfinished tournament match differently from what it counts as now.
+
+        ``again`` plays it once more, with a new seed. ``nobody`` takes an awarded win away; in
+        the bracket the series then goes on. If no unfinished match has this ``seed``, it was
+        settled before and nothing is played, so a ruling can safely be repeated.
+
+        Raises:
+            EventError: If the step has not been played, or the bracket was already drawn from
+                the round one that would change.
+        """
+        with self.changing():
+            if step == "round_one":
+                await self._rule_round_one(seed, verdict)
+            else:
+                await self._rule_bracket(seed, verdict)
+
+    async def _rule_round_one(self, seed: int, verdict: str) -> None:
+        if self.state.round_one is None or self.state.locked is None:
+            raise EventError("round one has not been played")
+        if self.state.bracket is not None:
+            raise EventError("the bracket was already drawn from round one")
+        folder = self.root / "round-one"
+        results = _read_json(folder / "results.json")
+        label = {row["bot"]: row["team"] for row in self.state.round_one["standings"]}
+        number = _unfinished(results["matches"], seed)
+        if number is not None:
+            old = results["matches"][number]
+            game = {k: old[k] for k in ("A", "B", "seed")}
+            if verdict == "again":
+                a, b = label[old["A"]], label[old["B"]]
+                game["seed"] = self._next_seed()
+                replay = folder / f"match-{number + 1:04}-again-{game['seed']}.json.gz"
+                sources = [self._source(self.state.locked[team]) for team in (a, b)]
+                outcome = await self._match(sources[0], sources[1], replay, game["seed"])
+                if isinstance(outcome, MatchResult):
+                    game |= {"result": outcome.to_json(), "replay": replay.name}
+                    self._rate(a, b, outcome)
+                else:
+                    game["failures"] = outcome
+                    self._award(game, (a, b))
+            else:
+                game["failures"] = old["failures"]
+            results["matches"][number] = game
+            self._save()  # the seed is used up, even if this is stopped before the end
+            write_json(folder / "results.json", results)
+        self.state.round_one = self._standings(folder, results, label)
+
+    async def _rule_bracket(self, seed: int, verdict: str) -> None:
+        if (before := self.state.bracket) is None:
+            raise EventError("the bracket has not been played")
+        for series in before["series"]:
+            games: list[dict[str, Any] | None] = list(series["games"])
+            if (number := _unfinished(series["games"], seed)) is not None:
+                kept = {k: v for k, v in series["games"][number].items() if k != "awarded"}
+                games[number] = None if verdict == "again" else kept
+                reopened: dict[str, _Games] = {series["id"]: games}
+                await self._play_bracket(before["draw"], set(before["out"]), before, reopened)
+                return
 
     # ------------------------------------------------------------ reading
 
@@ -638,6 +816,15 @@ class Event:
             "champion": None if self.state.bracket is None else self.state.bracket["champion"],
             "ratings": self.ratings.table(),
         }
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _unfinished(games: Sequence[dict[str, Any]], seed: int) -> int | None:
+    """The place of the match with this seed, if it never finished."""
+    return next((n for n, g in enumerate(games) if g["seed"] == seed and "result" not in g), None)
 
 
 def _set_aside(folder: Path) -> None:

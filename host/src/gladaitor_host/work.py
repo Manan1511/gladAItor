@@ -18,12 +18,14 @@ from typing import Any, Final
 from gladaitor_engine import MatchResult
 from gladaitor_runner.archive import ArchiveLimits, SubmissionError, inspect_zip
 from gladaitor_runner.event import Event, EventError, health_left
+from gladaitor_runner.match import LiveShow
 
 JSON = dict[str, Any]
 BOT_FAULTS: Final = frozenset(
     {"archive_limit", "invalid_archive", "missing_main", "invalid_bot", "validation_timeout"}
 )
 """Rejections that are about the ZIP. Any other code means this machine has a problem."""
+_COPIED: Final = ("A", "B", "series", "seed", "awarded", "health_left", "failures", "live_decided")
 
 
 @dataclass
@@ -51,7 +53,7 @@ class Work:
 
 
 async def perform(  # noqa: PLR0911 - one return per job kind
-    root: Path, job: JSON, archive: Path | None, work: Work
+    root: Path, job: JSON, archive: Path | None, work: Work, live: LiveShow | None = None
 ) -> Outcome:
     """Run ``job`` against the event in ``root``.
 
@@ -64,6 +66,7 @@ async def perform(  # noqa: PLR0911 - one return per job kind
         (root / ".lock").unlink(missing_ok=True)
         return Outcome({"ok": True})
     event = Event.open(root)
+    event.live = live
     if kind == "submit":
         assert archive is not None
         return Outcome({"ok": True, "result": await _submit(event, job, archive)})
@@ -79,6 +82,11 @@ async def perform(  # noqa: PLR0911 - one return per job kind
         return await _round_one(event, job["exclude"], work)
     if kind == "bracket":
         return await _bracket(event, job["exclude"], work)
+    if kind == "ruling":
+        await event.rule(job["step"], job["seed"], job["verdict"])
+        if job["step"] == "round_one":
+            return _round_robin(root / "round-one")
+        return _bracket_outcome(event)
     raise EventError(f"this match machine cannot do {kind!r}: update it")
 
 
@@ -156,7 +164,13 @@ async def _bracket(event: Event, exclude: list[str], work: Work) -> Outcome:
     winners = set() if bracket is None else {s["winner"] for s in bracket["series"]}
     if bracket is None or winners & set(exclude):
         work.folder = event.root / f"bracket-{number}"
-        bracket = await event.bracket(exclude)
+        await event.bracket(exclude)
+    return _bracket_outcome(event)
+
+
+def _bracket_outcome(event: Event) -> Outcome:
+    bracket = event.state.bracket
+    assert bracket is not None
     summary = {
         "champion": bracket["champion"],
         "series": [{k: v for k, v in s.items() if k != "games"} for s in bracket["series"]],
@@ -182,12 +196,10 @@ def _round_robin(folder: Path) -> Outcome:
 def _outcome(folder: Path, games: Iterable[JSON], **extra: Any) -> Outcome:
     matches, replays = [], {}
     for game in games:
-        match: JSON = {k: game[k] for k in ("A", "B", "series") if k in game}
+        match: JSON = {k: game[k] for k in _COPIED if k in game}
         match["result"] = game.get("result")
         if match["result"]:
             match["health_left"] = health_left(MatchResult.from_json(match["result"]))
-        if failures := game.get("failures"):
-            match["failures"] = failures
         if replay := game.get("replay"):
             path = folder / replay
             name = replay.replace("/", ".")

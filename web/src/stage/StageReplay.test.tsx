@@ -126,3 +126,17 @@ test.each([true, false])(
     expect(text()).toContain(playing ? "Turn 18 of 50" : "Turn 10 of 50");
   },
 );
+
+test("live fights follow the latest batch without showing a final turn count", async () => {
+  const ask = vi
+    .spyOn(api, "stageTurns")
+    .mockResolvedValueOnce({ start: sample, turns: sample.turns.slice(0, 2) })
+    .mockResolvedValueOnce({ turns: sample.turns.slice(2, 5) })
+    .mockResolvedValue({ turns: [] });
+  await show({ ...base, streamed: true, live: true, turns: 0 });
+  expect(text()).toContain("Turn 2.");
+  await wait(0.5);
+  expect(text()).toContain("Turn 5.");
+  await wait(0.5);
+  expect(ask).toHaveBeenLastCalledWith("m", 5);
+});

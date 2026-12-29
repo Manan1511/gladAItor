@@ -15,7 +15,9 @@ export function StageReplay(props: { match: StageMatch; stage: Stage; now: () =>
   const viewerRef = useRef<Viewer | null>(null);
   const turnRef = useRef(0);
   const [stream] = useState(() =>
-    stage.streamed && stage.scene !== "idle" ? streamMatch(match.id, stage.turns) : null,
+    stage.streamed && stage.scene !== "idle"
+      ? streamMatch(match.id, stage.live ? Infinity : stage.turns, stage.live)
+      : null,
   );
   const startRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -23,7 +25,7 @@ export function StageReplay(props: { match: StageMatch; stage: Stage; now: () =>
     (jump: boolean) => {
       const viewer = viewerRef.current;
       const moment = now();
-      if (!viewer || !moment) return;
+      if (!viewer || !moment || stage.live) return;
       if (!stage.playing) {
         clearTimeout(startRef.current);
         viewer.pause();
@@ -42,7 +44,7 @@ export function StageReplay(props: { match: StageMatch; stage: Stage; now: () =>
         }, wait);
       }
     },
-    [now, stage.playing, stage.speed],
+    [now, stage.live, stage.playing, stage.speed],
   );
   const followRef = useRef(follow);
   const lastRef = useRef("");

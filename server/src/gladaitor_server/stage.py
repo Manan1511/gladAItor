@@ -1,9 +1,8 @@
 """What the screens in the hall show, and when. Anyone may follow along on their own device.
 
-The server keeps the time, so a refreshed screen resumes at the right turn and two screens
-agree. A match becomes public when it ends here, never when it starts: its replay contains
-its own result. Until then, only screens the organisers signed in may load it whole.
-Everyone else gets its turns as they are played.
+For live fights every screen reads the same completed turns and result as the host sends
+them. The clock-based stage also supports playing archived matches and older events that
+were computed before their show.
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ from typing import Any, Final
 
 from .access import Viewer
 from .arena import Arena, ArenaError, Scene, Stage, match_view
+from .files import read_json, write_json
 
 JSON = dict[str, Any]
 BEAT: Final = 0.6
@@ -57,6 +57,87 @@ class Director:
         self._arena = arena
         self._clock = clock
         self._streaming: tuple[str, JSON] | None = None
+        self._live_path = arena.root / "live-stage.json"
+        saved = read_json(self._live_path) if self._live_path.exists() else None
+        running = arena.running
+        self.live: JSON | None = saved if running and saved and saved["job"] == running.id else None
+
+    def live_update(self, job_id: str, fight: str, index: int, phase: str, data: JSON) -> JSON:
+        """Accept the next stage update, or acknowledge an identical retry."""
+        job = self._arena.job(job_id)
+        if not job.live or job.state != "running":
+            raise ArenaError(409, "this job does not own the live stage")
+        current = self.live
+        if current and current["job"] == job_id and current["match"]["id"] == fight:
+            if index == current["index"]:
+                if phase != current["phase"]:
+                    raise ArenaError(409, "this stage update was already sent")
+                return {"verdict": current["verdict"]}
+            if index != current["index"] + 1:
+                raise ArenaError(409, "this stage update is out of order")
+        elif phase != "intro" or index != 0:
+            raise ArenaError(409, "this fight is no longer on stage")
+        if phase == "intro":
+            match = {
+                "id": fight,
+                "A": data["A"],
+                "B": data["B"],
+                "kind": job.kind,
+                "weapons": None,
+                "result": None,
+                "awarded": None,
+                "has_replay": False,
+                "series": None,
+                "number": None,
+            }
+            current = {
+                "job": job_id,
+                "match": match,
+                "start": None,
+                "turns": [],
+                "offered": None,
+                "verdict": None,
+            }
+        assert current is not None
+        current = {**current, "match": dict(current["match"]), "turns": list(current["turns"])}
+        current.update(index=index, phase=phase)
+        if phase == "start":
+            current["start"] = {k: data[k] for k in _BEFORE_THE_FIRST_TURN if k in data}
+            current["match"]["weapons"] = data["loadouts"]
+        elif phase == "turn":
+            current["turns"].append(data)
+        elif phase == "ruling":
+            current["offered"] = data.get("offered")
+            current["failures"] = data.get("failures", [])
+        elif phase == "result":
+            current["match"].update(result=data.get("result"), awarded=data.get("awarded"))
+        write_json(self._live_path, current)
+        self.live = current
+        if phase != "turn":
+            self._arena.save("public")
+        return {"verdict": current["verdict"]}
+
+    def live_rule(self, fight: str, verdict: str) -> None:
+        """Resolve a paused fight before its result or the next pairing is shown."""
+        live = self.live
+        if not live or live["match"]["id"] != fight or live["phase"] != "ruling":
+            raise ArenaError(409, "this fight is not waiting for a ruling")
+        if live["verdict"] is not None or (verdict == "win" and not live["offered"]):
+            raise ArenaError(409, "that decision is no longer available")
+        decided = {**live, "verdict": verdict}
+        write_json(self._live_path, decided)
+        self.live = decided
+        self._arena.save("public")
+
+    def live_finished(self, job_id: str) -> None:
+        """Return to the standings once the round has been recorded."""
+        job = self._arena.job(job_id)
+        if not job.live or (self.live and self.live["job"] != job_id):
+            return
+        self.live = None
+        self._live_path.unlink(missing_ok=True)
+        self._stage.auto = None
+        self._show("champion" if job.kind == "bracket" and job.state == "done" else "standings")
 
     @property
     def _stage(self) -> Stage:
@@ -110,6 +191,8 @@ class Director:
 
     def tick(self) -> None:
         """Move on if the scene is over, or if its match may no longer be shown."""
+        if self.live is not None:
+            return
         stage = self._stage
         if stage.match is not None and self._arena.has_hidden_team(stage.match):
             self._after_result()
@@ -318,6 +401,27 @@ class Director:
 
         Others must not learn how a match ends, nor from ``next`` whether a series goes on.
         """
+        if self.live is not None:
+            live = self.live
+            phase = live["phase"]
+            scene = {"ruling": "intro", "start": "match", "turn": "match"}.get(phase, phase)
+            live_page: JSON = {
+                "scene": scene,
+                "match": live["match"],
+                "live": True,
+                "turns": 0,
+                "turn": 0,
+                "match_seconds": 0,
+                "playing": False,
+                "speed": 1,
+                "ends_in": None,
+                "next": None,
+                "streamed": True,
+                "waiting_for_ruling": phase == "ruling",
+            }
+            if viewer.role == "admin" and phase == "ruling" and live["verdict"] is None:
+                live_page["ruling"] = {"offered": live["offered"], "failures": live["failures"]}
+            return live_page
         stage, elapsed = self._stage, self._elapsed()
         match, playing, speed, left = stage.match, stage.playing, stage.speed, self._left()
         if stage.scene == "idle":
@@ -360,6 +464,14 @@ class Director:
         Raises:
             ArenaError: If the match is not being played on stage.
         """
+        if self.live is not None:
+            live = self.live
+            if live["match"]["id"] != match_id or live["start"] is None:
+                raise ArenaError(404, "this fight is not on stage")
+            live_answer: JSON = {"turns": live["turns"][after:]}
+            if after == 0:
+                live_answer["start"] = live["start"]
+            return live_answer
         stage = self._stage
         if stage.match != match_id or stage.scene not in ("intro", "match"):
             raise ArenaError(404, "this match is not on stage")

@@ -9,6 +9,7 @@ export const JOB_NAMES: Record<Job["kind"], string> = {
   clear_lock: "Clear the lock",
   submit: "Check upload",
   practice: "Practice",
+  ruling: "Settle a match",
 };
 
 /** Shows when something happened, in the organiser's own time zone. */

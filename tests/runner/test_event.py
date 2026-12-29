@@ -13,8 +13,17 @@ from pathlib import Path
 import pytest
 
 import gladaitor_engine as ge
+from gladaitor_runner import tournament
 from gladaitor_runner.backup import backup, backup_forever
-from gladaitor_runner.event import Event, EventConfig, EventError, health_left, write_json
+from gladaitor_runner.event import (
+    Event,
+    EventConfig,
+    EventError,
+    awarded_side,
+    health_left,
+    write_json,
+)
+from gladaitor_runner.match import Failure, MatchError
 from gladaitor_runner.ratings import Ratings
 from gladaitor_runner.tournament import draw_pairings
 
@@ -393,6 +402,136 @@ def test_after_a_disqualification_only_what_changes_is_played_again(cup):
             assert series == before[series["id"]]
     assert second["champion"] == "t2"
     assert big.played and all("t1" not in game for game in big.played)
+
+
+def no_show(side="A", phase="startup"):
+    """What the runner reports when only one bot does not start."""
+    return [{"phase": phase, "kind": "WorkerExitedError", "message": "", "side": side}]
+
+
+@pytest.mark.parametrize(
+    ("failures", "side"),
+    [
+        (no_show("A"), "B"),
+        (no_show("B", "restart"), "A"),
+        (no_show("A") + no_show("A", "cleanup"), "B"),
+        (no_show("A") + no_show("B"), None),
+        (no_show("A", "action"), None),
+        ([{"phase": "engine", "kind": "ValueError", "side": None}], None),
+        ([], None),
+    ],
+)
+def test_only_a_bot_that_did_not_start_gives_the_win_away(failures, side):
+    assert awarded_side(failures) == side
+
+
+def test_a_bot_that_does_not_start_loses_the_game(cup):
+    small = cup(2)
+    small.decide = lambda a, _b: no_show("A" if a == "t1" else "B")
+    [final] = small.bracket()["series"]
+    assert (final["winner"], final["decided_by"], final["wins"]) == (
+        "t2",
+        "wins",
+        {"t1": 0, "t2": 2},
+    )
+    assert all(g["failures"] and g[g["awarded"]] == "t2" for g in final["games"])
+
+
+@pytest.mark.parametrize("verdict", ["again", "nobody"])
+def test_a_ruling_counts_the_series_again_and_plays_only_what_it_needs(cup, verdict):
+    big = cup(4)
+    first = True
+
+    def decide(a, b):
+        nonlocal first
+        if "t1" in (a, b) and first:
+            first = False
+            return no_show("A" if a == "t1" else "B")
+        return WIN_A if a < b else WIN_B
+
+    big.decide = decide
+    before = big.bracket()
+    old = next(s for s in before["series"] if "t1" in s["teams"])
+    assert (old["winner"], len(old["games"])) == ("t1", 3)
+    big.played.clear()
+    seed = old["games"][0]["seed"]
+    asyncio.run(big.event.rule("bracket", seed, verdict))
+    after = Event.open(big.event.root).state.bracket
+    new = next(s for s in after["series"] if s["id"] == old["id"])
+    assert after["draw"] == before["draw"] and after["champion"] == "t1"
+    assert [s for s in after["series"] if s != new] == [s for s in before["series"] if s != old]
+    if verdict == "again":  # it wins both games it needs, so the third no longer counts
+        assert len(big.played) == 1 and new["games"][1] == old["games"][1]
+        assert (len(new["games"]), "awarded" in new["games"][0]) == (2, False)
+    else:
+        assert big.played == [] and new["games"][1:] == old["games"][1:]
+        assert "awarded" not in new["games"][0] and new["games"][0]["failures"]
+    assert set(new["wins"].values()) == {0, 2}
+    big.played.clear()
+    if verdict == "again":  # reported twice: nothing is left to do
+        asyncio.run(big.event.rule("bracket", seed, verdict))
+        assert big.played == [] and Event.open(big.event.root).state.bracket == after
+
+
+def test_a_ruling_that_changes_the_winner_plays_the_rounds_after_it(cup):
+    big = cup(4)
+    broken = True
+    big.decide = lambda a, b: (
+        no_show("A" if a == "t1" else "B")
+        if broken and "t1" in (a, b)
+        else WIN_A
+        if a < b
+        else WIN_B
+    )
+    assert big.bracket()["champion"] == "t2" or big.event.state.bracket["champion"] == "t3"
+    broken = False
+    for _ in range(2):
+        games = [g for s in big.event.state.bracket["series"] for g in s["games"]]
+        seed = next(g["seed"] for g in games if "awarded" in g)
+        asyncio.run(big.event.rule("bracket", seed, "again"))
+    assert big.event.state.bracket["champion"] == "t1"
+
+
+def test_round_one_gives_a_bot_that_did_not_start_no_points_until_it_is_ruled(
+    tmp_path, monkeypatch
+):
+    event = Event.create(tmp_path / "event", _config())
+    asyncio.run(event.submit("alpha", BOTS / "random_bot"))
+    asyncio.run(event.submit("beta", EXAMPLES / "idle"))
+    event.lock()
+    real = tournament.run_match
+
+    async def broken(a, b, **options):
+        side = "A" if Path(a).parent.name == "beta" else "B"
+        raise MatchError([Failure("startup", "WorkerExitedError", "", side)])
+
+    monkeypatch.setattr(tournament, "run_match", broken)
+    monkeypatch.setattr("gladaitor_runner.event.run_match", broken)
+
+    def rows():
+        table = Event.open(event.root).state.round_one["standings"]
+        return {r["team"]: (r["points"], r["health"], r["failed"]) for r in table}
+
+    def game():
+        return json.loads((event.root / "round-one" / "results.json").read_text())["matches"][0]
+
+    asyncio.run(event.round_one())
+    assert rows() == {"alpha": (1, 100, 0), "beta": (0, 0, 0)}
+    first = game()
+    asyncio.run(event.rule("round_one", first["seed"], "again"))  # it fails again
+    assert rows() == {"alpha": (1, 100, 0), "beta": (0, 0, 0)} and game()["seed"] != first["seed"]
+    asyncio.run(event.rule("round_one", game()["seed"], "nobody"))
+    assert rows() == {"alpha": (0, 0, 1), "beta": (0, 0, 1)} and "awarded" not in game()
+    monkeypatch.setattr("gladaitor_runner.event.run_match", real)
+    asyncio.run(event.rule("round_one", game()["seed"], "again"))
+    done = game()
+    assert ge.load_replay(event.root / "round-one" / done["replay"])
+    assert sum(points for points, _, _ in rows().values()) == 1
+    asyncio.run(event.rule("round_one", first["seed"], "nobody"))  # repeated: too late
+    assert game() == done
+    asyncio.run(event.bracket())
+    with pytest.raises(EventError, match="already drawn"):
+        asyncio.run(event.rule("round_one", first["seed"], "again"))
 
 
 def test_stopping_the_bracket_does_not_change_its_draw_or_seeds(cup):

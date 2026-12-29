@@ -13,6 +13,10 @@ uv run gladaitor-server replays/web-data --web web/dist --dev   # http://127.0.0
 
 To work on the pages with made-up data instead, use `uv run python scripts/demo.py`.
 
+On Windows, `./scripts/start-server.ps1 -Dev` builds and starts a local-only server after the
+two environment variables above are set. For an HTTPS proxy, use `-Proxy PROXY_IP` instead.
+See the [organiser runbook](../docs/organiser-runbook.md) before an event.
+
 `--dev` allows sign-in over plain HTTP. In production leave it out, put an HTTPS proxy that
 keeps the `Host` header in front, and name the proxy's address with `--proxy`. Run one process
 only: all state is in the data folder and in that process.

@@ -1,15 +1,8 @@
-import { Empty, Panel } from "../../ui";
 import { start } from "../start";
+import { World } from "./b1/Review";
 
 function TeamPage() {
-  return (
-    <main>
-      <h1>GladAItor</h1>
-      <Panel>
-        <Empty>Not built yet.</Empty>
-      </Panel>
-    </main>
-  );
+  return <World live />;
 }
 
 // Opt in locally with --mode b1. Normal builds drop the entire review entry.

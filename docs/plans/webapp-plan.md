@@ -49,6 +49,7 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | admin | `POST /api/admin/jobs` (`checkpoint`, `lock`, `round_one`, `bracket`, `backup`, `clear_lock`) | Tournament controls |
 | admin | `DELETE /api/admin/jobs/{id}`, `POST .../jobs/{id}/retry` | Cancel waiting, retry failed |
 | admin | `GET /api/admin/matches` | Every match, unrevealed ones included |
+| admin | `POST /api/admin/matches/{id}/ruling` (`win`, `again`, `nobody`) | Decide about a tournament match that did not finish. `undecided` in `GET /api/admin` lists them |
 | admin | `GET /api/admin/uploads/{id}` | Download submitted code |
 | host | `POST /api/host/jobs/next` (long poll) | Lease one job; also reports a leftover lock and the last backup |
 | host | `GET /api/host/uploads/{id}` | The ZIP. Its SHA-256 comes with the job |

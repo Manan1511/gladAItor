@@ -1,0 +1,8 @@
+body:has(.public-page) {
+  margin: 0;
+  background: #311e26;
+}
+
+.roman.public-page > p a {
+  color: var(--light);
+}

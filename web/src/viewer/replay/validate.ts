@@ -106,7 +106,10 @@ const start = Object.fromEntries(
 );
 const live: Schema = {
   type: "object",
-  properties: { ...start, total: { type: "integer", minimum: 0 } },
+  properties: {
+    ...start,
+    total: { oneOf: [{ type: "integer", minimum: 0 }, { const: Infinity }] },
+  },
   required: [...Object.keys(start), "total"],
   additionalProperties: false,
 };
@@ -147,7 +150,8 @@ export function validate(value: unknown, streamed = false): Validated {
   }
   const total = "total" in data ? data.total : data.result.turn;
   if (
-    total > data.rules.max_turns ||
+    (total !== Infinity && total > data.rules.max_turns) ||
+    data.turns.length > data.rules.max_turns ||
     data.turns.length > total ||
     (!streamed && data.turns.length !== total)
   )

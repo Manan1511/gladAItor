@@ -44,6 +44,9 @@ export interface Match {
   /** Null when the match never finished. */
   weapons: Record<Side, Loadout> | null;
   result: MatchResult | null;
+  /** The side that wins a tournament match without a fight, because the other bot did not start.
+   * Public only once an organiser has confirmed it. */
+  awarded: Side | null;
   has_replay: boolean;
 }
 
@@ -162,7 +165,7 @@ export type ControlKind = "checkpoint" | "lock" | "round_one" | "bracket" | "bac
 
 export interface Job {
   id: string;
-  kind: ControlKind | "submit" | "practice";
+  kind: ControlKind | "submit" | "practice" | "ruling";
   created: string;
   state: JobState;
   team: string | null;
@@ -189,6 +192,8 @@ export interface AdminPage {
   /** Why each control cannot be used now, or null if it can. */
   controls: Record<ControlKind, string | null>;
   steps: string[];
+  /** Tournament matches that did not finish. Nothing is shown until each one is decided. */
+  undecided: UndecidedMatch[];
   reveal: {
     /** Steps shown so far. */
     done: number;
@@ -230,6 +235,9 @@ export interface StageMatch extends Match {
 
 /** What the screens in the hall show, at the moment the server answered. */
 export interface Stage {
+  live?: boolean;
+  waiting_for_ruling?: boolean;
+  ruling?: { offered: Side | null; failures: { kind: string; phase: string; side: Side | null }[] };
   scene: Scene;
   /** The match on stage, or the public one an idle stage loops. */
   match: StageMatch | null;
@@ -281,4 +289,13 @@ export interface AdminMatch extends Match {
   series: string | null;
   stats: Record<Side, BotHealth> | null;
   failures: { side: Side | null; kind: string; turn?: number | null; message?: string }[];
+}
+
+/** `win` confirms the win of the only bot that started. `again` plays the match once more.
+ * `nobody` gives no points; a bracket series then goes on with another game. */
+export type Verdict = "win" | "again" | "nobody";
+
+export interface UndecidedMatch extends AdminMatch {
+  /** Why it cannot be decided now, or null if it can. */
+  refusal: string | null;
 }

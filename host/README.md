@@ -30,6 +30,8 @@ uv run gladaitor-host ~/devspace --server https://ARENA --backup /mnt/d/devspace
 
 The first start creates the event; later starts reopen it and ignore the event settings.
 Results wait in `~/devspace.outbox` until the server confirms them, so either side can restart.
+`bash scripts/start-host.sh` wraps the host command, checks Docker and the token, and accepts the
+same arguments. See the [organiser runbook](../docs/organiser-runbook.md) for recovery limits.
 
 - **Stop:** press Ctrl+C once. It finishes the running job first, because an interrupted
   one starts over.

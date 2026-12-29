@@ -101,7 +101,8 @@ export function compileTimeline(input: unknown) {
   };
   const scenes = [opening];
   function extend(turns: Turn[]) {
-    if (scenes.length - 1 + turns.length > total) throw new Error("Too many turns");
+    if (scenes.length - 1 + turns.length > Math.min(total, replay.rules.max_turns))
+      throw new Error("Too many turns");
     // Commit a batch only after every snapshot has been checked.
     let last = scenes.at(-1) ?? opening;
     const batch = turns.map((turn) => {

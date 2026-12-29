@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from time import monotonic
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import gladaitor_engine as ge
 
@@ -20,6 +20,8 @@ from .protocol import WorkerExecutionError, WorkerOutputError
 _T = TypeVar("_T")
 _A, _B = ge.Side.A, ge.Side.B
 _WAIT = next(action for action in ge.ALL_ACTIONS if action.type is ge.ActionType.WAIT)
+
+LiveShow = Callable[[str, dict[str, Any]], Awaitable[str | None]]
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,19 @@ class MatchError(RuntimeError):
         return any(
             f.kind == DockerCleanupError.__name__ and f.phase == "cleanup" for f in self.failures
         )
+
+
+class LiveShowError(RuntimeError):
+    """The stage could not accept an update."""
+
+
+class LiveRulingError(MatchError):
+    """An incomplete fight that the organiser already ruled on."""
+
+    def __init__(self, failures: list[Failure], awarded: str | None) -> None:
+        """Carry the settled winner, if one was awarded."""
+        super().__init__(failures)
+        self.awarded = awarded
 
 
 @dataclass(frozen=True)
@@ -224,11 +239,17 @@ async def _development_turn(
 
 
 async def _play(
-    bots: list[BotProcess], seed: int, writer: ge.ReplayWriter, accounts: dict[ge.Side, Account]
+    bots: list[BotProcess],
+    seed: int,
+    writer: ge.ReplayWriter,
+    accounts: dict[ge.Side, Account],
+    live: LiveShow | None,
 ) -> ge.MatchResult:
     loadouts = await _pair(bots[_A].start(), bots[_B].start(), bots, "startup")
     state = ge.new_match(*loadouts, seed)
     writer.start(state)
+    if live is not None:
+        await live("start", writer.to_json())
     while state.outcome is None:
         if accounts:
             moves, notes, limits = await _competition_turn(bots, state, accounts)
@@ -247,7 +268,9 @@ async def _play(
         else:
             moves, notes = await _development_turn(bots, state)
         stepped = ge.step(state, *moves)
-        writer.record_turn(moves, stepped, notes)
+        entry = writer.record_turn(moves, stepped, notes)
+        if live is not None:
+            await live("turn", entry)
         state = stepped.state
         if accounts and state.outcome is None and any(bot.retired for bot in bots):
             await _pair(
@@ -263,10 +286,14 @@ async def _play(
 
 
 async def _play_and_close(
-    bots: list[BotProcess], seed: int, writer: ge.ReplayWriter, accounts: dict[ge.Side, Account]
+    bots: list[BotProcess],
+    seed: int,
+    writer: ge.ReplayWriter,
+    accounts: dict[ge.Side, Account],
+    live: LiveShow | None,
 ) -> ge.MatchResult:
     try:
-        result = await _play(bots, seed, writer, accounts)
+        result = await _play(bots, seed, writer, accounts, live)
     except BaseException as primary:
         try:
             await _close(bots)
@@ -296,6 +323,7 @@ async def run_match(
     timeout: float = 5.0,
     competition: CompetitionPolicy | None = None,
     replay: str | Path,
+    live: LiveShow | None = None,
 ) -> CompletedMatch:
     """Run two persistent workers and atomically save a verified completed replay.
 
@@ -322,7 +350,7 @@ async def run_match(
     writer = ge.ReplayWriter(meta or None)
     phase = "engine"
     try:
-        result = await _play_and_close(bots, seed, writer, accounts)
+        result = await _play_and_close(bots, seed, writer, accounts, live)
         exits = [
             Failure(
                 "cleanup",
@@ -342,9 +370,42 @@ async def run_match(
             raise ValueError("verified result differs from played match")
         path.parent.mkdir(parents=True, exist_ok=True)
         writer.save(path)
-    except MatchError:
+    except (MatchError, LiveShowError):
         raise
     except Exception as exc:
         raise MatchError([Failure(phase, type(exc).__name__, str(exc)[:500])]) from exc
     accounting = {side.name: account.summary() for side, account in accounts.items()} or None
     return CompletedMatch(result, seed, monotonic() - started, path, accounting)
+
+
+async def run_on_stage(
+    a: BotSource, b: BotSource, names: tuple[str, str], live: LiveShow, **options: Any
+) -> CompletedMatch:
+    """Play one fight in front of the audience and settle failures before continuing."""
+    while True:
+        await live("intro", {"A": names[0], "B": names[1]})
+        try:
+            completed = await run_match(a, b, live=live, **options)
+        except MatchError as exc:
+            if exc.cleanup_uncertain:
+                raise
+            sides = {f.side for f in exc.failures}
+            failed = next(iter(sides)) if len(sides) == 1 else None
+            eligible = any(f.phase in ("startup", "restart") for f in exc.failures)
+            offered = {"A": "B", "B": "A"}.get(failed or "") if eligible else None
+            verdict = await live(
+                "ruling",
+                {
+                    "offered": offered,
+                    "failures": [
+                        {"kind": f.kind, "phase": f.phase, "side": f.side} for f in exc.failures
+                    ],
+                },
+            )
+            if verdict == "again":
+                continue
+            awarded = offered if verdict == "win" else None
+            await live("result", {"awarded": awarded})
+            raise LiveRulingError(exc.failures, awarded) from exc
+        await live("result", {"result": completed.result.to_json()})
+        return completed

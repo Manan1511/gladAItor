@@ -8,6 +8,7 @@ import hall from "./art/hall.webp";
 import arena from "./art/arena.webp";
 import { animateTurn, wrap } from "./panorama";
 import { Armoury, Hall, Arena, SignIn, Sheet } from "./Panels";
+import { LiveArmoury, LiveHall, LiveArena, LiveSignIn } from "../live";
 
 const rooms = [
   {
@@ -63,7 +64,7 @@ function Icon({ name }: { name: keyof typeof paths }) {
   );
 }
 
-function World() {
+export function World({ live = false }: { live?: boolean }) {
   const [stage, setStage] = useState<"gate" | "walking" | "inside">("gate");
   const [room, setRoom] = useState(0);
   const [direction, setDirection] = useState(0);
@@ -343,7 +344,19 @@ function World() {
           }}
         >
           {panel === "sign" ? (
-            <SignIn />
+            live ? (
+              <LiveSignIn />
+            ) : (
+              <SignIn />
+            )
+          ) : live ? (
+            room === 0 ? (
+              <LiveArmoury />
+            ) : room === 1 ? (
+              <LiveHall />
+            ) : (
+              <LiveArena />
+            )
           ) : (
             <current.Panel release={release} setRelease={setRelease} />
           )}

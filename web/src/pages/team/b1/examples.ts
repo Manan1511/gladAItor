@@ -144,6 +144,7 @@ export const releases: Record<string, Pick<Standings, "round_one" | "bracket">> 
               B: "Vesta",
               weapons: null,
               result: { turn: 65, winner: "A", reason: "knockout", hp: [12, 0] },
+              awarded: null,
               has_replay: true,
             },
           ],

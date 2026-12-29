@@ -87,6 +87,22 @@ class NewJob(BaseModel):
     """An organiser's job."""
 
     kind: Literal["checkpoint", "lock", "round_one", "bracket", "backup", "clear_lock"]
+    live: bool = False
+
+
+class LiveUpdate(BaseModel):
+    """One ordered update from the match machine."""
+
+    fight: str = Field(pattern=r"^[a-f0-9]{32}$")
+    index: int = Field(ge=0)
+    phase: Literal["intro", "start", "turn", "ruling", "result"]
+    data: dict[str, Any]
+
+
+class Ruling(BaseModel):
+    """What becomes of a tournament match that did not finish."""
+
+    verdict: Literal["win", "again", "nobody"]
 
 
 class PlayMatch(BaseModel):
@@ -143,6 +159,7 @@ class HostHello(BaseModel):
 
     problem: str | None = Field(default=None, max_length=1000)
     last_backup: str | None = Field(default=None, max_length=40)
+    supports_live: bool = False
 
 
 class Progress(BaseModel):
@@ -172,10 +189,10 @@ async def read_body(request: Request, limit: int) -> bytes:
     return bytes(data)
 
 
-async def read_model(request: Request, model: type[Body]) -> Body:
+async def read_model(request: Request, model: type[Body], *, limit: int = SMALL_BODY) -> Body:
     """Read a small JSON body."""
     try:
-        return model.model_validate_json(await read_body(request, SMALL_BODY))
+        return model.model_validate_json(await read_body(request, limit))
     except ValidationError as exc:
         raise ArenaError(422, "the request is not valid") from exc
 
@@ -404,6 +421,8 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
 
     @app.post("/api/admin/stage", dependencies=admins)
     async def order_stage(request: Request, who: Asking) -> dict[str, Any]:
+        if director.live is not None:
+            raise ArenaError(409, "a fight is live on stage")
         order = (await read_model(request, StageOrder)).root
         director.tick()
         match order:
@@ -467,7 +486,13 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
 
     @app.post("/api/admin/jobs", dependencies=admins, status_code=201)
     async def request_job(request: Request) -> dict[str, Any]:
-        return asdict(arena.request((await read_model(request, NewJob)).kind))
+        body = await read_model(request, NewJob)
+        return asdict(arena.request(body.kind, live=body.live))
+
+    @app.post("/api/admin/live/{fight}/ruling", dependencies=admins)
+    async def live_rule(fight: str, request: Request) -> dict[str, bool]:
+        director.live_rule(fight, (await read_model(request, Ruling)).verdict)
+        return {"ok": True}
 
     @app.delete("/api/admin/jobs/{job_id}", dependencies=admins)
     async def cancel_job(job_id: str) -> dict[str, Any]:
@@ -481,6 +506,11 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
     async def all_matches() -> list[dict[str, Any]]:
         return arena.admin_matches()
 
+    @app.post("/api/admin/matches/{match_id}/ruling", dependencies=admins)
+    async def rule(match_id: str, request: Request) -> dict[str, bool]:
+        arena.rule(match_id, (await read_model(request, Ruling)).verdict)
+        return {"ok": True}
+
     @app.get("/api/admin/uploads/{upload_id}", dependencies=admins)
     async def submitted_code(upload_id: str) -> Response:
         path = arena.upload_path(upload_id)
@@ -493,7 +523,9 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         hello = await read_model(request, HostHello)
         deadline = time.monotonic() + settings.long_poll
         while True:
-            job = arena.next_job(hello.problem, hello.last_backup)
+            job = arena.next_job(
+                hello.problem, hello.last_backup, supports_live=hello.supports_live
+            )
             if job is not None or time.monotonic() >= deadline:
                 break
             await asyncio.sleep(0.25)
@@ -502,7 +534,7 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         if job is None:
             return {"job": None}
         digest = arena.state.uploads[job.upload].sha256 if job.upload else None
-        return {"job": {**asdict(job), "sha256": digest}}
+        return {"job": {**asdict(job), "sha256": digest, **arena.ruling_details(job)}}
 
     @app.get("/api/host/uploads/{upload_id}", dependencies=hosts)
     async def host_upload(upload_id: str) -> Response:
@@ -513,6 +545,11 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         body = await read_model(request, Progress)
         arena.progress(job_id, body.done, body.total)
         return {"ok": True}
+
+    @app.post("/api/host/jobs/{job_id}/live", dependencies=hosts)
+    async def live_update(job_id: str, request: Request) -> dict[str, Any]:
+        body = await read_model(request, LiveUpdate, limit=REPLAY_BODY)
+        return director.live_update(job_id, body.fight, body.index, body.phase, body.data)
 
     @app.put("/api/host/jobs/{job_id}/replays/{name}", dependencies=hosts)
     async def put_replay(job_id: str, name: str, request: Request) -> dict[str, bool]:
@@ -527,7 +564,10 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
             raise ArenaError(422, "the result is not JSON") from exc
         if not isinstance(outcome, dict):
             raise ArenaError(422, "the result is not an object")
+        running = arena.job(job_id).state == "running"
         arena.finish(job_id, outcome)
+        if running:
+            director.live_finished(job_id)
         return {"ok": True}
 
     if settings.web is not None:

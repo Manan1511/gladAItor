@@ -148,7 +148,8 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
           const line = result
             ? resultTitle(result, currentNames) + " - " + reasons[result.reason]
             : announce(scene, currentNames);
-          counter.textContent = `Turn ${turn} of ${timeline.total}. ${stats.join(" against ")}. ${line}`;
+          const count = Number.isFinite(timeline.total) ? ` of ${timeline.total}` : "";
+          counter.textContent = `Turn ${turn}${count}. ${stats.join(" against ")}. ${line}`;
         }
       },
       playing(value) {

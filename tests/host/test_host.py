@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gzip
 import io
 import json
 import os
@@ -17,8 +18,9 @@ import gladaitor_engine as ge
 from gladaitor_host.__main__ import check_server, open_event
 from gladaitor_host.agent import Agent, AgentStoppedError
 from gladaitor_host.work import describe
+from gladaitor_runner.archive import ArchiveSource
 from gladaitor_runner.event import Event, EventConfig, EventError
-from gladaitor_runner.match import Failure, MatchError
+from gladaitor_runner.match import Failure, MatchError, run_match
 from gladaitor_server.app import create_app
 from gladaitor_server.settings import Settings
 
@@ -150,6 +152,81 @@ def test_a_whole_event_runs_through_the_server(tmp_path):
     check_event(setup)
 
 
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "local",
+        pytest.param("docker", marks=pytest.mark.skipif(not DOCKER, reason="requires Docker")),
+    ],
+)
+def test_live_round_runs_turns_before_publishing_results(tmp_path, monkeypatch, backend):
+    setup = Setup(tmp_path, backend)
+    director = setup.app.state.director
+    monkeypatch.setattr("gladaitor_host.agent.LIVE_DELAYS", {})
+    monkeypatch.setattr("gladaitor_host.agent.LIVE_FINAL_TURN", 0)
+    from gladaitor_server.access import Viewer
+    from gladaitor_server.stage import Director
+
+    updates = []
+    original = director.live_update
+    fail_once = True
+
+    async def fail_first_bracket_fight(*args, **kwargs):
+        nonlocal fail_once
+        if fail_once and "bracket-" in str(kwargs["replay"]):
+            fail_once = False
+            raise MatchError([Failure("startup", "WorkerExitedError", "test failure", "A")])
+        return await run_match(*args, **kwargs)
+
+    monkeypatch.setattr("gladaitor_runner.match.run_match", fail_first_bracket_fight)
+
+    def observe(job, fight, index, phase, data):
+        answer = original(job, fight, index, phase, data)
+        public, admin = director.page(Viewer()), director.page(Viewer("admin"))
+        assert public["match"] == admin["match"]
+        assert public["next"] is None
+        assert not setup.arena.admin_matches() or all(
+            m["kind"] != public["match"]["kind"] for m in setup.arena.admin_matches()
+        )
+        if phase == "turn":
+            assert public["match"]["result"] is None
+            assert director.turns(fight, data["turn"] - 1)["turns"] == [data]
+            assert len(director.turns(fight, data["turn"])["turns"]) == 0
+            if data["turn"] == 1:
+                assert Director(setup.arena).turns(fight, 0)["turns"] == [data]
+        if phase == "result":
+            assert public["match"]["result"] == data["result"]
+        if phase == "ruling" and admin.get("ruling"):
+            assert "ruling" not in public and public["match"]["result"] is None
+            assert admin["ruling"]["offered"] == "B"
+            director.live_rule(fight, "again")
+        updates.append(phase)
+        return answer
+
+    monkeypatch.setattr(director, "live_update", observe)
+
+    async def scenario():
+        for name in ("red", "blue"):
+            setup.enter(name, TEAMS[name])
+        await setup.work()
+        setup.arena.request("lock")
+        await setup.work()
+        setup.arena.request("round_one", live=True)
+        assert setup.arena.next_job(None, None) is None  # an old host cannot claim it
+        await setup.work()
+        setup.arena.request("bracket", live=True)
+        await setup.work()
+
+    asyncio.run(scenario())
+    assert updates[:3] == ["intro", "start", "turn"]
+    assert updates[-1] == "result"
+    assert "ruling" in updates
+    assert director.live is None
+    assert setup.arena.standings_page()["round_one"]["played"] == 1
+    assert setup.arena.run_page("round_one")[0]["has_replay"]
+    assert setup.arena.standings_page()["bracket"]["champion"] in {"red", "blue"}
+
+
 def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
     setup = Setup(tmp_path)
 
@@ -170,11 +247,124 @@ def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
         assert (setup.arena.root / "replays" / again["job"] / match["replay"]).exists()
 
 
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "local",
+        pytest.param(
+            "docker",
+            marks=pytest.mark.skipif(
+                not DOCKER, reason="requires Docker and the built worker image"
+            ),
+        ),
+    ],
+)
+def test_a_no_show_is_settled_through_the_server(tmp_path, monkeypatch, backend):
+    setup = Setup(tmp_path, backend)
+    real, broken = run_match, {"red"}
+
+    async def flaky(a, b, **options):
+        for side, bot in (("A", a), ("B", b)):
+            if isinstance(bot, ArchiveSource):
+                is_broken = any(
+                    upload.team in broken and upload.sha256 == bot.digest
+                    for upload in setup.arena.state.uploads.values()
+                )
+            else:
+                is_broken = Path(bot).parent.name in broken
+            if is_broken:
+                raise MatchError([Failure("startup", "WorkerExitedError", "gone", side)])
+        return await real(a, b, **options)
+
+    def open_matches():
+        return setup.arena.admin_page()["undecided"]
+
+    async def scenario():
+        for name, bot in TEAMS.items():
+            setup.enter(name, bot)
+        await setup.work()
+        monkeypatch.setattr("gladaitor_runner.tournament.run_match", flaky)
+        monkeypatch.setattr("gladaitor_runner.event.run_match", flaky)
+        for kind in ("lock", "round_one"):
+            setup.arena.request(kind)
+            await setup.work()
+        assert [m[m["awarded"]] != "red" for m in open_matches()] == [True] * 3
+        setup.arena.rule(open_matches()[0]["id"], "win")
+        setup.arena.rule(open_matches()[0]["id"], "nobody")
+        await setup.work()
+        broken.clear()
+        setup.arena.rule(open_matches()[0]["id"], "again")
+        await setup.work()
+        assert open_matches() == []
+        broken.add("red")
+        setup.arena.request("bracket")
+        await setup.work()
+        broken.clear()
+        while open_matches():
+            setup.arena.rule(open_matches()[0]["id"], "again")
+            await setup.work()
+
+    asyncio.run(scenario())
+    assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
+    first, bracket = setup.arena.latest("round_one"), setup.arena.latest("bracket")
+    assert [bool(m.get("replay")) for m in first["matches"]].count(False) == 2
+    for run in (first, bracket):
+        for match in run["matches"]:
+            if match.get("replay"):
+                assert (setup.arena.root / "replays" / run["job"] / match["replay"]).exists()
+    setup.arena.state.revealed = 6
+    shown = setup.arena.standings_page()["round_one"]["standings"]
+    assert [{k: row[k] for k in sorted(row)} for row in shown] == [
+        {k: row[k] for k in sorted(row)} for row in first["standings"]
+    ]
+
+
 @pytest.mark.skipif(not DOCKER, reason="requires Docker and the built worker image")
 def test_a_whole_event_runs_in_docker(tmp_path):
     setup = Setup(tmp_path, "docker")
     asyncio.run(play_event(setup))
     check_event(setup)
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "local",
+        pytest.param(
+            "docker",
+            marks=pytest.mark.skipif(
+                not DOCKER, reason="requires Docker and the built worker image"
+            ),
+        ),
+    ],
+)
+def test_team_upload_through_http_to_practice_replay(tmp_path, backend):
+    setup = Setup(tmp_path, backend)
+
+    async def scenario():
+        team = setup.arena.create_team("red")
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=setup.app), base_url="https://testserver"
+        ) as browser:
+            headers = {"Origin": "https://testserver"}
+            signed_in = await browser.post(
+                "/api/session/team", json={"team": "red", "code": team.code}, headers=headers
+            )
+            assert signed_in.status_code == 200
+            response = await browser.post(
+                "/api/team/uploads", content=bot_zip("charger", "browser"), headers=headers
+            )
+            assert response.status_code == 201, response.text
+            await setup.work()
+            page = (await browser.get("/api/team")).json()
+            assert page["uploads"][0]["status"] == "accepted"
+            match = next(m for m in page["matches"] if m["has_replay"])
+            details = await browser.get(f"/api/matches/{match['id']}")
+            replay = await browser.get(f"/api/matches/{match['id']}/replay")
+            assert details.status_code == replay.status_code == 200
+            assert json.loads(gzip.decompress(replay.content))["turns"]
+
+    asyncio.run(scenario())
 
 
 def test_lost_connections_never_repeat_or_lose_a_submission(tmp_path):

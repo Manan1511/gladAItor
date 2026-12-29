@@ -8,6 +8,7 @@ import json
 import logging
 import tempfile
 import time
+import uuid
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,13 +18,15 @@ import httpx
 
 from gladaitor_runner.backup import backup
 from gladaitor_runner.event import write_json
-from gladaitor_runner.match import MatchError
+from gladaitor_runner.match import LiveShow, LiveShowError, MatchError
 
 from .work import JSON, Outcome, Work, perform
 
 log = logging.getLogger("gladaitor_host")
 PROGRESS_EVERY: Final = 10.0
 BACKUP_EVERY: Final = 3600.0
+LIVE_DELAYS: Final = {"intro": 3.0, "start": 0.6, "turn": 0.6, "result": 5.0}
+LIVE_FINAL_TURN: Final = 1.5
 
 
 class AgentStoppedError(Exception):
@@ -72,7 +75,11 @@ class Agent:
     # ------------------------------------------------------------ jobs
 
     async def _next_job(self) -> JSON | None:
-        hello = {"problem": self._problem(), "last_backup": self._last_backup}
+        hello = {
+            "problem": self._problem(),
+            "last_backup": self._last_backup,
+            "supports_live": True,
+        }
         ask = asyncio.create_task(self._send("POST", "/api/host/jobs/next", json=hello))
         stop = asyncio.create_task(self._stopping.wait())
         await asyncio.wait({ask, stop}, return_when=asyncio.FIRST_COMPLETED)
@@ -126,6 +133,8 @@ class Agent:
             await self._back_up(self._backups)
             return Outcome({"ok": True})
         if job["upload"] is None or job["kind"] != "submit":
+            if job.get("live"):
+                return await perform(self._event, job, None, work, self._live_show(job["id"]))
             return await perform(self._event, job, None, work)
         response = await self._send("GET", f"/api/host/uploads/{job['upload']}")
         if hashlib.sha256(response.content).hexdigest() != job["sha256"]:
@@ -134,6 +143,35 @@ class Agent:
             archive = Path(folder) / "upload.zip"
             archive.write_bytes(response.content)
             return await perform(self._event, job, archive, work)
+
+    def _live_show(self, job_id: str) -> LiveShow:
+        fight = ""
+        index = 0
+
+        async def publish(phase: str, data: JSON) -> str | None:
+            nonlocal fight, index
+            if phase == "intro":
+                fight, index = uuid.uuid4().hex, 0
+            payload = {"fight": fight, "index": index, "phase": phase, "data": data}
+            while True:
+                try:
+                    response = await self._send(
+                        "POST", f"/api/host/jobs/{job_id}/live", json=payload
+                    )
+                except (httpx.HTTPError, AgentStoppedError) as exc:
+                    raise LiveShowError("the stage stopped accepting the match") from exc
+                verdict = response.json().get("verdict")
+                if phase != "ruling" or verdict:
+                    break
+                await asyncio.sleep(1)
+            index += 1
+            delay = LIVE_DELAYS.get(phase, 0)
+            if phase == "turn" and data["state"].get("outcome") is not None:
+                delay = LIVE_FINAL_TURN
+            await asyncio.sleep(delay)
+            return str(verdict) if verdict else None
+
+        return publish
 
     async def _report_progress(self, job_id: str, work: Work) -> None:
         """Also tells the server this machine is alive during a long run."""

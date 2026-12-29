@@ -76,6 +76,13 @@ def reveal(round_one: JSON | None, bracket: JSON | None, step: int, hidden: Set[
     return Revealed(table, _bracket(bracket, {m["id"] for m in shown}, hidden), ids)
 
 
+def winning_side(match: JSON) -> str | None:
+    """The side a match counts for: its winner, or the only bot that started."""
+    result = match.get("result")
+    side = result.get("winner") if result else match.get("awarded")
+    return None if side is None else str(side)
+
+
 def _standings(round_one: JSON, played: int, hidden: Set[str]) -> list[JSON]:
     """The table after the first ``played`` matches. Teams that are level share a place."""
     counts = ("points", "health", "wins", "losses", "draws", "failed", "double_forfeits")
@@ -85,20 +92,20 @@ def _standings(round_one: JSON, played: int, hidden: Set[str]) -> list[JSON]:
     }
     for match in round_one["matches"][:played]:
         result = match.get("result") or {}
+        winner = winning_side(match)
         for side, health in zip("AB", match.get("health_left") or (0, 0), strict=True):
             row = rows[match[side]]
             row["health"] += health
-            if not result:
+            if winner is not None:
+                row["wins" if winner == side else "losses"] += 1
+                row["points"] += int(winner == side)
+            elif not result:
                 row["failed"] += 1
             elif result.get("reason") == "double_forfeit":
                 row["double_forfeits"] += 1
-            elif result["winner"] is None:
+            else:
                 row["draws"] += 1
                 row["points"] += 0.5
-            else:
-                won = result["winner"] == side
-                row["wins" if won else "losses"] += 1
-                row["points"] += int(won)
     # The match machine's own order settles who is ahead of an equal, but only at the end:
     # before that it would give the rest of the round away.
     final = {row["team"]: row["rank"] for row in round_one["standings"]}
@@ -135,7 +142,7 @@ def _bracket(run: JSON, seen: Set[str], hidden: Set[str]) -> JSON:
         teams = [team if ok else None for team, ok in zip(series["teams"], ready, strict=True)]
         wins = {team: 0 for team in teams if team is not None and team not in hidden}
         for match in played:
-            side = (match.get("result") or {}).get("winner")
+            side = winning_side(match)
             if side is not None and match[side] in wins:
                 wins[match[side]] += 1
         over = all(ready) and len(played) == len(games)
