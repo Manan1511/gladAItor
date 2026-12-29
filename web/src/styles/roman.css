@@ -1,45 +1,7 @@
-/* B1 opt-in theme for the existing shared components. */
-@font-face {
-  font-family: "Pixelify Sans";
-  src: url("./fonts/pixelify-sans-latin-700-normal.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-}
-.roman {
-  --paper: #ffdd9e;
-  --light: #ffe9bd;
-  --rule: #80502d;
-  --ink: #301709;
-  --gold: #ffc443;
-  --pixel: "Pixelify Sans", monospace;
-  color: var(--ink);
-  font:
-    clamp(1rem, 1.05vw, 1.25rem)/1.45 system-ui,
-    sans-serif;
-}
-.roman * {
-  box-sizing: border-box;
-  /* Pixelify Sans joins "fi" into a shape that reads as "A", as in "final". Every "font:"
-     shorthand would switch that on again. */
-  font-variant-ligatures: none !important;
-}
-.roman :is(button, input, select) {
-  font: inherit;
-  color: inherit;
-  border-radius: 0;
-}
-.roman :is(button, summary, select) {
-  cursor: pointer;
-}
-.roman button:disabled {
-  cursor: default;
-}
-.roman :focus-visible {
-  outline: 3px solid #ffdf71;
-  outline-offset: 2px;
-  box-shadow: 0 0 0 7px #1d3a80;
-}
-.roman :is(.panel, .dialog) {
+@import "./globals.css";
+
+/* Carved surfaces and modal layout. */
+:is(.panel, .dialog) {
   position: relative;
   background: var(--paper);
   color: var(--ink);
@@ -72,107 +34,102 @@
     0 calc(100% - 12px)
   );
 }
-.roman .dialog {
+.dialog {
   position: fixed;
   width: min(57rem, 95vw);
   max-height: 90dvh;
   overflow: hidden;
   margin: auto;
 }
-.roman .dialog :focus-visible,
-.roman.sheet :focus-visible {
-  outline-color: #1d3a80;
-}
-.roman .dialog[open] {
+.dialog[open] {
   display: flex;
   flex-direction: column;
 }
-.roman .dialog::backdrop {
+.dialog::backdrop {
   background: #170b0ba6;
 }
-.roman .dialog:has(.sign-in) {
-  width: min(28rem, 95vw);
-}
-.roman .panel-body {
+.panel-body {
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 9px;
+  padding: 0.5625rem;
   scrollbar-color: var(--rule) #e6b773;
 }
-.roman :is(h2, h3, caption, summary) {
-  font: 700 1.45rem/1.1 var(--pixel);
+:is(.panel, .dialog, .bracket) :is(h2, h3, summary),
+.table caption {
+  font: var(--heading-weight) 1.35rem / var(--heading-leading) var(--display);
   margin: 0 0 0.55rem;
 }
-.roman h2 {
+:is(.panel, .dialog) > h2 {
   text-align: center;
   padding-inline: 2.7rem;
   font-size: clamp(2rem, 3vw, 3.6rem);
 }
-.roman .button,
-.roman .tabs button,
+/* Controls and their interaction states. */
+.button,
+.tabs button,
 .roman .viewer-stand-in button {
   background: var(--light);
   color: var(--ink);
-  border: 2px solid var(--ink);
+  border: var(--edge);
   box-shadow:
     inset 0 0 0 2px #fff0c9,
     0 3px 0 var(--rule);
-  font: 700 1.2rem/1.1 var(--pixel);
-  min-height: 44px;
-  padding: 0.45rem 0.85rem;
+  font: var(--control-weight) var(--body-size)/var(--control-leading) var(--display);
+  min-height: var(--target);
+  padding: var(--control-padding);
 }
-.roman .button-main {
+.button-main {
   background: var(--gold);
 }
-.roman .button-danger {
-  background: #8f1f21;
+.button-danger {
+  background: var(--red);
   color: white;
   box-shadow:
     inset 0 0 0 2px #f0584a,
     0 3px var(--ink);
 }
-.roman .button:disabled {
+.button:disabled {
   background: #d4b482;
   color: #624424;
   box-shadow: none;
 }
-.roman .button-with-reason {
+.button-with-reason {
   display: inline-grid;
   gap: 0.25rem;
 }
-.roman .button:enabled:hover,
-.roman .tabs button:hover {
+.button:enabled:hover,
+.tabs button:hover {
   background: #ffcf57;
   color: var(--ink);
 }
-.roman .button:enabled:active {
+.button:enabled:active {
   transform: translateY(2px);
   box-shadow: none;
 }
-.roman button.close {
+.dialog button.close {
   position: absolute;
   right: 1.3rem;
   top: 1.3rem;
   padding: 0;
-  width: 44px;
+  width: var(--target);
   font: bold 1.7rem monospace;
 }
-.roman .field {
+.field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   font-weight: bold;
 }
-.roman :is(.field input, select) {
+:is(.field input, .roman select) {
   background: var(--light);
   color: var(--ink);
   padding: 0.45em;
   border: 2px solid var(--rule);
-  min-height: 44px;
+  min-height: var(--target);
   max-width: 100%;
 }
-.roman .field span,
-.roman .notice-error {
+.field span,
+.notice-error {
   color: #771e16;
 }
 .roman details {
@@ -181,279 +138,308 @@
 .roman summary {
   font-size: 1.1rem;
 }
-.roman .tabs {
+.tabs {
   display: flex;
-  gap: 4px;
+  gap: 0.25rem;
   flex-wrap: wrap;
 }
-.roman .tabs button {
+.tabs button {
   flex: auto;
 }
-.roman .tabs [aria-pressed="true"] {
+.tabs [aria-pressed="true"] {
   background: var(--ink);
   color: var(--light);
   box-shadow:
     inset 0 0 0 2px #b9783f,
     0 3px var(--rule);
 }
-.roman .status {
+.status {
   display: inline-flex;
   align-items: center;
   gap: 0.35em;
   font-weight: 700;
   padding: 2px 0.55em;
   border: 2px solid;
-  white-space: nowrap;
+  max-width: 100%;
   font-size: 0.9em;
 }
-.roman .status-good {
+.status-good {
   color: #254115;
   background: #dbe4a0;
 }
-.roman .status-bad {
+.status-bad {
   color: #761f14;
   background: #ffc1a3;
 }
-.roman .status-waiting {
+.status-waiting {
   color: #553311;
   background: #ffd170;
 }
-.roman .status-busy {
+.status-busy {
   color: #1d3a80;
   background: #d1e4ff;
 }
-.roman .progress {
+.progress {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space);
 }
-.roman progress {
+.progress progress {
   appearance: none;
   flex: 1;
-  border: 2px solid var(--ink);
+  border: var(--edge);
   background: var(--light);
   accent-color: #8f1f21;
 }
-.roman progress::-webkit-progress-bar {
+.progress progress::-webkit-progress-bar {
   background: var(--light);
 }
-.roman progress::-webkit-progress-value {
-  background: #8f1f21;
+.progress progress::-webkit-progress-value {
+  background: var(--red);
 }
-.roman .table-wrap {
+/* Data presentation and game pieces. */
+.table-wrap {
   overflow: auto;
 }
-.roman table {
-  border: 2px solid var(--ink);
+.table {
+  border: var(--edge);
   width: 100%;
   border-collapse: collapse;
   text-align: left;
   font-variant-numeric: tabular-nums;
   background: var(--light);
 }
-.roman caption {
+.table caption {
   text-align: left;
 }
-.roman th,
-.roman td {
+.table th,
+.table td {
   border-bottom: 1px solid var(--rule);
   padding: 0.6em 0.75em;
 }
-.roman th {
-  background: #e9b475;
+.table th {
+  background: var(--limestone);
 }
-.roman tbody tr:nth-child(even) {
+.table tbody tr:nth-child(even) {
   background: #f9d699;
 }
-.roman tr:has(.laurel-1) {
+.table tr:has(.laurel-1) {
   background: #ffcc65;
   font-weight: 700;
 }
-.roman .number {
+.number {
   text-align: right;
 }
-.roman .laurel {
+.laurel {
   display: inline-block;
   min-width: 2em;
   text-align: center;
 }
-.roman .laurel-1 {
+.laurel-1 {
   background: url("./wreath.svg") center/contain no-repeat;
   padding: 0.3em 0.85em;
   font-weight: bold;
 }
-.roman .banner {
+.banner {
   padding: 0.22em 0.7em;
-  background: #8f1f21;
+  background: var(--red);
   color: white;
   border: 2px solid #311e26;
   box-shadow: inset 0 2px #f0584a;
   font-weight: bold;
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
-.roman .banner-B {
-  background: #1d3a80;
+.banner-B {
+  background: var(--blue);
   box-shadow: inset 0 2px #6fa8ff;
 }
-.roman .weapon {
+.weapon {
   display: inline-flex;
   align-items: center;
   gap: 0.25em;
 }
-.roman .weapon::before {
+.weapon::before {
   content: "";
   width: 28px;
   height: 32px;
   background: url("./weapons.svg") 0 center/300% 100%;
 }
-.roman .weapon-spear::before {
+.weapon-spear::before {
   background-position: 50%;
 }
-.roman .weapon-axe::before {
+.weapon-axe::before {
   background-position: 100%;
 }
-.roman .bracket {
+.bracket {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
   gap: 0.6rem;
 }
-.roman .bracket-round {
+.bracket section,
+.notice,
+.empty,
+.loading {
+  border: 2px solid var(--rule);
+  background: var(--light);
+  padding: 0.9rem;
+}
+.bracket p {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+}
+.bracket p > span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.bracket-round {
   display: flex;
   flex-direction: column;
   justify-content: space-around;
   gap: 0.6rem;
 }
-.roman .bracket section p {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.6rem;
-}
-.roman .bracket section p > span {
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-.roman .bracket .winner {
+.bracket .winner {
   font-weight: 700;
   background: var(--gold);
 }
-.roman .bracket section,
-.roman .duel,
-.roman .notice,
-.roman .empty,
-.roman .loading {
-  border: 2px solid var(--rule);
-  background: var(--light);
-  padding: 0.9rem;
-}
-.roman .bracket p {
-  margin: 0.4rem 0;
-}
-.roman .notice-error {
+.notice-error {
   background: #ffd0a6;
   border-color: #771e16;
 }
-.roman .notice {
+.notice {
   margin-block: 0.7rem;
 }
-.roman .empty,
-.roman .loading {
+.empty,
+.loading {
   text-align: center;
 }
-.roman .loading::before {
+.loading::before {
   content: "◆";
   margin-right: 0.6em;
 }
-.roman .stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+
+.button,
+.tabs button,
+.dialog summary {
+  cursor: pointer;
 }
-.roman .center {
-  text-align: center;
-  font-weight: 600;
+.button:disabled {
+  cursor: default;
 }
-.roman .drop {
-  border: 3px dashed var(--rule);
-  padding: 1rem;
-  background: var(--light);
-  text-align: center;
-  display: grid;
-  gap: 0.35rem;
+.field input[aria-invalid="true"] {
+  border-color: #771e16;
+}
+.field input {
+  min-width: 0;
+  font-family: var(--body);
+}
+.table-wrap {
+  max-width: 100%;
+  padding: 0.35rem;
+}
+.table {
+  min-width: max-content;
+}
+.table :is(th, td) {
+  min-width: 3rem;
+  max-width: 24ch;
+}
+.table .number,
+.match-turns,
+.progress {
+  font-variant-numeric: tabular-nums;
+}
+.banner {
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
-.roman .drop.over {
-  background: #ffd170;
+.weapon::before {
+  flex: none;
 }
-.roman a {
-  color: #1d3a80;
-  text-underline-offset: 3px;
-  font-weight: bold;
+:is(.table-large, .bracket-large, .matches-large, .banner-large, .replay-frame-large) {
+  font-size: var(--hall-size);
 }
-.roman .pick,
-.roman .pair,
-.roman .duel,
-.roman .scenario {
+.bracket-large h3,
+.table-large caption {
+  font-size: 1em;
+}
+.matches {
+  padding-inline-start: 1.5em;
+}
+.matches li + li {
+  margin-block-start: 0.5em;
+}
+:is(.matches, .dialog, .panel) a {
+  color: var(--blue);
+  text-underline-offset: 0.2em;
+}
+.dialog .panel-body {
+  min-height: 0;
+}
+.dialog-actions {
   display: flex;
-  align-items: center;
-  gap: 0.75em;
   flex-wrap: wrap;
+  gap: var(--space);
+  margin-block-start: var(--space);
 }
-.roman .pick {
-  justify-content: center;
-  margin-bottom: 0.5em;
-}
-.roman .pick svg {
-  width: 3.5rem;
-  height: 4.2rem;
-}
-.roman .duel {
-  justify-content: space-between;
-}
-.roman .duel :is(small, div:has(.viewer-stand-in)) {
-  flex-basis: 100%;
-}
-.roman .scenario {
-  justify-content: center;
-  border-top: 1px solid var(--rule);
-  padding-top: 0.7rem;
-  font-size: 0.9em;
-}
-.roman .steps {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* Finite decorative celebration. */
+.confetti {
   position: relative;
-  text-align: center;
-  font: 700 clamp(0.9rem, 1.4vw, 1.25rem) var(--pixel);
+  display: block;
+  pointer-events: none;
 }
-.roman .steps::before {
+.confetti::before,
+.confetti::after {
   content: "";
   position: absolute;
-  top: 1rem;
-  left: 10%;
-  right: 10%;
-  border-top: 3px solid var(--rule);
-}
-.roman .steps b {
-  display: block;
-  position: relative;
-  margin: 0 auto 0.3rem;
-  background: var(--light);
-  border: 2px solid var(--ink);
-  width: 2rem;
-  font: 700 1rem/1.8rem monospace;
-}
-.roman .steps li:nth-child(-n + 2) b {
-  background: #dbe4a0;
-}
-.roman .steps [aria-current] b {
+  left: calc(50% - 0.25rem);
+  top: 0;
+  width: 0.5rem;
+  height: 0.5rem;
   background: var(--gold);
+  box-shadow:
+    -2rem 1rem var(--bronze),
+    2rem 0.75rem var(--blue),
+    1rem -1rem var(--red),
+    -1rem -0.5rem var(--limestone);
+  animation: confetti-fall var(--celebration-duration) ease-out both;
 }
-.roman.sheet,
-.roman.static {
+.confetti::after {
+  animation-delay: calc(var(--celebration-duration) / 6);
+  margin-left: 1.5rem;
+}
+@keyframes confetti-fall {
+  from {
+    transform: translateY(-1.5rem) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(2rem) scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+/* Layout shared by the pages. */
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space);
+}
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75em;
+}
+.roman:is(.sheet, .static) {
   background: #311e26;
   margin: 0 auto;
   min-height: 100dvh;
@@ -462,12 +448,11 @@
   gap: 1.4rem;
   align-content: center;
 }
-.roman.sheet > h1,
-.roman.sheet > a {
-  color: #ffe9bd;
+.roman.sheet > :is(h1, a) {
+  color: var(--light);
 }
 /* Read out, but not drawn. */
-.roman .visually-hidden {
+.visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -477,67 +462,48 @@
 }
 
 @media (max-width: 40rem) {
-  .roman :is(.panel, .dialog) {
+  :is(.panel, .dialog) {
     padding: 1.35rem 1.1rem;
   }
-  .roman h2 {
-    font-size: 1.7rem;
-  }
-  /* Only a dialog has a close button beside its title. */
-  .roman .panel > h2 {
-    padding-inline: 0;
-  }
-  .roman :is(th, td) {
-    padding: 0.5em 0.4em;
-  }
-  .roman .dialog {
+  .dialog {
     padding-inline: 0.8rem;
   }
-  .roman .dialog .panel-body {
+  .dialog .panel-body {
     padding-inline: 4px;
   }
-  .roman .table-wrap table {
+  :is(.panel, .dialog) > h2 {
+    padding-inline: 3.2rem;
+    font-size: 1.5rem;
+  }
+  /* Only a dialog has a close button beside its title. */
+  .panel > h2 {
+    padding-inline: 0;
+  }
+  /* The table fits the screen: names wrap, numbers do not. */
+  .table {
+    min-width: 0;
     font-size: 0.9rem;
   }
-  .roman .table-wrap .laurel-1 {
+  .table :is(th, td) {
+    min-width: 0;
+    padding: 0.5em 0.4em;
+    overflow-wrap: break-word;
+  }
+  .table .number {
+    white-space: nowrap;
+  }
+  .table .laurel-1 {
     padding-inline: 0.5em;
   }
   /* The whole word is still there for screen readers. */
-  .roman .table-wrap th[data-short] {
+  .table th[data-short] {
+    /* 24ch would be nothing at this font size. */
+    max-width: none;
     padding-inline: 0.45rem;
     font-size: 0;
   }
-  .roman .table-wrap th[data-short]::after {
+  .table th[data-short]::after {
     content: attr(data-short) / "";
     font-size: 0.9rem;
-  }
-  .roman td {
-    overflow-wrap: break-word;
-  }
-  .roman .number {
-    white-space: nowrap;
-  }
-  .roman .steps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.4rem;
-    text-align: left;
-    font-size: 1.1rem;
-  }
-  .roman .steps::before {
-    top: 1rem;
-    bottom: 1rem;
-    left: 1rem;
-    right: auto;
-    border-top: 0;
-    border-left: 3px solid var(--rule);
-  }
-  .roman .steps li {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-  }
-  .roman .steps b {
-    margin: 0;
-    text-align: center;
   }
 }

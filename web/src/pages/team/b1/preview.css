@@ -1,0 +1,116 @@
+.roman .center {
+  text-align: center;
+  font-weight: 600;
+}
+.roman .drop {
+  border: 3px dashed var(--rule);
+  padding: 1rem;
+  background: var(--light);
+  text-align: center;
+  display: grid;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.roman .drop.over {
+  background: #ffd170;
+}
+.roman a {
+  color: #1d3a80;
+  text-underline-offset: 3px;
+  font-weight: bold;
+}
+.roman .pick,
+.roman .duel,
+.roman .scenario {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  flex-wrap: wrap;
+}
+.roman .pick {
+  justify-content: center;
+  margin-bottom: 0.5em;
+}
+.roman .pick svg {
+  width: 3.5rem;
+  height: 4.2rem;
+}
+.roman .duel {
+  justify-content: space-between;
+}
+.roman .duel :is(small, div:has(.viewer-stand-in)) {
+  flex-basis: 100%;
+}
+.roman .scenario {
+  justify-content: center;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.7rem;
+  font-size: 0.9em;
+}
+.roman .steps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  position: relative;
+  text-align: center;
+  font: 700 clamp(0.9rem, 1.4vw, 1.25rem) var(--display);
+}
+.roman .steps::before {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  left: 10%;
+  right: 10%;
+  border-top: 3px solid var(--rule);
+}
+.roman .steps b {
+  display: block;
+  position: relative;
+  margin: 0 auto 0.3rem;
+  background: var(--light);
+  border: 2px solid var(--ink);
+  width: 2rem;
+  font: 700 1rem/1.8rem monospace;
+}
+.roman .steps li:nth-child(-n + 2) b {
+  background: #dbe4a0;
+}
+.roman .steps [aria-current] b {
+  background: var(--gold);
+}
+
+.roman .dialog:has(.sign-in) {
+  width: min(28rem, 95vw);
+}
+.roman .duel {
+  border: var(--edge);
+  background: var(--light);
+  padding: 0.9rem;
+}
+@media (max-width: 40rem) {
+  .roman .steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    text-align: left;
+    font-size: 1.1rem;
+  }
+  .roman .steps::before {
+    top: 1rem;
+    bottom: 1rem;
+    left: 1rem;
+    right: auto;
+    border-top: 0;
+    border-left: 3px solid var(--rule);
+  }
+  .roman .steps li {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+  }
+  .roman .steps b {
+    margin: 0;
+    text-align: center;
+  }
+}

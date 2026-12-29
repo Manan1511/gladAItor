@@ -48,71 +48,69 @@ export function MatchBrowser(props: {
       {found.length === 0 ? (
         <Empty>No such matches.</Empty>
       ) : (
-        <div class="table-wrap">
-          <Table
-            caption={`${Math.min(limit, found.length)} of ${found.length} matches`}
-            rows={found.slice(0, limit)}
-            rowKey={(match) => match.id}
-            columns={[
-              {
-                title: "From",
-                cell: (match) =>
-                  match.series === null
-                    ? (match.label ?? (match.kind === "round_one" ? "Round 1" : match.kind))
-                    : seriesTitle(match.series),
-              },
-              ...(["A", "B"] as const).map((side) => ({
-                title: side === "A" ? "Red" : "Blue",
-                cell: (match: AdminMatch) => (
-                  <>
-                    {match[side]}
-                    <br />
-                    {match.weapons && <WeaponIcon loadout={match.weapons[side]} />}
-                  </>
+        <Table
+          caption={`${Math.min(limit, found.length)} of ${found.length} matches`}
+          rows={found.slice(0, limit)}
+          rowKey={(match) => match.id}
+          columns={[
+            {
+              title: "From",
+              cell: (match) =>
+                match.series === null
+                  ? (match.label ?? (match.kind === "round_one" ? "Round 1" : match.kind))
+                  : seriesTitle(match.series),
+            },
+            ...(["A", "B"] as const).map((side) => ({
+              title: side === "A" ? "Red" : "Blue",
+              cell: (match: AdminMatch) => (
+                <>
+                  {match[side]}
+                  <br />
+                  {match.weapons && <WeaponIcon loadout={match.weapons[side]} />}
+                </>
+              ),
+            })),
+            { title: "Result", cell: outcome },
+            { title: "Turns", cell: (match) => match.result?.turn ?? "", number: true },
+            {
+              title: "Bot errors",
+              cell: (match) => troubles(match.stats?.A) + troubles(match.stats?.B),
+              number: true,
+            },
+            {
+              title: "Stage",
+              cell: (match) =>
+                match.has_replay ? (
+                  <div class="admin-row">
+                    <Button
+                      kind="main"
+                      onClick={() => {
+                        props.onPlay(match);
+                      }}
+                    >
+                      Play now
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        props.onAdd(match);
+                      }}
+                    >
+                      Add
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        props.onPreview(match);
+                      }}
+                    >
+                      Preview
+                    </Button>
+                  </div>
+                ) : (
+                  "No replay"
                 ),
-              })),
-              { title: "Result", cell: outcome },
-              { title: "Turns", cell: (match) => match.result?.turn ?? "", number: true },
-              {
-                title: "Bot errors",
-                cell: (match) => troubles(match.stats?.A) + troubles(match.stats?.B),
-                number: true,
-              },
-              {
-                title: "Stage",
-                cell: (match) =>
-                  match.has_replay ? (
-                    <div class="admin-row">
-                      <Button
-                        kind="main"
-                        onClick={() => {
-                          props.onPlay(match);
-                        }}
-                      >
-                        Play now
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          props.onAdd(match);
-                        }}
-                      >
-                        Add
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          props.onPreview(match);
-                        }}
-                      >
-                        Preview
-                      </Button>
-                    </div>
-                  ) : (
-                    "No replay"
-                  ),
-              },
-            ]}
-          />
-        </div>
+            },
+          ]}
+        />
       )}
       {found.length > limit && (
         <Button

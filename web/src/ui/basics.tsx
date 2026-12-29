@@ -94,29 +94,31 @@ export function Table<Row>(props: {
 }) {
   const style = (column: Column<Row>) => (column.number ? "number" : undefined);
   return (
-    <table class={props.large ? "table table-large" : "table"}>
-      <caption>{props.caption}</caption>
-      <thead>
-        <tr>
-          {props.columns.map((column) => (
-            <th key={column.title} scope="col" class={style(column)} data-short={column.short}>
-              {column.title}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {props.rows.map((row) => (
-          <tr key={props.rowKey(row)}>
+    <div class="table-wrap" role="region" aria-label={props.caption} tabIndex={0}>
+      <table class={props.large ? "table table-large" : "table"}>
+        <caption>{props.caption}</caption>
+        <thead>
+          <tr>
             {props.columns.map((column) => (
-              <td key={column.title} class={style(column)} data-title={column.title}>
-                {column.cell(row)}
-              </td>
+              <th key={column.title} scope="col" class={style(column)} data-short={column.short}>
+                {column.title}
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {props.rows.map((row) => (
+            <tr key={props.rowKey(row)}>
+              {props.columns.map((column) => (
+                <td key={column.title} class={style(column)} data-title={column.title}>
+                  {column.cell(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -125,12 +127,33 @@ export function Dialog(props: { title: string; onClose: () => void; children: Co
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   useEffect(() => {
-    ref.current?.showModal();
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (
+        opener instanceof HTMLElement &&
+        opener.isConnected &&
+        document.activeElement === document.body
+      ) {
+        opener.focus({ preventScroll: true });
+      }
+    };
   }, []);
   return (
     <dialog ref={ref} class="dialog" aria-labelledby={title} onClose={props.onClose}>
       <h2 id={title}>{props.title}</h2>
-      {props.children}
+      <button
+        type="button"
+        class="button button-main close"
+        aria-label="Close panel"
+        onClick={() => ref.current?.close()}
+      >
+        ×
+      </button>
+      <div class="panel-body">{props.children}</div>
     </dialog>
   );
 }
@@ -146,10 +169,12 @@ export function ConfirmDialog(props: {
   return (
     <Dialog title={props.title} onClose={props.onClose}>
       {props.children}
-      <Button onClick={props.onClose}>Cancel</Button>
-      <Button kind="danger" onClick={props.onConfirm}>
-        {props.confirm}
-      </Button>
+      <div class="dialog-actions">
+        <Button onClick={props.onClose}>Cancel</Button>
+        <Button kind="danger" onClick={props.onConfirm}>
+          {props.confirm}
+        </Button>
+      </div>
     </Dialog>
   );
 }

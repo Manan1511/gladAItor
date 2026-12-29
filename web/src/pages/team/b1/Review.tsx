@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Dialog } from "../../../ui";
-import "../../../styles/roman.css";
+import "./preview.css";
 import "./world.css";
 import entrance from "./art/entrance.webp";
 import armoury from "./art/armoury.webp";
@@ -25,6 +25,10 @@ const rooms = [
     title: "Hall of Fame",
     Panel: Hall,
     icon: "cup",
+    outline: {
+      viewBox: "0 0 142 157",
+      path: "M47 2H101V7H118V22H113V29H107V35H98V42H88V49H81V58H86V72H115V78H132V122H138V155H3V122H9V78H25V72H58V58H63V49H56V42H46V35H37V29H31V22H26V7H47Z",
+    },
   },
   {
     name: "Arena",
@@ -33,6 +37,10 @@ const rooms = [
     title: "Match history",
     Panel: Arena,
     icon: "arena",
+    outline: {
+      viewBox: "0 0 98 131",
+      path: "M1 130V39H4V28H9V20H16V13H24V7H35V2H63V7H74V13H82V20H89V28H94V39H97V130Z",
+    },
   },
 ] as const;
 /** How far a finger moves, in pixels, to turn to the next room. */
@@ -230,8 +238,18 @@ function World() {
                 open(e.currentTarget, "room");
               }}
             >
+              {"outline" in current && (
+                <svg
+                  class="hotspot-outline"
+                  viewBox={current.outline.viewBox}
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d={current.outline.path} vector-effect="non-scaling-stroke" />
+                </svg>
+              )}
               <span class="plate">
-                <Icon name={current.icon} />
+                <Icon name={room === 1 ? "wreath" : current.icon} />
                 {current.action}
               </span>
             </button>
@@ -324,20 +342,11 @@ function World() {
             openerRef.current?.focus();
           }}
         >
-          <button
-            class="button button-main close"
-            aria-label="Close panel"
-            onClick={(event) => event.currentTarget.closest("dialog")?.close()}
-          >
-            ×
-          </button>
-          <div class="panel-body">
-            {panel === "sign" ? (
-              <SignIn />
-            ) : (
-              <current.Panel release={release} setRelease={setRelease} />
-            )}
-          </div>
+          {panel === "sign" ? (
+            <SignIn />
+          ) : (
+            <current.Panel release={release} setRelease={setRelease} />
+          )}
         </Dialog>
       )}
     </main>

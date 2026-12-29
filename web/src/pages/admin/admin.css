@@ -26,7 +26,7 @@ body:has(.admin) {
 }
 .roman .admin-top h1 {
   margin: 0 auto 0 0;
-  font: 700 2.2rem/1.1 var(--pixel);
+  font: 700 2.2rem/1.1 var(--display);
 }
 .roman .admin-top a {
   color: var(--light);
@@ -81,8 +81,12 @@ body:has(.admin) {
 .roman .admin-steps p {
   margin: 0;
 }
-.roman.admin td {
-  overflow-wrap: break-word;
+.roman.admin .table {
+  min-width: 0;
+}
+.roman.admin .table .button {
+  padding-inline: 0.6rem;
+  font-size: 0.95rem;
 }
 .roman.admin :is(td a, time) {
   white-space: nowrap;
@@ -103,9 +107,6 @@ body:has(.admin) {
 }
 .roman.admin .dialog[open] {
   gap: 1rem;
-}
-.roman.admin .dialog .button-with-reason {
-  align-self: center;
 }
 .roman.admin small {
   font-size: 0.85rem;
@@ -155,6 +156,7 @@ body:has(.admin) {
   }
   .roman.admin td {
     position: relative;
+    max-width: none;
     padding: 0.25rem 0.6rem 0.25rem 7rem;
     border: 0;
     text-align: left;

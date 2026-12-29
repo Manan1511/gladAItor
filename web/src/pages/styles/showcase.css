@@ -1,0 +1,37 @@
+.showcase {
+  max-width: 80rem;
+  margin-inline: auto;
+  display: grid;
+  gap: var(--space);
+  font-family: var(--body);
+}
+.showcase h1 {
+  font: 900 clamp(1.65rem, 4vw, 3rem)/1.2 var(--display);
+}
+.showcase .samples,
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+  margin-block: var(--space);
+}
+.swatches {
+  list-style: none;
+  padding: 0;
+}
+.swatches li {
+  border: var(--edge);
+  padding: 0.5rem 1rem;
+  background: var(--paper);
+}
+.swatches li:nth-child(2) {
+  background: var(--gold);
+}
+.swatches li:nth-child(3) {
+  background: var(--bronze);
+}
+.swatches li:nth-child(4) {
+  background: var(--ink);
+  color: var(--light);
+}

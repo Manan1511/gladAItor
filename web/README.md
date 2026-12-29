@@ -39,6 +39,8 @@ The dev server does not apply the real server's security policy. To check the bu
 it, run `npm run build`, then `uv run python scripts/demo.py --web web/dist` from the root and
 open http://127.0.0.1:8000.
 
+`npm run dev`, then http://localhost:5173/styles.html, shows every shared part in one place.
+
 Check pages at 360 pixels wide too: `/admin` and `/tv` have phone and tablet layouts, and
 `roman.css` adapts the shared parts.
 

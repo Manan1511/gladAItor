@@ -112,17 +112,8 @@ export function ShowTab({ page, reload }: { page: AdminPage; reload: () => void 
             setPreview(null);
           }}
         >
-          <div class="panel-body">
-            <ReplayFrame match={preview} mode="full" />
-            <p>{outcome(preview)}</p>
-          </div>
-          <Button
-            onClick={() => {
-              setPreview(null);
-            }}
-          >
-            Close
-          </Button>
+          <ReplayFrame match={preview} mode="full" />
+          <p>{outcome(preview)}</p>
         </Dialog>
       )}
     </>

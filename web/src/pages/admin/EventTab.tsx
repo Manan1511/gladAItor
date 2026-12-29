@@ -185,27 +185,24 @@ export function EventTab({ page, reload }: { page: AdminPage; reload: () => void
         </div>
       </div>
       <Panel title="Finished">
-        <div class="table-wrap">
-          <Table
-            caption="Latest jobs"
-            rows={finished.slice(0, RECENT)}
-            rowKey={(job) => job.id}
-            columns={[
-              { title: "Job", cell: (job) => job.label ?? JOB_NAMES[job.kind] },
-              { title: "Team", cell: (job) => job.team ?? "" },
-              {
-                title: "Outcome",
-                cell: (job) =>
-                  job.state === "done" ? <Status tone="good">done</Status> : job.state,
-              },
-              { title: "Matches", cell: (job) => job.total ?? "", number: true },
-              {
-                title: "Finished",
-                cell: (job) => (job.finished ? <When iso={job.finished} /> : ""),
-              },
-            ]}
-          />
-        </div>
+        <Table
+          caption="Latest jobs"
+          rows={finished.slice(0, RECENT)}
+          rowKey={(job) => job.id}
+          columns={[
+            { title: "Job", cell: (job) => job.label ?? JOB_NAMES[job.kind] },
+            { title: "Team", cell: (job) => job.team ?? "" },
+            {
+              title: "Outcome",
+              cell: (job) => (job.state === "done" ? <Status tone="good">done</Status> : job.state),
+            },
+            { title: "Matches", cell: (job) => job.total ?? "", number: true },
+            {
+              title: "Finished",
+              cell: (job) => (job.finished ? <When iso={job.finished} /> : ""),
+            },
+          ]}
+        />
       </Panel>
       {asking && (
         <ConfirmDialog

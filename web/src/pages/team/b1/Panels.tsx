@@ -20,7 +20,6 @@ import { mountViewer } from "../../../viewer";
 import { checkpoint, games, practice, releases, type ExampleMatch } from "./examples";
 import example from "./example-bot.zip?url";
 import cinzelLicense from "../../../styles/fonts/cinzel-LICENSE.txt?url";
-import pixelLicense from "../../../styles/fonts/pixelify-sans-LICENSE.txt?url";
 
 export function SignIn() {
   const [team, setTeam] = useState("");
@@ -154,19 +153,17 @@ export function Armoury() {
       <div class="center" role="status">
         {offline ? "Waiting for the match machine" : "Practice queue · 2 jobs ahead"}
       </div>
-      <div class="table-wrap">
-        <Table
-          caption="Version history"
-          rows={[...versions]}
-          rowKey={(r) => r.time}
-          columns={[
-            { title: "Version", short: "Ver", cell: (r) => r.id },
-            { title: "Received", short: "Time", cell: (r) => r.time },
-            { title: "Status", cell: (r) => <Status tone={r.tone}>{r.state}</Status> },
-            { title: "Details", cell: (r) => r.detail },
-          ]}
-        />
-      </div>
+      <Table
+        caption="Version history"
+        rows={[...versions]}
+        rowKey={(r) => r.time}
+        columns={[
+          { title: "Version", short: "Ver", cell: (r) => r.id },
+          { title: "Received", short: "Time", cell: (r) => r.time },
+          { title: "Status", cell: (r) => <Status tone={r.tone}>{r.state}</Status> },
+          { title: "Details", cell: (r) => r.detail },
+        ]}
+      />
       <label class="scenario">
         <input
           type="checkbox"
@@ -216,37 +213,35 @@ export function Hall(props: ReviewProps) {
         current={tab}
         onChange={setTab}
       />
-      <div class="table-wrap">
-        {tab === "practice" && (
-          <Table
-            caption="Practice Elo"
-            rows={practice}
-            rowKey={(r) => r.name}
-            columns={[
-              { title: "Rank", cell: (r) => <Laurel rank={r.rank} /> },
-              { title: "Team", cell: (r) => r.name },
-              { title: "Games", cell: (r) => r.games, number: true },
-              { title: "Elo", cell: (r) => <strong>{r.elo}</strong>, number: true },
-            ]}
+      {tab === "practice" && (
+        <Table
+          caption="Practice Elo"
+          rows={practice}
+          rowKey={(r) => r.name}
+          columns={[
+            { title: "Rank", cell: (r) => <Laurel rank={r.rank} /> },
+            { title: "Team", cell: (r) => r.name },
+            { title: "Games", cell: (r) => r.games, number: true },
+            { title: "Elo", cell: (r) => <strong>{r.elo}</strong>, number: true },
+          ]}
+        />
+      )}
+      {tab === "checkpoint" && <StandingsTable caption="Latest checkpoint" rows={checkpoint} />}
+      {tab === "round_one" &&
+        (snapshot?.round_one ? (
+          <StandingsTable
+            caption={`Round 1, ${snapshot.round_one.played} of ${snapshot.round_one.total} matches shown`}
+            rows={snapshot.round_one.standings}
           />
-        )}
-        {tab === "checkpoint" && <StandingsTable caption="Latest checkpoint" rows={checkpoint} />}
-        {tab === "round_one" &&
-          (snapshot?.round_one ? (
-            <StandingsTable
-              caption={`Round 1, ${snapshot.round_one.played} of ${snapshot.round_one.total} matches shown`}
-              rows={snapshot.round_one.standings}
-            />
-          ) : (
-            <Empty>Round 1 has not started.</Empty>
-          ))}
-        {tab === "bracket" &&
-          (snapshot?.bracket ? (
-            <BracketView bracket={snapshot.bracket} />
-          ) : (
-            <Empty>The bracket opens with the draw after round 1.</Empty>
-          ))}
-      </div>
+        ) : (
+          <Empty>Round 1 has not started.</Empty>
+        ))}
+      {tab === "bracket" &&
+        (snapshot?.bracket ? (
+          <BracketView bracket={snapshot.bracket} />
+        ) : (
+          <Empty>The bracket opens with the draw after round 1.</Empty>
+        ))}
       <Release {...props} />
     </div>
   );
@@ -369,7 +364,6 @@ export function Sheet() {
       </Panel>
       <a href="/">Review the entrance and dialogs</a>
       <a href={cinzelLicense}>Cinzel font license</a>
-      <a href={pixelLicense}>Pixelify Sans font license</a>
     </main>
   );
 }

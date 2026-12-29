@@ -1,8 +1,11 @@
-/* Owned by Person B: every page loads this file. The real style sheet replaces it. */
+@import "./roman.css";
+
 body {
   margin: 2rem;
 }
 
-.number {
-  text-align: right;
+/* Standard page titles. Fullscreen world signage has its own layout. */
+:where(#app > main) > h1 {
+  color: var(--ink);
+  font: 900 clamp(1.65rem, 4vw, 3rem) / var(--heading-leading) var(--display);
 }

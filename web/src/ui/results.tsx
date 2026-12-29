@@ -87,7 +87,12 @@ export function MatchList(props: { matches: Match[]; large?: boolean }) {
       {props.matches.map((match) => {
         const text = `${match.A} against ${match.B}: ${outcome(match)}`;
         const link = `/match?id=${encodeURIComponent(match.id)}`;
-        return <li key={match.id}>{match.has_replay ? <a href={link}>{text}</a> : text}</li>;
+        return (
+          <li key={match.id}>
+            {match.has_replay ? <a href={link}>{text}</a> : <>{text} · Replay unavailable</>}
+            {match.result && <span class="match-turns"> · {match.result.turn} turns</span>}
+          </li>
+        );
       })}
     </ul>
   );

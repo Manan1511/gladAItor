@@ -46,116 +46,112 @@ export function TeamsTab({ page, reload }: { page: AdminPage; reload: () => void
         {page.teams.length === 0 ? (
           <Empty>No teams yet.</Empty>
         ) : (
-          <div class="table-wrap">
-            <Table
-              caption={`${page.teams.length} teams`}
-              rows={page.teams}
-              rowKey={(team) => team.name}
-              columns={[
-                { title: "Team", cell: (team) => team.name },
-                {
-                  title: "Join code",
-                  cell: (team) =>
-                    shown.includes(team.name) ? (
-                      <code>{team.code}</code>
-                    ) : (
-                      <Button
-                        onClick={() => {
-                          show(team.name);
-                        }}
-                      >
-                        Show
-                      </Button>
-                    ),
-                },
-                {
-                  title: "Bot",
-                  cell: (team) => {
-                    const upload = newest(team);
-                    return upload ? `v${upload.version ?? "?"}, ${upload.weapon ?? ""}` : "none";
-                  },
-                },
-                {
-                  title: "State",
-                  cell: (team) =>
-                    team.disqualified ? (
-                      <Status tone="bad">Disqualified</Status>
-                    ) : (
-                      <Status tone="good">Competing</Status>
-                    ),
-                },
-                {
-                  title: "Change",
-                  cell: (team) => (
-                    <div class="admin-row">
-                      <Button
-                        onClick={() => {
-                          setAsking({ team: team.name, what: "code" });
-                        }}
-                      >
-                        New code
-                      </Button>
-                      {team.disqualified ? (
-                        <Button
-                          onClick={() => {
-                            run(() => api.disqualify(team.name, false));
-                          }}
-                        >
-                          Let back in
-                        </Button>
-                      ) : (
-                        <Button
-                          kind="danger"
-                          onClick={() => {
-                            setAsking({ team: team.name, what: "out" });
-                          }}
-                        >
-                          Disqualify
-                        </Button>
-                      )}
-                    </div>
+          <Table
+            caption={`${page.teams.length} teams`}
+            rows={page.teams}
+            rowKey={(team) => team.name}
+            columns={[
+              { title: "Team", cell: (team) => team.name },
+              {
+                title: "Join code",
+                cell: (team) =>
+                  shown.includes(team.name) ? (
+                    <code>{team.code}</code>
+                  ) : (
+                    <Button
+                      onClick={() => {
+                        show(team.name);
+                      }}
+                    >
+                      Show
+                    </Button>
                   ),
+              },
+              {
+                title: "Bot",
+                cell: (team) => {
+                  const upload = newest(team);
+                  return upload ? `v${upload.version ?? "?"}, ${upload.weapon ?? ""}` : "none";
                 },
-              ]}
-            />
-          </div>
+              },
+              {
+                title: "State",
+                cell: (team) =>
+                  team.disqualified ? (
+                    <Status tone="bad">Disqualified</Status>
+                  ) : (
+                    <Status tone="good">Competing</Status>
+                  ),
+              },
+              {
+                title: "Change",
+                cell: (team) => (
+                  <div class="admin-row">
+                    <Button
+                      onClick={() => {
+                        setAsking({ team: team.name, what: "code" });
+                      }}
+                    >
+                      New code
+                    </Button>
+                    {team.disqualified ? (
+                      <Button
+                        onClick={() => {
+                          run(() => api.disqualify(team.name, false));
+                        }}
+                      >
+                        Let back in
+                      </Button>
+                    ) : (
+                      <Button
+                        kind="danger"
+                        onClick={() => {
+                          setAsking({ team: team.name, what: "out" });
+                        }}
+                      >
+                        Disqualify
+                      </Button>
+                    )}
+                  </div>
+                ),
+              },
+            ]}
+          />
         )}
       </Panel>
       <Panel title="Uploads">
         {page.uploads.length === 0 ? (
           <Empty>No uploads yet.</Empty>
         ) : (
-          <div class="table-wrap">
-            <Table
-              caption="Newest first"
-              rows={page.uploads.slice(0, RECENT)}
-              rowKey={(upload) => upload.id}
-              columns={[
-                { title: "Team", cell: (upload) => upload.team },
-                { title: "Received", cell: (upload) => <When iso={upload.received} /> },
-                {
-                  title: "State",
-                  cell: ({ status, version }) =>
-                    status === "accepted" ? (
-                      <Status tone="good">Accepted as v{version}</Status>
-                    ) : status === "rejected" ? (
-                      <Status tone="bad">Rejected</Status>
-                    ) : (
-                      <Status tone="waiting">Not checked yet</Status>
-                    ),
-                },
-                { title: "Reason", cell: (upload) => upload.reason },
-                {
-                  title: "Code",
-                  cell: (upload) => (
-                    <a href={api.uploadUrl(upload.id)} download>
-                      Download
-                    </a>
+          <Table
+            caption="Newest first"
+            rows={page.uploads.slice(0, RECENT)}
+            rowKey={(upload) => upload.id}
+            columns={[
+              { title: "Team", cell: (upload) => upload.team },
+              { title: "Received", cell: (upload) => <When iso={upload.received} /> },
+              {
+                title: "State",
+                cell: ({ status, version }) =>
+                  status === "accepted" ? (
+                    <Status tone="good">Accepted as v{version}</Status>
+                  ) : status === "rejected" ? (
+                    <Status tone="bad">Rejected</Status>
+                  ) : (
+                    <Status tone="waiting">Not checked yet</Status>
                   ),
-                },
-              ]}
-            />
-          </div>
+              },
+              { title: "Reason", cell: (upload) => upload.reason },
+              {
+                title: "Code",
+                cell: (upload) => (
+                  <a href={api.uploadUrl(upload.id)} download>
+                    Download
+                  </a>
+                ),
+              },
+            ]}
+          />
         )}
       </Panel>
       {asking?.what === "code" && (
