@@ -4,7 +4,7 @@ import { clip, type SpriteLayout } from "./sprites";
 
 test.each(["axe", "gladius", "spear"])("%s atlas matches the exported animation rows", (weapon) => {
   const layout = JSON.parse(
-    readFileSync(`public/atlas/gladiator-${weapon}.json`, "utf8"),
+    readFileSync(`../public/atlas/gladiator-${weapon}.json`, "utf8"),
   ) as SpriteLayout;
   expect(layout.columns).toBe(12);
   expect(clip(layout, "attack").row).toBe(weapon === "axe" ? 2 : 1);

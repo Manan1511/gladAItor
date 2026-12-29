@@ -1,6 +1,6 @@
 import "../../styles/roman.css";
 import "./tv.css";
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import {
   api,
   useLive,
@@ -33,9 +33,10 @@ const ROWS = 10;
 /** Every team should find itself after a round-one match, so that table has columns. */
 const COLUMN = 11;
 
-function TvPage() {
+export function TvPage() {
   const { stage, moment, now } = useStage();
   const standings = useLive(api.standings).data;
+  const [battleOnly, setBattleOnly] = useState(false);
 
   useEffect(() => {
     // Public idle screens also load whole replays. Release each one and its
@@ -57,20 +58,27 @@ function TvPage() {
     );
   }
   // Problems stay off the big screen: it keeps what it has and tries again by itself.
-  if (!stage || !moment) return <Waiting />;
+  if (!stage || !moment)
+    return <Waiting battleOnly={battleOnly} onToggle={() => setBattleOnly(!battleOnly)} />;
   return (
     <main class="roman tv">
-      <SceneView stage={stage} moment={moment} now={now} standings={standings} />
-      <Controls />
+      <SceneView
+        stage={stage}
+        moment={moment}
+        now={now}
+        standings={standings}
+        battleOnly={battleOnly}
+      />
+      <Controls battleOnly={battleOnly} onToggle={() => setBattleOnly(!battleOnly)} />
     </main>
   );
 }
 
-function Waiting() {
+function Waiting({ battleOnly, onToggle }: { battleOnly: boolean; onToggle: () => void }) {
   return (
     <main class="roman tv">
       <Title>The games begin soon</Title>
-      <Controls />
+      <Controls battleOnly={battleOnly} onToggle={onToggle} />
     </main>
   );
 }
@@ -84,8 +92,9 @@ function SceneView(props: {
   moment: Moment;
   now: () => Moment | null;
   standings: Standings | null;
+  battleOnly: boolean;
 }) {
-  const { stage, moment, now, standings } = props;
+  const { stage, moment, now, standings, battleOnly } = props;
   const { match } = stage;
   if (stage.waiting_for_ruling && match) {
     return (
@@ -95,6 +104,13 @@ function SceneView(props: {
           {match.A} vs {match.B}
         </p>
       </>
+    );
+  }
+  if (battleOnly && ["standings", "bracket", "champion"].includes(moment.scene)) {
+    return (
+      <Title>
+        {moment.scene === "champion" ? "The battles have ended" : "Waiting for the next battle"}
+      </Title>
     );
   }
   const bracket = standings?.bracket;
@@ -127,9 +143,9 @@ function SceneView(props: {
   if (match && moment.scene === "result") return <Result match={match} />;
   if (match && moment.scene === "idle") {
     return (
-      <div class="tv-pair">
+      <div class={`tv-pair ${battleOnly ? "tv-pair-battle-only" : ""}`}>
         <StageReplay key={match.id} match={match} stage={stage} now={now} />
-        <Beside standings={standings} />
+        {!battleOnly && <Beside standings={standings} />}
       </div>
     );
   }

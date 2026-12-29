@@ -4,7 +4,7 @@ import { Button } from "../../ui";
 const HIDE_MS = 4000;
 
 /** Appears when someone moves the mouse or taps, so nothing covers the show in the hall. */
-export function Controls() {
+export function Controls({ battleOnly, onToggle }: { battleOnly: boolean; onToggle: () => void }) {
   const [shown, setShown] = useState(true);
   const [full, setFull] = useState(document.fullscreenElement !== null);
 
@@ -37,6 +37,14 @@ export function Controls() {
       <a class="button" href="/">
         Leave
       </a>
+      <button
+        type="button"
+        class="button button-normal"
+        aria-pressed={battleOnly}
+        onClick={onToggle}
+      >
+        {battleOnly ? "Show standings" : "Battle only"}
+      </button>
       {/* iPhones have no full screen for pages. */}
       {document.fullscreenEnabled && (
         <Button

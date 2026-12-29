@@ -107,6 +107,9 @@ body:has(.tv) {
 .roman .tv-pair .table-large {
   font-size: 1em;
 }
+.roman .tv-pair.tv-pair-battle-only {
+  grid-template-columns: minmax(0, 1fr);
+}
 /* Four series fit under each other, or eight in small type when 16 teams qualify. */
 .roman.tv .bracket-large {
   font-size: 1.15em;
@@ -199,6 +202,9 @@ body:has(.tv) {
   bottom: 1rem;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100vw - 2rem);
   gap: 0.6rem;
   font-size: 1rem;
   cursor: auto;
