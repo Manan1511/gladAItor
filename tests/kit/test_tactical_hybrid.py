@@ -36,3 +36,17 @@ def test_tactics_attack_when_adjacent_and_attack_is_legal():
             "legal_moves": [{"type": "attack"}, {"type": "wait"}],
         }
         assert bot.act(obs) == {"type": "attack"}
+
+
+def test_pressure_can_defeat_spear_on_both_starting_sides():
+    for styles in (("pressure", "spacing"), ("spacing", "pressure")):
+        bots = [TacticalHybrid(style) for style in styles]
+        state = ge.new_match(*(ge.parse_loadout(bot.loadout) for bot in bots), seed=0)
+        while ge.result(state) is None:
+            moves = [
+                ge.parse_action(bot.act(ge.observation(state, side)))
+                for bot, side in zip(bots, ge.Side, strict=True)
+            ]
+            state, _ = ge.step(state, *moves)
+        winner = ge.result(state).winner
+        assert winner is not None and styles[winner.value] == "pressure"

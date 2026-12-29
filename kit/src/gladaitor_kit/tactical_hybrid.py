@@ -41,6 +41,8 @@ class TacticalHybrid:
         in_range = distance == 1 or (self.style == "spacing" and straight and distance == 2)
         if in_range and attack in legal:
             return attack
+        if self.style == "pressure" and enemy["weapon"] == "spear" and distance <= 4:
+            return self.hybrid.act(observation)
 
         candidates = []
         centre = (board["size"] - 1) / 2
@@ -59,6 +61,10 @@ class TacticalHybrid:
             score = 20 * outside + goal + 0.03 * (abs(x - centre) + abs(y - centre))
             if self.style == "spacing":
                 score += alignment
+            elif enemy["weapon"] == "spear" and gap >= 2 and (x == target[0] or y == target[1]):
+                # Approach diagonally: entering a spear's row at reach two lets it
+                # push us back before we can attack. Close from an offset instead.
+                score += 3
             if self._stuck >= 1 and direction == self._last_move:
                 score += 3
             score -= 0.01 * future_fire
