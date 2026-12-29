@@ -1,0 +1,136 @@
+.arena-viewer {
+  width: 100%;
+  margin: auto;
+  color: #ffdf9c;
+  background: #241619;
+  text-align: center;
+  font:
+    600 1rem system-ui,
+    sans-serif;
+}
+.arena-viewer canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 68dvh;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.arena-tv canvas {
+  max-height: 86dvh;
+}
+.arena-readable {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.arena-controls {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55rem;
+  flex-wrap: wrap;
+  border-top: 2px solid #b87838;
+  font-size: 0.86rem;
+}
+.arena-controls button,
+.arena-controls input[type="number"],
+.arena-controls select {
+  box-sizing: border-box;
+  color: #ffedcb;
+  background: #422622;
+  border: 1px solid #b77d45;
+  min-height: 2.45rem;
+  padding: 0.4rem 0.55rem;
+  font: inherit;
+  cursor: pointer;
+  width: auto;
+}
+.arena-controls button:first-child {
+  min-width: 4.25rem;
+  background: #8a3820;
+}
+.arena-controls button:hover:enabled {
+  background: #874522;
+}
+.arena-controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.arena-controls input[type="range"] {
+  flex: 1;
+  min-width: 6rem;
+  accent-color: #ffc968;
+  cursor: pointer;
+  width: auto;
+}
+.arena-controls input[type="number"] {
+  width: 4.6rem;
+  cursor: text;
+}
+.arena-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font: inherit;
+}
+.arena-controls input[type="checkbox"] {
+  accent-color: #ffbd64;
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+.arena-controls :focus-visible {
+  outline: 2px solid #fff1aa;
+  outline-offset: 1px;
+}
+.arena-viewer:fullscreen {
+  display: grid;
+  place-items: center;
+  outline: none;
+}
+.arena-viewer:fullscreen canvas {
+  max-height: 100dvh;
+  height: 100dvh;
+}
+.arena-viewer:fullscreen .arena-controls {
+  display: none;
+}
+.arena-stats {
+  display: none;
+}
+.arena-full {
+  container-type: inline-size;
+}
+@container (max-width: 680px) {
+  .arena-stats {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.4rem 0.65rem;
+    font-size: 0.9rem;
+    background: #311d1a;
+  }
+  .arena-stats span:first-child {
+    color: #ff9985;
+  }
+  .arena-stats span:last-child {
+    color: #8fd0ff;
+  }
+
+  .arena-controls {
+    gap: 0.35rem;
+    padding: 0.45rem;
+  }
+  .arena-controls input[type="range"] {
+    flex-basis: calc(100% - 11rem);
+  }
+}
+
+.arena-viewer:fullscreen .arena-stats {
+  display: none;
+}

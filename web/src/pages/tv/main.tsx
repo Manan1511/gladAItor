@@ -38,8 +38,10 @@ function TvPage() {
   const standings = useLive(api.standings).data;
 
   useEffect(() => {
-    const wanted = [stage?.match, stage?.next].filter((match) => match?.has_replay);
-    if (stage && !stage.streamed) keepReplays(wanted.map((match) => match?.id ?? ""));
+    // Public idle screens also load whole replays. Release each one and its
+    // artwork when it rotates out, and never prefetch an unreleased match.
+    const wanted = stage?.streamed && stage.scene !== "idle" ? [] : [stage?.match, stage?.next];
+    keepReplays(wanted.flatMap((match) => (match?.has_replay ? [match.id] : [])));
   }, [stage]);
 
   // A screen that loads matches ahead of time survives a lost connection. Anyone may watch.

@@ -9,6 +9,7 @@ Usage:  uv run --no-project --with pillow python scripts/build_sprites.py
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 from pathlib import Path
@@ -148,7 +149,11 @@ def build_atlases() -> dict[str, dict[str, Image.Image]]:
     markers = set(spec["teamMarkers"])
     palette = set(spec["colours"]) | markers
     images: dict[str, dict[str, Image.Image]] = {}
-    for path in sorted((ART / "sprites").glob("*.txt")):
+    # The original layered fighters still appear in the legacy review sheets.
+    source = ART / "sprites"
+    for path in sorted(source.glob("*.txt")) + sorted((source / "old").glob("*.txt")):
+        output = ATLAS / path.parent.relative_to(source)
+        output.mkdir(parents=True, exist_ok=True)
         (width, height), anchor, frames = parse_sprites(path, palette)
         team = any(markers & set("".join(rows)) for rows in frames.values())
         for suffix, extra in (
@@ -164,8 +169,8 @@ def build_atlases() -> dict[str, dict[str, Image.Image]]:
                 x, y = index % COLUMNS * width, index // COLUMNS * height
                 sheet.paste(image, (x, y))
                 boxes[frame] = [x, y, width, height]
-            sheet.save(ATLAS / f"{name}.png")
-            (ATLAS / f"{name}.json").write_text(
+            sheet.save(output / f"{name}.png")
+            (output / f"{name}.json").write_text(
                 json.dumps({"anchor": anchor, "frames": boxes}, indent=1) + "\n",
                 encoding="utf-8",
                 newline="\n",
@@ -262,8 +267,61 @@ def grid_check(plate: Image.Image, images, board: int = 13) -> None:
     )
 
 
+def build_gladiators() -> None:
+    """Pack the original pixel grids with one frame map per weapon."""
+    source = ART / "sprite_sheets"
+    for weapon in ("Axe", "Gladius", "Spear"):
+        rows = ["idle", "attack", "walk", "hurt", "knockback"]
+        if weapon == "Axe":
+            rows[1], rows[2] = rows[2], rows[1]
+        else:
+            rows.extend(["lunge" if weapon == "Gladius" else "brace", "block"])
+        # Offsets within each direction are shared by both teams and shields.
+        layout = {}
+        offset = 0
+        directions = [("sideways", "right", 74), ("up", "up", 96), ("down", "down", 96)]
+        for _, facing, height in directions:
+            layout[facing] = {"y": offset, "height": height}
+            offset += height * len(rows)
+        for team in ("Red", "Blue"):
+            for shield in ("",) if weapon == "Axe" else ("-Parma", "-Scutum"):
+                name = f"{team}-{weapon}{shield}"
+                atlas = Image.new("RGBA", (112 * 12, offset))
+                for folder, facing, height in directions:
+                    suffix = "" if facing == "right" else f"-{facing.title()}"
+                    path = source / folder / f"{name}{suffix}.png"
+                    with Image.open(path) as image:
+                        size = (atlas.width, height * len(rows))
+                        if image.size != (size[0] * 3, size[1] * 3):
+                            raise ValueError(f"Unexpected grid size in {path}")
+                        original = image.convert("RGBA")
+                        grid = original.resize(size, Image.Resampling.NEAREST)
+                        restored = grid.resize(original.size, Image.Resampling.NEAREST)
+                        if restored.tobytes() != original.tobytes():
+                            raise ValueError(f"Expected an exact 3x pixel export in {path}")
+                        atlas.paste(grid, (0, layout[facing]["y"]))
+                atlas.save(ATLAS / f"{name}.png")
+        # Anchor at the midpoint between boots, independent of weapon overhang.
+        metadata = {
+            "anchor": [44, 68],
+            "width": 112,
+            "columns": 12,
+            "rows": rows,
+            "directions": layout,
+        }
+        (ATLAS / f"gladiator-{weapon.lower()}.json").write_text(
+            json.dumps(metadata, indent=2) + "\n"
+        )
+
+
 def main() -> None:
     ATLAS.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gladiators-only", action="store_true")
+    args = parser.parse_args()
+    build_gladiators()
+    if args.gladiators_only:
+        return
     REVIEW.mkdir(parents=True, exist_ok=True)
     plate = clean_plate()
     plate.save(ATLAS / "arena.png")

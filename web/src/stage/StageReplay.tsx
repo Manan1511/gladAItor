@@ -72,8 +72,13 @@ export function StageReplay(props: { match: StageMatch; stage: Stage; now: () =>
       load={stream?.load ?? getReplay}
       onReady={(viewer) => {
         viewerRef.current = viewer;
-        stream?.feed(viewer);
+        stream?.feed(viewer, () => {
+          followRef.current(false);
+        });
         viewer.on("turn", ({ turn }) => {
+          // A seek beyond a delayed stream reports the same last available
+          // turn. Wait for the next batch instead of seeking in a loop.
+          if (turn === turnRef.current) return;
           turnRef.current = turn;
           // Not from inside the viewer's own step.
           queueMicrotask(() => {

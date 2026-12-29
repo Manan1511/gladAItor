@@ -7,13 +7,10 @@ import { project } from "./clock";
 import { api } from "../api";
 import { StageReplay } from "./StageReplay";
 
-vi.mock("./replays", () => ({
-  getReplay: () =>
-    Promise.resolve({
-      loadouts: { A: { weapon: "axe" }, B: { weapon: "spear" } },
-      turns: Array.from({ length: 50 }, () => null),
-    }),
-}));
+import { live } from "../viewer/replay/fixture";
+vi.mock("../viewer/render/arena", () => ({ createArena: () => vi.fn() }));
+const sample = live(50);
+vi.mock("./replays", () => ({ getReplay: () => Promise.resolve(sample) }));
 
 const match = { id: "m", A: "red", B: "blue", has_replay: true } as StageMatch;
 const base: Stage = {
@@ -38,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   render(null, place);
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -87,8 +85,8 @@ test("a device that streams gets the match in pieces and stays on the beat", asy
   let played = 14; // what the server has given out
   const ask = vi.spyOn(api, "stageTurns").mockImplementation((_match, after) =>
     Promise.resolve({
-      ...(after === 0 && { start: { loadouts: { A: { weapon: "axe" }, B: { weapon: "spear" } } } }),
-      turns: Array.from({ length: Math.max(played - after, 0) }, () => null),
+      ...(after === 0 && { start: sample }),
+      turns: sample.turns.slice(after, played),
     }),
   );
   await show({ ...base, streamed: true });
@@ -103,4 +101,42 @@ test("a device that streams gets the match in pieces and stays on the beat", asy
   const asked = ask.mock.calls.length;
   await wait(20);
   expect(ask).toHaveBeenCalledTimes(asked);
+});
+
+test.each([true, false])(
+  "a late stream catches up after a rejected batch (playing %s)",
+  async (playing) => {
+    const ask = vi
+      .spyOn(api, "stageTurns")
+      .mockResolvedValueOnce({ start: sample, turns: sample.turns.slice(0, 2) })
+      .mockResolvedValueOnce({ turns: [sample.turns[4]] })
+      .mockResolvedValue({ turns: sample.turns.slice(2, 30) });
+    await show({ ...base, streamed: true, playing });
+    expect(text()).toContain("Turn 2 of 50");
+    await wait(3);
+    expect(text()).toContain("Turn 2 of 50");
+    await wait(3);
+    expect(ask.mock.calls).toEqual([
+      ["m", 0],
+      ["m", 2],
+      ["m", 2],
+    ]);
+    expect(text()).toContain(playing ? "Turn 16 of 50" : "Turn 10 of 50");
+    await wait(2);
+    expect(text()).toContain(playing ? "Turn 18 of 50" : "Turn 10 of 50");
+  },
+);
+
+test("live fights follow the latest batch without showing a final turn count", async () => {
+  const ask = vi
+    .spyOn(api, "stageTurns")
+    .mockResolvedValueOnce({ start: sample, turns: sample.turns.slice(0, 2) })
+    .mockResolvedValueOnce({ turns: sample.turns.slice(2, 5) })
+    .mockResolvedValue({ turns: [] });
+  await show({ ...base, streamed: true, live: true, turns: 0 });
+  expect(text()).toContain("Turn 2.");
+  await wait(0.5);
+  expect(text()).toContain("Turn 5.");
+  await wait(0.5);
+  expect(ask).toHaveBeenLastCalledWith("m", 5);
 });
