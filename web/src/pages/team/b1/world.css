@@ -5,7 +5,8 @@
   font-display: swap;
 }
 
-.world {
+/* Both classes, so that this wins over .roman whichever file the build loads last. */
+.roman.world {
   position: fixed;
   inset: 0;
   isolation: isolate;
@@ -348,7 +349,7 @@
   padding: 4px;
   gap: 2px;
 }
-.compass button {
+.world .compass button {
   display: flex;
   gap: 0.5em;
   align-items: center;
@@ -361,10 +362,10 @@
   color: inherit;
   border: 2px solid transparent;
 }
-.compass button:hover {
+.world .compass button:hover {
   border-color: #a77242;
 }
-.compass [aria-current] {
+.world .compass [aria-current] {
   background: #702c20;
   border-color: #d29856;
 }
@@ -392,7 +393,7 @@
   }
 }
 @media (max-width: 750px) {
-  .compass button {
+  .world .compass button {
     flex-direction: column;
     gap: 0.2rem;
     min-width: min(6.4rem, 28vw);
