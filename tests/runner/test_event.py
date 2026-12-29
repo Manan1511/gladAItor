@@ -316,7 +316,7 @@ class Cup:
         self.played: list[tuple[str, str]] = []
         self.decide = lambda a, b: WIN_A if teams.index(a) < teams.index(b) else WIN_B
 
-        async def fake(_event, a, b, replay, _seed):
+        async def fake(_event, a, b, replay, _seed, _game=None):
             self.played.append((a.name, b.name))
             outcome = self.decide(a.name, b.name)
             if isinstance(outcome, BaseException):
