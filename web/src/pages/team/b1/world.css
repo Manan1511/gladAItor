@@ -1,19 +1,16 @@
-@font-face {
-  font-family: Cinzel;
-  src: url("../../../styles/fonts/cinzel-latin-900-normal.woff2") format("woff2");
-  font-weight: 900;
-  font-display: swap;
-}
-
+/* Environment materials and fullscreen frame. */
 .world {
   position: fixed;
   inset: 0;
   isolation: isolate;
   overflow: hidden;
   background: #12080a;
-  color: #fff1d3;
+  color: var(--plate-ink);
   --rim: #f4c778;
-  --display: Cinzel, Georgia, serif;
+  --plate-surface: #251711;
+  --plate-ink: #fff1d3;
+  --plate-inset: #40251c;
+  --world-shadow: #12080a;
 }
 .world::after {
   content: "";
@@ -24,8 +21,8 @@
   outline: 1px solid #32180755;
 }
 .world svg {
-  width: 1.25em;
-  height: 1.25em;
+  width: var(--icon-size);
+  height: var(--icon-size);
   color: var(--rim);
   flex: none;
 }
@@ -35,14 +32,14 @@
   align-items: center;
   justify-content: center;
   gap: 0.6rem;
-  min-height: 44px;
-  padding: 0.45rem 0.85rem;
-  background: #251711;
-  color: #fff1d3;
-  border: 2px solid #a77242;
+  min-height: var(--target);
+  padding: var(--control-padding);
+  background: var(--plate-surface);
+  color: var(--plate-ink);
+  border: 2px solid var(--bronze);
   box-shadow:
-    inset 0 0 0 2px #40251c,
-    0 3px #12080a;
+    inset 0 0 0 2px var(--plate-inset),
+    0 3px var(--world-shadow);
 }
 .world button.plate:hover,
 .world .hotspot:is(:hover, :focus-visible) .plate {
@@ -148,7 +145,7 @@
 }
 .gate-actions {
   top: 63%;
-  gap: 1rem;
+  gap: var(--space);
 }
 .world .enter {
   font: 900 clamp(1rem, 1.36vw, 1.75rem) var(--display);
@@ -167,6 +164,7 @@
 .world .enter:active {
   transform: translateY(3px);
 }
+/* Entrance motion uses artwork coordinates. */
 .walking .gate-art,
 .arch {
   transform-origin: 50% 63%;
@@ -233,6 +231,7 @@
     opacity: 1;
   }
 }
+/* Physical room signage. */
 .plaque {
   position: absolute;
   left: 50%;
@@ -268,7 +267,11 @@
   left: auto;
   right: 0.6em;
 }
+/* Object targets and their shared highlight treatment. */
 .hotspot {
+  --hotspot-stroke: #ffe080;
+  --hotspot-stroke-width: 4px;
+  --hotspot-shadow: #291b13;
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -278,14 +281,57 @@
   background: none;
   border: 0;
 }
+/* These bounds are measured in the 1600 × 900 illustration and share its cover crop. */
 .world[data-room="1"] .hotspot {
-  top: 39%;
-  width: 15%;
-  height: 25%;
+  --target-x: 730;
+  --target-y: 400;
+  --target-width: 142;
+  --target-height: 157;
 }
 .world[data-room="2"] .hotspot {
-  top: 58%;
-  width: 45%;
+  --target-x: 754;
+  --target-y: 415;
+  --target-width: 98;
+  --target-height: 131;
+}
+.hotspot:has(.hotspot-outline) {
+  left: calc(var(--target-x) / 1600 * 100%);
+  top: calc(var(--target-y) / 900 * 100%);
+  width: calc(var(--target-width) / 1600 * 100%);
+  height: calc(var(--target-height) / 900 * 100%);
+  transform: none;
+  pointer-events: none;
+}
+.world .hotspot-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hotspot-outline path {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: var(--hotspot-stroke-width);
+  pointer-events: fill;
+}
+
+.hotspot:is(:hover, :focus-visible) .hotspot-outline path {
+  stroke: var(--hotspot-stroke);
+}
+
+.hotspot:not(:has(.hotspot-outline)):is(:hover, :focus-visible)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: var(--hotspot-stroke-width) solid var(--hotspot-stroke);
+
+  pointer-events: none;
+}
+.hotspot:is(:hover, :focus-visible) .hotspot-outline path,
+.hotspot:not(:has(.hotspot-outline)):is(:hover, :focus-visible)::before {
+  filter: drop-shadow(0 0 1px var(--hotspot-shadow)) drop-shadow(0 0 1px var(--hotspot-shadow));
 }
 .world .hotspot .plate {
   position: absolute;
@@ -293,16 +339,16 @@
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  font-size: clamp(1rem, 1.1vw, 1.45rem);
-  font-weight: bold;
+  font: 700 clamp(1rem, 1.1vw, 1.45rem)/1.25 var(--display);
+  pointer-events: auto;
 }
-.world[data-room="1"] .hotspot .plate {
-  top: 82%;
+.hotspot:has(.hotspot-outline) .plate {
+  top: calc(100% + 22px);
 }
 .hotspot .plate::before {
   content: "";
   position: absolute;
-  top: -22px;
+  top: -82px;
   width: 11px;
   height: 11px;
   transform: rotate(45deg);
@@ -313,18 +359,16 @@
 .hotspot .plate::after {
   content: "";
   position: absolute;
-  top: -10px;
-  height: 9px;
+  top: -68px;
+  height: 68px;
   width: 2px;
   background: var(--rim);
+  box-shadow:
+    -1px 0 0 #12080a,
+    1px 0 0 #12080a;
 }
-.hotspot:is(:hover, :focus-visible)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 2px solid var(--rim);
-  background: #f6c24419;
-  box-shadow: 0 0 0 2px #34170f;
+.world .hotspot:active .plate {
+  box-shadow: inset 0 0 0 2px var(--plate-inset);
 }
 .compass {
   position: absolute;
@@ -340,7 +384,7 @@
   pointer-events: auto;
 }
 .compass nav.plate {
-  padding: 4px;
+  padding: 0.25rem;
   gap: 2px;
 }
 .compass button {
@@ -348,9 +392,9 @@
   gap: 0.5em;
   align-items: center;
   justify-content: center;
-  font: 900 clamp(0.88rem, 1.05vw, 1.4rem) var(--display);
+  font: 700 clamp(0.88rem, 1.05vw, 1.4rem) var(--display);
   padding: 0.7em 1em;
-  min-height: 44px;
+  min-height: var(--target);
   min-width: 10em;
   background: none;
   color: inherit;
@@ -376,7 +420,7 @@
   .compass .hint {
     display: none;
   }
-  .world .hotspot .plate {
+  .world[data-room="0"] .hotspot .plate {
     top: 60%;
   }
 }
@@ -393,10 +437,7 @@
   }
 }
 @media (min-aspect-ratio: 21/10) {
-  .world .hotspot .plate {
+  .world[data-room="0"] .hotspot .plate {
     top: 44%;
-  }
-  .world[data-room="1"] .hotspot .plate {
-    top: 78%;
   }
 }

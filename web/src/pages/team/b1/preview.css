@@ -1,0 +1,111 @@
+.roman .stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.roman .center {
+  text-align: center;
+  font-weight: 600;
+}
+.roman .drop {
+  border: 3px dashed var(--rule);
+  padding: 1rem;
+  background: var(--light);
+  text-align: center;
+  display: grid;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.roman .drop.over {
+  background: #ffd170;
+}
+.roman a {
+  color: #1d3a80;
+  text-underline-offset: 3px;
+  font-weight: bold;
+}
+.roman .pick,
+.roman .pair,
+.roman .duel,
+.roman .scenario {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  flex-wrap: wrap;
+}
+.roman .pick {
+  justify-content: center;
+  margin-bottom: 0.5em;
+}
+.roman .pick svg {
+  width: 3.5rem;
+  height: 4.2rem;
+}
+.roman .duel {
+  justify-content: space-between;
+}
+.roman .duel :is(small, div:has(.viewer-stand-in)) {
+  flex-basis: 100%;
+}
+.roman .scenario {
+  justify-content: center;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.7rem;
+  font-size: 0.9em;
+}
+.roman .steps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  position: relative;
+  text-align: center;
+  font: 700 clamp(0.9rem, 1.4vw, 1.25rem) var(--display);
+}
+.roman .steps::before {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  left: 10%;
+  right: 10%;
+  border-top: 3px solid var(--rule);
+}
+.roman .steps b {
+  display: block;
+  position: relative;
+  margin: 0 auto 0.3rem;
+  background: var(--light);
+  border: 2px solid var(--ink);
+  width: 2rem;
+  font: 700 1rem/1.8rem monospace;
+}
+.roman .steps li:nth-child(-n + 2) b {
+  background: #dbe4a0;
+}
+.roman .steps [aria-current] b {
+  background: var(--gold);
+}
+.roman.sheet,
+.roman.static {
+  background: #311e26;
+  margin: 0 auto;
+  min-height: 100dvh;
+  padding: 3rem max(1rem, calc((100% - 58rem) / 2));
+  display: grid;
+  gap: 1.4rem;
+  align-content: center;
+}
+.roman.sheet > h1,
+.roman.sheet > a {
+  color: #ffe9bd;
+}
+
+.roman .dialog:has(.sign-in) {
+  width: min(28rem, 95vw);
+}
+.roman .duel {
+  border: var(--edge);
+  background: var(--light);
+  padding: 0.9rem;
+}

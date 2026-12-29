@@ -1,7 +1,7 @@
 /** Plain first versions. Person B restyles them; keep the props (docs/plans/webapp-split.md). */
 import type { Match, SeriesName, StandingRow, Standings } from "../api";
 import { Empty, Table, type Column } from "./basics";
-import { Laurel } from "./game";
+import { Banner, Laurel } from "./game";
 
 const COLUMNS: Column<StandingRow>[] = [
   { title: "Place", cell: (row) => <Laurel rank={row.rank} />, number: true },
@@ -36,10 +36,18 @@ export function BracketView(props: {
             <h3>{title}, best of 3</h3>
             {[series.high, series.low].map((team, seat) => (
               <p key={seat}>
-                {team ?? "To be decided"} {team !== null && (series.wins[team] ?? 0)}
+                {team === null ? (
+                  "To be decided"
+                ) : (
+                  <Banner name={team} side={seat === 0 ? "A" : "B"} />
+                )}
+                {team !== null && ` · ${series.wins[team] ?? 0} wins`}
                 {team !== null && team === series.winner && " (winner)"}
               </p>
             ))}
+            {series.games.length > 0 && (
+              <MatchList matches={series.games} large={props.large ?? false} />
+            )}
           </section>
         );
       })}
@@ -60,7 +68,12 @@ export function MatchList(props: { matches: Match[]; large?: boolean }) {
       {props.matches.map((match) => {
         const text = `${match.A} against ${match.B}: ${outcome(match)}`;
         const link = `/match?id=${encodeURIComponent(match.id)}`;
-        return <li key={match.id}>{match.has_replay ? <a href={link}>{text}</a> : text}</li>;
+        return (
+          <li key={match.id}>
+            {match.has_replay ? <a href={link}>{text}</a> : <>{text} · Replay unavailable</>}
+            {match.result && <span class="match-turns"> · {match.result.turn} turns</span>}
+          </li>
+        );
       })}
     </ul>
   );

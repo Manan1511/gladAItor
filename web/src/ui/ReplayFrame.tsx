@@ -20,25 +20,29 @@ export function ReplayFrame(props: {
   });
 
   useEffect(() => {
-    if (!placeRef.current) return;
-    let gone = false;
+    const place = placeRef.current;
+    if (!place) return;
+    const target = document.createElement("div");
+    place.append(target);
+    const isCurrent = () => target.parentElement === place;
     const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const viewer = mountViewer(placeRef.current, { mode, reduceMotion });
+    const viewer = mountViewer(target, { mode, reduceMotion });
     const start = async () => {
       setState("loading");
       try {
         const replay = await loadReplay(api.replayUrl(id));
-        if (gone) return;
+        if (!isCurrent()) return;
         await viewer.load(replay, { A, B });
+        if (!isCurrent()) return;
         setState("ready");
         readyRef.current?.(viewer);
       } catch {
-        if (!gone) setState("failed");
+        if (isCurrent()) setState("failed");
       }
     };
     void start();
     return () => {
-      gone = true;
+      target.remove();
       viewer.destroy();
     };
   }, [id, A, B, mode]);
