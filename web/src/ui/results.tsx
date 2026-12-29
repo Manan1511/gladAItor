@@ -76,6 +76,7 @@ export function BracketView(props: { bracket: Bracket; large?: boolean }) {
 }
 
 export function outcome(match: Match): string {
+  if (match.awarded) return `${match[match.awarded]} won: the other bot did not start`;
   if (match.result === null) return "Not finished";
   return match.result.winner === null ? "Tie" : `${match[match.result.winner]} won`;
 }

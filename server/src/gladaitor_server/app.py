@@ -89,6 +89,12 @@ class NewJob(BaseModel):
     kind: Literal["checkpoint", "lock", "round_one", "bracket", "backup", "clear_lock"]
 
 
+class Ruling(BaseModel):
+    """What becomes of a tournament match that did not finish."""
+
+    verdict: Literal["win", "again", "nobody"]
+
+
 class PlayMatch(BaseModel):
     """Do something with one match."""
 
@@ -481,6 +487,11 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
     async def all_matches() -> list[dict[str, Any]]:
         return arena.admin_matches()
 
+    @app.post("/api/admin/matches/{match_id}/ruling", dependencies=admins)
+    async def rule(match_id: str, request: Request) -> dict[str, bool]:
+        arena.rule(match_id, (await read_model(request, Ruling)).verdict)
+        return {"ok": True}
+
     @app.get("/api/admin/uploads/{upload_id}", dependencies=admins)
     async def submitted_code(upload_id: str) -> Response:
         path = arena.upload_path(upload_id)
@@ -502,7 +513,7 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         if job is None:
             return {"job": None}
         digest = arena.state.uploads[job.upload].sha256 if job.upload else None
-        return {"job": {**asdict(job), "sha256": digest}}
+        return {"job": {**asdict(job), "sha256": digest, **arena.ruling_details(job)}}
 
     @app.get("/api/host/uploads/{upload_id}", dependencies=hosts)
     async def host_upload(upload_id: str) -> Response:

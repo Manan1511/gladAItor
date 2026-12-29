@@ -33,6 +33,7 @@ const tied: Match = {
   A: name,
   B: "Vesta",
   weapons: null,
+  awarded: null,
   has_replay: false,
   result: { winner: null, reason: "tie", turn: 200, hp: [10, 10] },
 };

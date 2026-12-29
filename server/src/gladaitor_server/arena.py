@@ -33,13 +33,24 @@ MAX_UNCHECKED: Final = 5
 JSON = dict[str, Any]
 Scene = Literal["idle", "intro", "match", "result", "standings", "bracket", "champion"]
 JobKind = Literal[
-    "clear_lock", "submit", "checkpoint", "lock", "round_one", "bracket", "backup", "practice"
+    "clear_lock",
+    "submit",
+    "checkpoint",
+    "lock",
+    "round_one",
+    "bracket",
+    "backup",
+    "practice",
+    "ruling",
 ]
+Verdict = Literal["win", "again", "nobody"]
 STAGES: Final = ("checkpoint", "lock", "round_one", "bracket")
 """Tournament steps, in event order."""
 ADMIN_KINDS: Final = (*STAGES, "backup", "clear_lock")
-_RANK: Final = {"clear_lock": 0, "submit": 1, **dict.fromkeys(STAGES, 2), "backup": 3}
+_RANK: Final = {"clear_lock": 0, "submit": 1, "ruling": 2, **dict.fromkeys(STAGES, 2), "backup": 3}
 _PUBLIC_RUNS: Final = ("checkpoint",)
+_DECIDED: Final = ("round_one", "bracket")
+"""Runs whose unfinished matches an organiser decides about."""
 
 
 class ArenaError(Exception):
@@ -88,6 +99,9 @@ class Job:
     label: str | None = None
     exclude: list[str] = field(default_factory=list)
     """Teams that were disqualified when a tournament round started."""
+    match: str | None = None
+    verdict: Verdict | None = None
+    """What an organiser decided about ``match``, which a bot did not start."""
     started: str | None = None
     finished: str | None = None
     error: str = ""
@@ -141,6 +155,8 @@ class State:
     """Tournament steps the match machine has finished."""
     revealed: int = 0
     """How many steps of the tournament the public has been shown."""
+    settled: list[str] = field(default_factory=list)
+    """Tournament matches that did not finish and whose outcome an organiser confirmed."""
     stage: Stage = field(default_factory=Stage)
     elo: list[dict[str, Any]] = field(default_factory=list)
     """Public ratings. Tournament results never reach this, or it would give them away."""
@@ -312,7 +328,7 @@ class Arena:
             return None if self.host.problem else "the match machine reports no leftover lock"
         if kind not in STAGES:
             return None
-        if any(j.kind in STAGES for j in pending):
+        if any(j.kind in (*STAGES, "ruling") for j in pending):
             return "another tournament step is queued"
         if kind in steps and kind != "checkpoint" and not (kind == "bracket" and self.stale()):
             return "already done"
@@ -321,7 +337,9 @@ class Arena:
         reasons = {
             "checkpoint": "submissions are closed" if self.state.closed else None,
             "round_one": None if "lock" in steps else "lock submissions first",
-            "bracket": None if "round_one" in steps else "play round one first",
+            "bracket": self._open_refusal("round_one")
+            if "round_one" in steps
+            else "play round one first",
         }
         if (reason := reasons.get(kind)) is not None:
             return reason
@@ -370,11 +388,66 @@ class Arena:
         job = self.job(job_id)
         if job.state != "failed":
             raise ArenaError(409, f"this job is {job.state}")
-        if job.kind in STAGES and (reason := self.refusal(job.kind)) is not None:
+        reason = self.refusal(job.kind) if job.kind in STAGES else None
+        if job.match is not None:
+            reason = self.ruling_refusal(job.match)
+        if reason is not None:
             raise ArenaError(409, reason)
         job.state, job.error, job.done, job.finished = "waiting", "", 0, None
         self.save(f"team:{job.team}")
         return job
+
+    # ------------------------------------------------------------ rulings
+
+    def _is_open(self, match: JSON) -> bool:
+        """Whether an organiser must still decide about a tournament match."""
+        return not match.get("replay") and match["id"] not in self.state.settled
+
+    def _undecided(self, kind: str) -> list[JSON]:
+        run = self.latest(kind)
+        return [m for m in run["matches"] if self._is_open(m)] if run else []
+
+    def _open_refusal(self, kind: str) -> str | None:
+        """Nothing may build on, or show, a win that an organiser has not confirmed."""
+        if not (count := len(self._undecided(kind))):
+            return None
+        return f"first decide about {count} {'match' if count == 1 else 'matches'} not finished"
+
+    def ruling_refusal(self, match_id: str) -> str | None:
+        """Why an organiser cannot decide about a match now, or ``None`` if they can."""
+        if all(match["id"] != match_id for k in _DECIDED for match in self._undecided(k)):
+            return "there is nothing to decide about this match"
+        pending = [j for j in self.state.jobs if j.state in ("waiting", "running")]
+        if any(j.match == match_id for j in pending):
+            return "being settled now"
+        if any(j.kind in STAGES for j in pending):
+            return "another tournament step is queued"
+        return None
+
+    def rule(self, match_id: str, verdict: Verdict) -> None:
+        """Settle a tournament match that did not finish.
+
+        ``win`` confirms the win of the only bot that started. ``again`` plays the match once
+        more. ``nobody`` gives no points; in the bracket the series then goes on.
+        """
+        _, match = self.find(match_id)
+        if (reason := self.ruling_refusal(match_id)) is not None:
+            raise ArenaError(409, reason)
+        awarded = match.get("awarded") is not None
+        if verdict == "win" and not awarded:
+            raise ArenaError(409, "neither bot can be given this win")
+        if verdict == "win" or (verdict == "nobody" and not awarded):
+            self.state.settled.append(match_id)  # it already counts as this
+        else:
+            self._queue("ruling", match=match_id, verdict=verdict)
+        self.save()
+
+    def ruling_details(self, job: Job) -> JSON:
+        """How the match machine finds the match of a ruling."""
+        if job.match is None:
+            return {}
+        run, match = self.find(job.match)
+        return {"step": run["kind"], "seed": match["seed"]}
 
     # ------------------------------------------------------------ match machine
 
@@ -440,7 +513,11 @@ class Arena:
         if job.kind == "submit":
             self._finish_submit(job, result)
         elif job.kind in ("practice", "checkpoint", "round_one", "bracket"):
-            self._finish_run(job, result)
+            self._finish_run(job, job.kind, result)
+        elif job.match is not None:
+            self._finish_run(job, self.find(job.match)[0]["kind"], result)
+            if job.verdict == "nobody":
+                self.state.settled.append(job.match)
         if job.kind in STAGES and job.kind not in self.state.steps:
             self.state.steps.append(job.kind)
         job.state = "done"
@@ -462,21 +539,19 @@ class Arena:
                 older.state = "cancelled"
         self._queue("practice", team=job.team, upload=upload.id)
 
-    def _finish_run(self, job: Job, result: dict[str, Any]) -> None:
-        # Random IDs: counting them must not reveal how many games a series took. A bracket
-        # that is played again after a disqualification keeps the games that still stand.
-        before = self.latest("bracket") if job.kind == "bracket" else None
-        known = (
-            {m["replay"]: m["id"] for m in before["matches"] if m.get("replay")} if before else {}
-        )
+    def _finish_run(self, job: Job, kind: str, result: dict[str, Any]) -> None:
+        # Random IDs: counting them must not reveal how many games a series took. A round that
+        # changes after a ruling or a disqualification keeps the games that still stand.
+        before = self.latest(kind) if kind in _DECIDED else None
+        known = {_origin(m): m["id"] for m in before["matches"]} if before else {}
         matches = [
-            {**m, "id": known.get(m.get("replay")) or secrets.token_urlsafe(9)}
+            {**m, "id": known.get(_origin(m)) or secrets.token_urlsafe(9)}
             for m in result["matches"]
         ]
         seen = {s.match["id"] for s in self._steps()[: self.state.revealed] if s.match}
         run = {
             "job": job.id,
-            "kind": job.kind,
+            "kind": kind,
             "label": job.label,
             "team": job.team,
             "upload": job.upload,
@@ -487,9 +562,9 @@ class Arena:
         }
         write_json(self.root / "runs" / f"{job.id}.json", run)
         self._add_run(run)
-        if job.kind in ("practice", "checkpoint"):
+        if kind in ("practice", "checkpoint"):
             self.state.elo = result["ratings"]
-        if before is not None:
+        if before is not None and kind == "bracket":
             self._rewind(seen)
 
     def _rewind(self, seen: Set[str]) -> None:
@@ -500,7 +575,8 @@ class Arena:
             self.state.revealed = draw + 1
             for step in every[draw + 1 :]:
                 if step.match is None or (
-                    step.match["id"] not in seen and self.playable(step.match)
+                    step.match["id"] not in seen
+                    and (self.playable(step.match) or self._is_open(step.match))
                 ):
                     break
                 self.state.revealed += 1
@@ -539,7 +615,8 @@ class Arena:
         """What has not been shown yet, in order, starting with something that can be."""
         coming = self._steps()[self.state.revealed :]
         while coming and coming[0].match is not None and not self.playable(coming[0].match):
-            if coming[0].round != ROUND_ONE and self.stale():
+            stale = coming[0].round != ROUND_ONE and self.stale()
+            if stale or self._is_open(coming[0].match):
                 break
             coming = coming[1:]
         return coming
@@ -599,7 +676,7 @@ class Arena:
             return "everything is revealed"
         if coming[0].round != ROUND_ONE and self.stale():
             return "a disqualified team is in the bracket: play the bracket again first"
-        return None
+        return self._open_refusal("round_one" if coming[0].round == ROUND_ONE else "bracket")
 
     def released(self) -> tuple[str, ...]:
         """Tournament and stage matches that anyone may watch, in the order they were shown."""
@@ -644,10 +721,10 @@ class Arena:
     def matches(self, viewer: Viewer) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Every match ``viewer`` may see, with its run, oldest run first."""
         released = set(self.released())
-        bracket = self.latest("bracket")
+        newest = {kind: self.latest(kind) for kind in _DECIDED}
         for run in self.runs.values():
-            if run["kind"] == "bracket" and run is not bracket:
-                continue  # played again since
+            if run["kind"] in newest and run is not newest[run["kind"]]:
+                continue  # changed since
             for match in run["matches"]:
                 if self._may_watch(viewer, run, match, released):
                     yield run, match
@@ -744,13 +821,16 @@ class Arena:
 
     def admin_matches(self) -> list[dict[str, Any]]:
         """Every match, unrevealed ones included, with both bots' health."""
-        return [
+        return [self._admin_match(run, match) for run, match in self.matches(Viewer("admin"))]
+
+    @staticmethod
+    def _admin_match(run: JSON, match: JSON) -> JSON:
+        return (
             match_view(match, None)
             | {"kind": run["kind"], "label": run["label"], "job": run["job"]}
             | {"series": match.get("series"), "stats": match.get("stats")}
             | {"failures": match.get("failures", [])}
-            for run, match in self.matches(Viewer("admin"))
-        ]
+        )
 
     def _seconds_left(self) -> int | None:
         """A guess for the running job from its matches so far."""
@@ -772,6 +852,13 @@ class Arena:
             "controls": {kind: self.refusal(kind) for kind in ADMIN_KINDS},
             "steps": self.state.steps,
             "reveal": self.reveal_page(),
+            "undecided": [
+                self._admin_match(run, match) | {"refusal": self.ruling_refusal(match["id"])}
+                for run in map(self.latest, _DECIDED)
+                if run is not None
+                for match in run["matches"]
+                if self._is_open(match)
+            ],
             "submissions_closed": self.state.closed,
             "host": {
                 "connected": self.host.connected,
@@ -790,6 +877,11 @@ def _plain(text: object) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())[:500]
 
 
+def _origin(match: JSON) -> Any:
+    """What stays the same when the match machine reports a match again."""
+    return match.get("replay") or match.get("seed")
+
+
 def match_view(match: dict[str, Any], team: str | None) -> dict[str, Any]:
     """A match for display, with bot health only for ``team``'s own bot."""
     view: dict[str, Any] = {
@@ -798,6 +890,7 @@ def match_view(match: dict[str, Any], team: str | None) -> dict[str, Any]:
         "B": match["B"],
         "weapons": match.get("weapons"),
         "result": match.get("result"),
+        "awarded": match.get("awarded"),
         "has_replay": bool(match.get("replay")),
     }
     if team is not None:

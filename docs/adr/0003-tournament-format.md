@@ -22,6 +22,11 @@ There are no seeds. All teams start equal.
 
 - **Level on points in round 1:** more health left at the end of all matches together ranks
   higher. A bot that forfeits keeps none. After that, the practice rating decides.
+- **A bot that does not start** (or cannot start again after a crash) loses the match, and its
+  opponent keeps full health. This never happens by itself: an organiser first confirms the win,
+  has the match played again, or gives neither team points. Until every unfinished match of a
+  round is decided, the next round cannot be played and the round cannot be shown. The same goes
+  for a match that broke off for another reason, which counts for nobody unless it is played again.
 - **Tied or aborted bracket games** are played again, up to 3 extra games per series. If the
   series is still level, the better round 1 result goes through.
 - **Disqualified teams:** before the bracket is played, the next team moves up. Afterwards the

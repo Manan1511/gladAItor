@@ -75,6 +75,16 @@ body:has(.admin) {
   border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
 }
+/* More text and buttons than the other lists: beside each other only if there is room. */
+.roman.admin .admin-decisions li {
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+}
+.roman .admin-decisions :is(h3, p) {
+  margin: 0 0 0.3rem;
+}
+.roman .admin-decisions small {
+  display: block;
+}
 .roman .admin-steps .button-with-reason {
   width: 13rem;
 }

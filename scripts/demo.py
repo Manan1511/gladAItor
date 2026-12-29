@@ -2,6 +2,7 @@
 
     uv run python scripts/demo.py               # uploads open, one checkpoint played
     uv run python scripts/demo.py --reveal 0    # everything is played, nothing is shown yet
+    uv run python scripts/demo.py --no-show     # round one is played, but a bot did not start
     uv run python scripts/demo.py --reveal 24   # round one has been shown: next is the draw
 
 It prints the sign-ins. Everything lives in a temporary folder and is gone when it stops.
@@ -123,7 +124,18 @@ class Demo:
         games.append({"A": team, "B": others[0], "result": None, "failures": [failure]})
         self.run(games)
 
-    def round_robin(self, kind: str) -> list[str]:
+    def no_show(self, game: JSON) -> JSON:
+        """The same match, had the second bot not started."""
+        failure = {"side": "B", "phase": "startup", "kind": "WorkerExitedError", "turn": None}
+        return {k: game[k] for k in "AB"} | {
+            "result": None,
+            "seed": self.random.getrandbits(32),
+            "awarded": "A",
+            "health_left": (100, 0),
+            "failures": [failure | {"message": "the bot stopped before it was ready"}],
+        }
+
+    def round_robin(self, kind: str, *, no_shows: int = 0) -> list[str]:
         teams = sorted({u.team for u in self.arena.state.uploads.values() if u.version})
         self.arena.request(kind)
         pairs = list(combinations(range(len(teams)), 2)) * 2
@@ -131,11 +143,13 @@ class Demo:
             pairs = draw_pairings(len(teams), 6, seed=5)
         games = [self.game(teams[a], teams[b]) for a, b in pairs]
         games[1] = self.tied(games[1]["A"], games[1]["B"])
+        games[2 : 2 + no_shows] = map(self.no_show, games[2 : 2 + no_shows])
         counts = ("health", "wins", "losses", "draws", "failed", "double_forfeits")
         rows = {t: {"team": t, "points": 0.0} | dict.fromkeys(counts, 0) for t in teams}
         for game in games:
-            left = health_left(MatchResult.from_json(game["result"]))
-            winner = game["result"]["winner"]
+            result = game["result"]
+            left = health_left(MatchResult.from_json(result)) if result else game["health_left"]
+            winner = result["winner"] if result else game["awarded"]
             for side, health in zip("AB", left, strict=True):
                 row = rows[game[side]]
                 row["draws" if winner is None else "wins" if winner == side else "losses"] += 1
@@ -171,7 +185,7 @@ class Demo:
             left = winners
         self.run(games, bracket={"champion": left[0], "series": series})
 
-    def fill(self, reveal: int | None) -> None:
+    def fill(self, reveal: int | None, *, no_shows: int = 0) -> None:
         """Play the whole event, or stop in the middle of the hackathon."""
         for team in TEAMS:
             self.arena.create_team(team)
@@ -187,12 +201,15 @@ class Demo:
             reason="main.py must define LOADOUT and act(observation): "
             "NameError: name 'numpyy' is not defined",
         )
-        if reveal is not None:
+        if reveal is not None or no_shows:
             self.submit("Late-Comers", 1)
             self.arena.request("lock")
             self.run()
-            self.bracket(self.round_robin("round_one"))
-            self.arena.state.revealed = reveal
+            ranking = self.round_robin("round_one", no_shows=no_shows)
+            if no_shows:
+                return  # the bracket waits for the organisers
+            self.bracket(ranking)
+            self.arena.state.revealed = reveal or 0
             return
         for team, version in (("Maximus", 2), ("Spartacus", 2)):
             self.submit(team, version)
@@ -206,6 +223,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--reveal", type=int, metavar="STEP", help="finish the event first")
+    parser.add_argument("--no-show", action="store_true", help="a bot missed two matches")
     parser.add_argument("--web", type=Path, help="also serve the built site, usually web/dist")
     parser.add_argument("--host-offline", action="store_true", help="the match machine is away")
     args = parser.parse_args()
@@ -221,7 +239,7 @@ def main() -> None:
         app = create_app(settings)
         arena: Arena = app.state.arena
         demo = Demo(arena)
-        demo.fill(args.reveal)
+        demo.fill(args.reveal, no_shows=2 if args.no_show else 0)
         arena.host.seen = None if args.host_offline else math.inf
         print(f"\nOrganisers: {PASSWORD}\n\n{'Team':42}Join code")
         for team in arena.state.teams.values():

@@ -127,6 +127,7 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
         ("POST", "/api/admin/teams"),
         ("POST", "/api/admin/teams/red/code"),
         ("POST", "/api/admin/teams/red/disqualify"),
+        ("POST", "/api/admin/matches/x/ruling"),
         ("POST", "/api/admin/jobs"),
         ("POST", "/api/admin/jobs/x/retry"),
         ("DELETE", "/api/admin/jobs/x"),
@@ -446,6 +447,16 @@ DRAW = 5
 """The step before the bracket: all of round one has been shown."""
 
 
+def confirm(site):
+    """Decide about every match that did not finish: it counts for nobody."""
+    for match in site.admin.get("/api/admin").json()["undecided"]:
+        assert rule(site, match["id"], "nobody").is_success
+
+
+def rule(site, match, verdict):
+    return site.admin.post(f"/api/admin/matches/{match}/ruling", json={"verdict": verdict})
+
+
 def play_bracket(site, played, summary):
     """Report a bracket. Games in it before keep their replay names."""
     job = site.next_job()
@@ -454,7 +465,7 @@ def play_bracket(site, played, summary):
         {"A": a, "B": b, "series": s, "result": {"winner": w}, "replay": f"{s}{a}{b}{w}.json.gz"}
         for s, a, b, w in played
     ]
-    aborted = {"A": "two", "B": "three", "series": "semi-2", "result": None}
+    aborted = {"A": "two", "B": "three", "series": "semi-2", "result": None, "seed": 9}
     matches.insert(2, aborted)
     site.finish(job, {"matches": matches, "bracket": summary})
     return job
@@ -476,6 +487,7 @@ def finished_event(site):
     matches[2] = {"A": "five", "B": "one", "result": None}  # aborted
     standings = table("three", "one", "four", "five", "two")
     site.finish(site.next_job(), {"matches": matches, "standings": standings, "ratings": []})
+    confirm(site)
     site.control("bracket")
     summary = {
         "champion": "one",
@@ -486,6 +498,7 @@ def finished_event(site):
         ],
     }
     play_bracket(site, BRACKET, summary)
+    confirm(site)
 
 
 def bracket_of(site):
@@ -631,6 +644,113 @@ def test_after_a_disqualification_the_bracket_is_played_again(site):
     assert len(listed) == 4
     assert site.arena.reveal_page()["next"] == "one against two"
     assert site.control("bracket").status_code == 409
+
+
+def no_show_round(site):
+    """Round one of three teams, in which 'two' did not start against 'one'."""
+    for name in FIVE[:3]:
+        site.upload(site.team(name), name)
+        site.run_submit()
+    site.control("lock")
+    site.finish(site.next_job())
+    site.control("round_one")
+    failure = {"phase": "startup", "kind": "WorkerExitedError", "side": "B", "message": "boom"}
+    lost = {"A": "one", "B": "two", "result": None, "seed": 1, "failures": [failure]}
+    win = {"result": {"winner": "A"}, "health_left": (30, 0)}
+    matches = [
+        {"A": "one", "B": "three", "seed": 0, "replay": "r0.json.gz", **win},
+        lost | {"awarded": "A", "health_left": (100, 0)},
+        {"A": "three", "B": "two", "seed": 2, "replay": "r2.json.gz", **win},
+    ]
+    report = {"matches": matches, "standings": table("one", "three", "two"), "ratings": []}
+    site.finish(site.next_job(), report)
+    return report
+
+
+def undecided(site):
+    return site.admin.get("/api/admin").json()["undecided"]
+
+
+def test_a_win_by_no_show_waits_for_an_organiser(site):
+    no_show_round(site)
+    [match] = undecided(site)
+    assert (match["A"], match["B"], match["awarded"], match["refusal"]) == ("one", "two", "A", None)
+    assert match["failures"][0]["message"] == "boom"
+    page = site.admin.get("/api/admin").json()
+    assert "first decide" in page["controls"]["bracket"]
+    assert "first decide" in page["reveal"]["refusal"]
+    assert site.control("bracket").status_code == 409
+    assert site.order("reveal", step=1).status_code == 409
+
+    assert rule(site, "unknown", "win").status_code == 404
+    finished = site.arena.latest("round_one")["matches"][0]["id"]
+    assert rule(site, finished, "again").status_code == 409
+    assert rule(site, match["id"], "lose").status_code == 422
+    assert rule(site, match["id"], "win").is_success
+    assert rule(site, match["id"], "nobody").status_code == 409  # decided
+    assert site.next_job() is None  # nothing to play
+    site.start()  # it is remembered
+    page = site.admin.get("/api/admin").json()
+    assert page["undecided"] == [] and page["controls"]["bracket"] is None
+    assert page["reveal"]["refusal"] is None
+    site.arena.state.revealed = 3
+    rows = site.public.get("/api/standings").json()["round_one"]["standings"]
+    assert [(r["team"], r["points"], r["health"]) for r in rows] == [
+        ("one", 2, 130),
+        ("three", 1, 30),
+        ("two", 0, 0),
+    ]
+
+
+def test_an_organiser_can_have_a_no_show_played_again(site):
+    report = no_show_round(site)
+    ids = [m["id"] for m in site.arena.latest("round_one")["matches"]]
+    assert rule(site, ids[1], "again").is_success
+    [match] = undecided(site)
+    assert match["refusal"] == "being settled now"
+    assert rule(site, ids[1], "win").status_code == 409
+    assert "another tournament step" in site.admin.get("/api/admin").json()["controls"]["bracket"]
+    job = site.next_job()
+    assert (job["kind"], job["step"], job["seed"]) == ("ruling", "round_one", 1)
+    assert job["verdict"] == "again"
+
+    again = report["matches"][1] | {"seed": 7}  # it did not start this time either
+    site.finish(job, report | {"matches": [report["matches"][0], again, report["matches"][2]]})
+    now = [m["id"] for m in site.arena.latest("round_one")["matches"]]
+    assert (now[0], now[2]) == (ids[0], ids[2]) and now[1] != ids[1]
+    listed = [m["id"] for m in site.admin.get("/api/admin/matches").json()]
+    assert listed == now
+    assert [m["id"] for m in undecided(site)] == [now[1]]
+
+    assert rule(site, now[1], "nobody").is_success
+    job = site.next_job()
+    assert (job["seed"], job["verdict"]) == (7, "nobody")
+    site.finish(job, ok=False, error="broken")
+    assert [m["refusal"] for m in undecided(site)] == [None]  # it can be decided anew
+    assert site.admin.post(f"/api/admin/jobs/{job['id']}/retry").is_success
+    settled = {k: v for k, v in again.items() if k not in ("awarded", "health_left")}
+    assert site.next_job()["id"] == job["id"]
+    site.finish(job, report | {"matches": [report["matches"][0], settled, report["matches"][2]]})
+    assert undecided(site) == []
+    site.arena.state.revealed = 3
+    rows = site.public.get("/api/standings").json()["round_one"]["standings"]
+    assert {r["team"]: (r["points"], r["failed"]) for r in rows} == {
+        "one": (1, 1),
+        "three": (1, 0),
+        "two": (0, 1),
+    }
+
+
+def test_the_bracket_is_not_shown_while_one_of_its_matches_is_undecided(site):
+    finished_event(site)
+    site.arena.state.settled.clear()
+    site.arena.state.settled += [m["id"] for m in site.arena.latest("round_one")["matches"]]
+    assert site.arena.reveal_refusal() is None  # round one can go on
+    site.arena.state.revealed = DRAW
+    assert "first decide about 1 match" in site.arena.reveal_refusal()
+    site.arena.state.revealed = DRAW + 3
+    site.arena.settle()  # must not count the undecided one as shown
+    assert site.arena.state.revealed == DRAW + 3
 
 
 def test_a_match_page_shows_bot_health_only_to_its_own_team(site):

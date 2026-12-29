@@ -24,6 +24,7 @@ BOT_FAULTS: Final = frozenset(
     {"archive_limit", "invalid_archive", "missing_main", "invalid_bot", "validation_timeout"}
 )
 """Rejections that are about the ZIP. Any other code means this machine has a problem."""
+_COPIED: Final = ("A", "B", "series", "seed", "awarded", "health_left", "failures")
 
 
 @dataclass
@@ -79,6 +80,11 @@ async def perform(  # noqa: PLR0911 - one return per job kind
         return await _round_one(event, job["exclude"], work)
     if kind == "bracket":
         return await _bracket(event, job["exclude"], work)
+    if kind == "ruling":
+        await event.rule(job["step"], job["seed"], job["verdict"])
+        if job["step"] == "round_one":
+            return _round_robin(root / "round-one")
+        return _bracket_outcome(event)
     raise EventError(f"this match machine cannot do {kind!r}: update it")
 
 
@@ -156,7 +162,13 @@ async def _bracket(event: Event, exclude: list[str], work: Work) -> Outcome:
     winners = set() if bracket is None else {s["winner"] for s in bracket["series"]}
     if bracket is None or winners & set(exclude):
         work.folder = event.root / f"bracket-{number}"
-        bracket = await event.bracket(exclude)
+        await event.bracket(exclude)
+    return _bracket_outcome(event)
+
+
+def _bracket_outcome(event: Event) -> Outcome:
+    bracket = event.state.bracket
+    assert bracket is not None
     summary = {
         "champion": bracket["champion"],
         "series": [{k: v for k, v in s.items() if k != "games"} for s in bracket["series"]],
@@ -182,12 +194,10 @@ def _round_robin(folder: Path) -> Outcome:
 def _outcome(folder: Path, games: Iterable[JSON], **extra: Any) -> Outcome:
     matches, replays = [], {}
     for game in games:
-        match: JSON = {k: game[k] for k in ("A", "B", "series") if k in game}
+        match: JSON = {k: game[k] for k in _COPIED if k in game}
         match["result"] = game.get("result")
         if match["result"]:
             match["health_left"] = health_left(MatchResult.from_json(match["result"]))
-        if failures := game.get("failures"):
-            match["failures"] = failures
         if replay := game.get("replay"):
             path = folder / replay
             name = replay.replace("/", ".")

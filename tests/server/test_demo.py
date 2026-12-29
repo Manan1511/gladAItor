@@ -48,6 +48,18 @@ def test_a_finished_event_can_be_shown_at_any_step(arena):
     assert any(m["result"]["reason"] == "tie" for m in semi["games"])
 
 
+def test_the_demo_can_wait_for_a_decision(arena):
+    DEMO["Demo"](arena).fill(None, no_shows=2)
+    waiting = arena.admin_page()["undecided"]
+    assert [m["awarded"] for m in waiting] == ["A", "A"]
+    for match in waiting:
+        arena.rule(match["id"], "win")
+    assert arena.refusal("bracket") is None
+    arena.state.revealed = 24
+    public = arena.standings_page()["round_one"]["standings"]
+    assert public == arena.latest("round_one")["standings"]
+
+
 def test_the_demo_table_is_the_one_the_public_gets(arena):
     """The server counts shown matches itself: the match machine's table must agree."""
     DEMO["Demo"](arena).fill(24)

@@ -97,6 +97,9 @@ for `/match?id=...`.
 The page always says "best of 3", never "game 2 of 2": the count would give away the winner.
 A tied game counts for nobody and is played again, so a series can show more than three games.
 
+A match can count without a fight: `awarded` in `Match` is the side that won because the other bot
+did not start (`result` is then null and there is no replay). `outcome()` puts it into words.
+
 **Reveal order:** every round-one match, the draw, then every bracket game, series by series.
 
 ### 3. Stage: built and used by A

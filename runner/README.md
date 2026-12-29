@@ -191,6 +191,11 @@ series is disqualified afterwards, run `bracket --without TEAM` again: its oppon
 and only the series that change are played, into `bracket-2/`. The format and its reasons are in
 [ADR 0003](../docs/adr/0003-tournament-format.md).
 
+If only one bot does not start in `round-one` or `bracket`, the match has `failures` and the
+opponent is `awarded` the win. This is provisional. The web app asks an organiser before it
+counts; without the web app, look for `awarded` in the results. `Event.rule` plays such a match
+again or takes the win away, and in the bracket plays only the games that this changes.
+
 The defaults use Docker and the competition clock. `init --backend local --development`
 runs trusted folders without containers for rehearsals. Standings rank by points (a win is
 1, a draw is ½), then health left in all matches together, then Elo, then name. Elo starts at 1500 with K = 24, and a

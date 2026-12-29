@@ -12,6 +12,7 @@ import type {
   Standings,
   Team,
   TeamPage,
+  Verdict,
 } from "./types";
 
 /** A refused request. `message` is safe to show. `status` is 0 if there was no answer. */
@@ -85,6 +86,8 @@ export const api = {
 
   admin: () => ask<AdminPage>("GET", "/api/admin"),
   adminMatches: () => ask<AdminMatch[]>("GET", "/api/admin/matches"),
+  rule: (match: string, verdict: Verdict) =>
+    ask<{ ok: true }>("POST", `/api/admin/matches/${part(match)}/ruling`, { verdict }),
   createTeam: (name: string) => ask<Team>("POST", "/api/admin/teams", { name }),
   resetCode: (name: string) => ask<Team>("POST", `/api/admin/teams/${part(name)}/code`),
   disqualify: (name: string, disqualified: boolean) =>

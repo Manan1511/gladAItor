@@ -18,7 +18,7 @@ from gladaitor_host.__main__ import check_server, open_event
 from gladaitor_host.agent import Agent, AgentStoppedError
 from gladaitor_host.work import describe
 from gladaitor_runner.event import Event, EventConfig, EventError
-from gladaitor_runner.match import Failure, MatchError
+from gladaitor_runner.match import Failure, MatchError, run_match
 from gladaitor_server.app import create_app
 from gladaitor_server.settings import Settings
 
@@ -168,6 +168,59 @@ def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
     assert all(champion not in (m["A"], m["B"]) for m in again["matches"])
     for match in again["matches"]:
         assert (setup.arena.root / "replays" / again["job"] / match["replay"]).exists()
+
+
+def test_a_no_show_is_settled_through_the_server(tmp_path, monkeypatch):
+    setup = Setup(tmp_path)
+    real, broken = run_match, {"red"}
+
+    async def flaky(a, b, **options):
+        for side, bot in (("A", a), ("B", b)):
+            if Path(bot).parent.name in broken:
+                raise MatchError([Failure("startup", "WorkerExitedError", "gone", side)])
+        return await real(a, b, **options)
+
+    def open_matches():
+        return setup.arena.admin_page()["undecided"]
+
+    async def scenario():
+        for name, bot in TEAMS.items():
+            setup.enter(name, bot)
+        await setup.work()
+        monkeypatch.setattr("gladaitor_runner.tournament.run_match", flaky)
+        monkeypatch.setattr("gladaitor_runner.event.run_match", flaky)
+        for kind in ("lock", "round_one"):
+            setup.arena.request(kind)
+            await setup.work()
+        assert [m[m["awarded"]] != "red" for m in open_matches()] == [True] * 3
+        setup.arena.rule(open_matches()[0]["id"], "win")
+        setup.arena.rule(open_matches()[0]["id"], "nobody")
+        await setup.work()
+        broken.clear()
+        setup.arena.rule(open_matches()[0]["id"], "again")
+        await setup.work()
+        assert open_matches() == []
+        broken.add("red")
+        setup.arena.request("bracket")
+        await setup.work()
+        broken.clear()
+        while open_matches():
+            setup.arena.rule(open_matches()[0]["id"], "again")
+            await setup.work()
+
+    asyncio.run(scenario())
+    assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
+    first, bracket = setup.arena.latest("round_one"), setup.arena.latest("bracket")
+    assert [bool(m.get("replay")) for m in first["matches"]].count(False) == 2
+    for run in (first, bracket):
+        for match in run["matches"]:
+            if match.get("replay"):
+                assert (setup.arena.root / "replays" / run["job"] / match["replay"]).exists()
+    setup.arena.state.revealed = 6
+    shown = setup.arena.standings_page()["round_one"]["standings"]
+    assert [{k: row[k] for k in sorted(row)} for row in shown] == [
+        {k: row[k] for k in sorted(row)} for row in first["standings"]
+    ]
 
 
 @pytest.mark.skipif(not DOCKER, reason="requires Docker and the built worker image")
