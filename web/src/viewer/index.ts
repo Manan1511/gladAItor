@@ -2,10 +2,10 @@ import { compileTimeline } from "./replay/timeline";
 import { validateFile } from "./replay/validate";
 import type { Complete } from "./replay/types";
 import { createArena } from "./render/arena";
+import { Playback } from "./player/playback";
 import "./arena.css";
 
-/** How long one turn lasts at 1x speed. The server uses the same number to keep screens in step. */
-export const BEAT_MS = 600;
+export { BEAT_MS } from "./player/playback";
 
 export type Side = "A" | "B";
 
@@ -77,11 +77,20 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
   scrub.type = "range";
   scrub.min = "0";
   scrub.ariaLabel = "Replay turn";
+  const pace = document.createElement("select");
+  pace.ariaLabel = "Playback speed";
+  function addSpeed(value: number) {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = String(value) + "×";
+    pace.append(option);
+  }
+  for (const value of [0.25, 0.5, 1, 2, 4]) addSpeed(value);
+  pace.value = "1";
   let timeline: ReturnType<typeof compileTimeline> | undefined;
   let draw: Awaited<ReturnType<typeof createArena>> | undefined;
   let generation = 0;
-  root.append(title, bar);
-  if (options.mode === "full") bar.append(toggle, scrub);
+  if (options.mode === "full") bar.append(toggle, scrub, pace);
   bar.append(counter);
   el.append(root);
 
@@ -89,128 +98,94 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     turn: new Set<(info: TurnInfo) => void>(),
     end: new Set<(info: TurnInfo) => void>(),
   };
-  let turn = 0;
-  let turns = 0;
-  let loaded = 0;
-  /** It is playing, but the next turn has not arrived. */
-  let waiting = false;
-  let speed = 1;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const emit = (event: "turn" | "end") => {
-    for (const listener of listeners[event]) listener({ turn, turns });
-  };
-  const show = () => {
-    const scene = timeline?.scenes[turn];
-    if (scene) draw?.(scene);
-    scrub.max = String(loaded);
-    scrub.value = String(turn);
-    counter.textContent = `Turn ${turn} of ${turns}`;
-  };
-  const pause = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    waiting = false;
-    toggle.textContent = "Play";
-  };
-  const next = () => {
-    waiting = turn >= loaded;
-    if (waiting) {
-      timer = undefined;
-      return;
-    }
-    timer = setTimeout(() => {
-      turn += 1;
-      show();
-      emit("turn");
-      if (turn < turns) {
-        next();
-      } else if (options.mode === "thumbnail") {
-        turn = 0;
-        show();
-        next();
-      } else {
-        pause();
-        emit("end");
-      }
-    }, BEAT_MS / speed);
-  };
-  const play = () => {
-    if (timer !== undefined || waiting || turn >= turns) return;
-    toggle.textContent = "Pause";
-    next();
-  };
+  let shown = -1;
+  const playback = new Playback(
+    {
+      paint(turn, elapsed) {
+        const scene = timeline?.scenes[turn];
+        if (!scene || !timeline) return;
+        draw?.(scene, timeline.scenes[turn + 1], elapsed);
+        if (shown !== turn) {
+          shown = turn;
+          scrub.value = String(turn);
+          counter.textContent = `Turn ${turn} of ${timeline.total}`;
+        }
+      },
+      playing(value) {
+        toggle.textContent = value ? "Pause" : "Play";
+      },
+      emit(event, turn, turns) {
+        for (const listener of listeners[event]) listener({ turn, turns });
+      },
+    },
+    options.mode === "thumbnail",
+  );
   toggle.onclick = () => {
-    if (timer === undefined && !waiting) {
-      if (turn === turns) viewer.seek(0);
-      play();
-    } else pause();
+    playback.toggle();
+  };
+  pace.onchange = () => {
+    playback.setSpeed(Number(pace.value));
+  };
+  scrub.oninput = () => {
+    playback.seek(scrub.valueAsNumber);
   };
 
-  const viewer: Viewer = {
+  return {
     async load(replay, names = { A: "A", B: "B" }) {
-      pause();
+      playback.pause();
       const ticket = ++generation;
       const compiled = compileTimeline(replay);
       const canvas = document.createElement("canvas");
       canvas.ariaLabel = "Replay arena";
-      const render = await createArena(canvas, compiled.replay);
+      const reduced =
+        options.reduceMotion ?? window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const render = await createArena(canvas, compiled.replay, reduced);
       if (ticket !== generation) return;
-      pause();
       root.replaceChildren(title, canvas, bar);
       timeline = compiled;
       draw = render;
       root.hidden = false;
-      turn = 0;
-      loaded = compiled.scenes.length - 1;
-      turns = compiled.total;
+      shown = -1;
+      scrub.max = String(compiled.scenes.length - 1);
       const side = (s: Side) => {
         const { weapon, shield } = replay.loadouts[s];
         return `${names[s]} (${[weapon, shield].filter(Boolean).join(" + ")})`;
       };
       title.textContent = `${side("A")} against ${side("B")}`;
-      show();
-      if (options.mode === "thumbnail") play();
+      playback.load(compiled.total, compiled.scenes.length - 1);
     },
     append(more) {
       if (!timeline) throw new Error("Load a replay before appending turns");
       timeline.append(more);
-      loaded = timeline.scenes.length - 1;
-      scrub.max = String(loaded);
-      if (waiting) next();
+      scrub.max = String(timeline.scenes.length - 1);
+      playback.append(timeline.scenes.length - 1);
     },
-    play,
-    pause,
+    play() {
+      playback.play();
+    },
+    pause() {
+      playback.pause();
+    },
     seek(to) {
-      if (Number.isNaN(to)) return;
-      const playing = timer !== undefined || waiting;
-      pause();
-      turn = Math.min(Math.max(Math.trunc(to), 0), loaded);
-      show();
-      emit("turn");
-      if (playing) play();
+      playback.seek(to);
     },
     setSpeed(to) {
-      if (!Number.isFinite(to) || !(to > 0)) throw new RangeError("speed must be above zero");
-      speed = to;
-      if (timer === undefined) return;
-      pause();
-      play();
+      playback.setSpeed(to);
+      if (options.mode === "full") {
+        if (!Array.from(pace.options).some((o) => o.value === String(to))) addSpeed(to);
+        pace.value = String(to);
+      }
     },
     on(event, listener) {
       listeners[event].add(listener);
       return () => listeners[event].delete(listener);
     },
     destroy() {
-      pause();
+      playback.pause();
       generation++;
       listeners.turn.clear();
       listeners.end.clear();
       root.remove();
     },
   };
-  scrub.oninput = () => {
-    viewer.seek(scrub.valueAsNumber);
-  };
-  return viewer;
 }

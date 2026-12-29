@@ -1,3 +1,4 @@
+import { planMotion, restingPose, sampleMotion, type Pose } from "./motion";
 import geometry from "../../../art/geometry.json";
 import { clip, drawGladiator, loadGladiator } from "../sprites";
 import type { Scene } from "../replay/timeline";
@@ -40,7 +41,7 @@ function context(canvas: HTMLCanvasElement) {
 function title(word: string) {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
-export async function createArena(canvas: HTMLCanvasElement, start: Start) {
+export async function createArena(canvas: HTMLCanvasElement, start: Start, reduced = false) {
   const image = new Image();
   image.src = "/atlas/arena.png";
   const size = start.rules.board_size;
@@ -63,18 +64,74 @@ export async function createArena(canvas: HTMLCanvasElement, start: Start) {
   }
   board.stroke();
   const ctx = context(canvas);
-  return (scene: Scene) => {
+  const feet = ([x, y]: Point) => project((x + 0.5) / size, (y + 0.72) / size);
+  function draw(pose: Pose) {
+    const [x, y] = feet(pose.pos).map(Math.round) as Point;
+    const sprite = sprites[pose.side];
+    const clipInfo = clip(sprite.layout, pose.animation);
+    ctx.fillStyle = "#401b0e55";
+    ctx.fillRect(x - 12, y - 1, 24, 3);
+    if (pose.trail) {
+      ctx.globalAlpha = 0.28;
+      drawGladiator(ctx, sprite, pose.facing, clipInfo.row, pose.frame, ...feet(pose.trail));
+      ctx.globalAlpha = 1;
+    }
+    drawGladiator(ctx, sprite, pose.facing, clipInfo.row, clipInfo.start + pose.frame, x, y);
+  }
+
+  let target: Scene | undefined;
+  let motions: ReturnType<typeof planMotion> | undefined;
+  return (scene: Scene, next?: Scene, elapsed = 0) => {
+    if (target !== next) {
+      target = next;
+      motions = next ? planMotion(scene, next) : undefined;
+    }
+    const a =
+      motions && elapsed > 0
+        ? sampleMotion(motions.A, scene.state.turn, elapsed, reduced)
+        : restingPose(scene, 0, reduced);
+    const b =
+      motions && elapsed > 0
+        ? sampleMotion(motions.B, scene.state.turn, elapsed, reduced)
+        : restingPose(scene, 1, reduced);
     ctx.drawImage(board.canvas, 0, 0);
-    const fighters = [...scene.state.gladiators].sort((a, b) => a.pos[1] - b.pos[1]);
-    for (const { side, pos, hp } of fighters) {
-      const [x, y] = project((pos[0] + 0.5) / size, (pos[1] + 0.72) / size).map(
-        Math.round,
-      ) as Point;
-      const sprite = sprites[side];
-      const pose = clip(sprite.layout, hp === 0 ? "knockout" : "idle");
-      ctx.fillStyle = "#401b0e55";
-      ctx.fillRect(x - 12, y - 1, 24, 3);
-      drawGladiator(ctx, sprite, scene.facing[side], pose.row, pose.start, x, y);
+    // Depth changes while crossing rows, not only at turn boundaries.
+    if (a.pos[1] <= b.pos[1]) {
+      draw(a);
+      draw(b);
+    } else {
+      draw(b);
+      draw(a);
+    }
+    for (const pose of [a, b]) {
+      if (pose.impact) drawImpact(ctx, pose.impact, ...feet(pose.pos));
     }
   };
+}
+
+/** Small contact marks remain visible even when a shield overlaps the attacker. */
+function drawImpact(
+  ctx: CanvasRenderingContext2D,
+  impact: NonNullable<Pose["impact"]>,
+  x: number,
+  y: number,
+) {
+  const { progress, kind } = impact;
+  const radius = Math.round(4 + progress * 14);
+  const size = progress < 0.55 ? 3 : 2;
+  const cx = Math.round(x),
+    cy = Math.round(y) - 18;
+  ctx.fillStyle =
+    kind === "block"
+      ? "#bceaff"
+      : kind === "fire"
+        ? "#ff872e"
+        : kind === "riposte"
+          ? "#ffdc4c"
+          : "#fff1a6";
+  for (const dx of [-1, 1])
+    for (const dy of [-1, 1]) {
+      ctx.fillRect(cx + dx * radius, cy + dy * radius, size, size);
+      if (progress < 0.6) ctx.fillRect(cx + dx * (radius - 2), cy + dy * (radius - 2), 2, 2);
+    }
 }

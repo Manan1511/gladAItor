@@ -53,3 +53,26 @@
 .arena-thumbnail p {
   display: none;
 }
+.arena-viewer select {
+  width: auto;
+  padding: 0.45rem;
+  background: #432d24;
+  color: inherit;
+  border: 1px solid #da994b;
+  font: inherit;
+  cursor: pointer;
+}
+@media (max-width: 480px) {
+  .arena-full > p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .arena-viewer > div {
+    gap: 0.25rem;
+  }
+  .arena-viewer > div p {
+    width: 100%;
+    padding: 0.15rem;
+  }
+}

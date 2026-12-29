@@ -21,7 +21,7 @@ export interface Scene {
   cues: Cue[];
 }
 
-function toward([x, y]: Position, [a, b]: Position): Facing {
+export function toward([x, y]: Position, [a, b]: Position): Facing {
   if (Math.abs(a - x) > Math.abs(b - y)) return a > x ? "right" : "left";
   return b > y ? "down" : "up";
 }
@@ -58,7 +58,7 @@ function advance(start: Start, previous: Scene, turn: Turn): Scene {
       cues.push({ effect: "brace", side });
     if (action.type === "move")
       facing[side] = ({ N: "up", S: "down", E: "right", W: "left" } as const)[action.dir];
-    if (action.type === "attack" || action.type === "special") {
+    if (action.type === "attack" || action.type === "special" || action.type === "guard") {
       const [a, b] = previous.state.gladiators;
       facing[side] = side === "A" ? toward(a.pos, b.pos) : toward(b.pos, a.pos);
     }
