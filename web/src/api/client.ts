@@ -72,6 +72,8 @@ export const api = {
   /** Released matches of the latest checkpoint or of round one. */
   runMatches: (kind: "checkpoint" | "round_one") =>
     ask<Match[]>("GET", `/api/runs/${kind}/matches`),
+  runCheckpointMatches: () => ask<Match[]>("GET", "/api/runs/checkpoint/matches"),
+  runRoundOneMatches: () => ask<Match[]>("GET", "/api/runs/round_one/matches"),
   match: (id: string) => ask<MatchPage>("GET", `/api/matches/${part(id)}`),
   replayUrl: (id: string) => `/api/matches/${part(id)}/replay`,
   exampleUrl: "/api/example.zip",

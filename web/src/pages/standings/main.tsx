@@ -1,15 +1,18 @@
-import { Empty, Panel } from "../../ui";
+import "../../styles/roman.css";
+import "../team/b1/preview.css";
+import "../team/b1/world.css";
+import { LiveHall } from "../team/live";
 import { start } from "../start";
 
 function StandingsPage() {
   return (
-    <main>
-      <h1>Standings</h1>
-      <Panel>
-        <Empty>Not built yet.</Empty>
-      </Panel>
+    <main class="roman sheet">
+      <p>
+        <a href="/">← Colosseum</a> · <a href="/tv">Watch live</a>
+      </p>
+      <h1>Hall of Fame</h1>
+      <LiveHall />
     </main>
   );
 }
-
 start(StandingsPage);
