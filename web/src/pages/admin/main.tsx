@@ -9,6 +9,7 @@ import { EventTab } from "./EventTab";
 import { ShowTab } from "./ShowTab";
 import { TeamsTab } from "./TeamsTab";
 import { Undecided } from "./Undecided";
+import { LiveRuling } from "./LiveRuling";
 
 const TABS = [
   { name: "event", title: "Tournament" },
@@ -72,6 +73,7 @@ function AdminPage() {
       {error && <Notice tone="error">{error.message} What you see may be out of date.</Notice>}
       {!page && !error && <Loading />}
       {page && <Undecided matches={page.undecided} reload={reload} />}
+      {page && <LiveRuling />}
       {page && tab === "event" && <EventTab page={page} reload={reload} />}
       {page && tab === "show" && <ShowTab page={page} reload={reload} />}
       {page && tab === "teams" && <TeamsTab page={page} reload={reload} />}

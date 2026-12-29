@@ -128,6 +128,7 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
         ("POST", "/api/admin/teams/red/code"),
         ("POST", "/api/admin/teams/red/disqualify"),
         ("POST", "/api/admin/matches/x/ruling"),
+        ("POST", "/api/admin/live/x/ruling"),
         ("POST", "/api/admin/jobs"),
         ("POST", "/api/admin/jobs/x/retry"),
         ("DELETE", "/api/admin/jobs/x"),
@@ -137,6 +138,7 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
         ("GET", "/api/host/uploads/0000000000000000"),
         ("POST", "/api/host/jobs/x/progress"),
         ("POST", "/api/host/jobs/x/result"),
+        ("POST", "/api/host/jobs/x/live"),
         ("PUT", "/api/host/jobs/x/replays/match-0001.json.gz"),
     ]
     team_calls = [("GET", "/api/team"), ("POST", "/api/team/uploads")]

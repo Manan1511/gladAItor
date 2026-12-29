@@ -11,14 +11,14 @@ export interface Streamed {
   stop: () => void;
 }
 
-export function streamMatch(id: string, total: number): Streamed {
+export function streamMatch(id: string, total: number, followLive = false): Streamed {
   let have = 0;
   let stopped = false;
   const over = () => stopped || have >= total;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const later = () =>
     new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ASK_MS);
+      timer = setTimeout(resolve, followLive ? 300 : ASK_MS);
     });
 
   return {
@@ -36,6 +36,7 @@ export function streamMatch(id: string, total: number): Streamed {
       }
     },
     feed(viewer) {
+      if (followLive) viewer.seek(have);
       const ask = async () => {
         while (!over()) {
           await later();
@@ -43,7 +44,10 @@ export function streamMatch(id: string, total: number): Streamed {
             const { turns } = await api.stageTurns(id, have);
             if (over()) return;
             have += turns.length;
-            if (turns.length > 0) viewer.append(turns);
+            if (turns.length > 0) {
+              viewer.append(turns);
+              if (followLive) viewer.seek(have);
+            }
           } catch {
             // The line dropped or the match just ended. The stage says which, so ask again.
           }

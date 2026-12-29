@@ -43,7 +43,7 @@ function TvPage() {
   }, [stage]);
 
   // A screen that loads matches ahead of time survives a lost connection. Anyone may watch.
-  if (stage?.streamed && new URLSearchParams(location.search).has("setup")) {
+  if (stage?.streamed && !stage.live && new URLSearchParams(location.search).has("setup")) {
     return (
       <main class="roman tv tv-setup">
         <PasswordForm
@@ -85,6 +85,16 @@ function SceneView(props: {
 }) {
   const { stage, moment, now, standings } = props;
   const { match } = stage;
+  if (stage.waiting_for_ruling && match) {
+    return (
+      <>
+        <Title>Waiting for an organiser’s ruling</Title>
+        <p>
+          {match.A} vs {match.B}
+        </p>
+      </>
+    );
+  }
   const bracket = standings?.bracket;
   const knockouts = bracket?.series.filter(({ round }) => round !== "semi" && round !== "final");
   if (moment.scene === "bracket" && bracket) {
@@ -142,10 +152,11 @@ function Intro({ match, standings }: { match: StageMatch; standings: Standings |
 }
 
 function Result({ match }: { match: StageMatch }) {
-  const winner = match.result?.winner ?? null;
+  const winner = match.result?.winner ?? match.awarded;
+  const noPoints = match.result === null && winner === null;
   return (
     <>
-      <Title>{winner === null ? "A draw" : "Victory"}</Title>
+      <Title>{noPoints ? "No points awarded" : winner === null ? "A draw" : "Victory"}</Title>
       <p class="tv-winner">
         {winner !== null ? (
           <Banner name={match[winner]} side={winner} large />
@@ -156,7 +167,13 @@ function Result({ match }: { match: StageMatch }) {
         )}
       </p>
       <Panel>
-        <p>{ending(match)}</p>
+        <p>
+          {match.awarded
+            ? "Win confirmed by the organiser"
+            : noPoints
+              ? "The fight did not finish"
+              : ending(match)}
+        </p>
       </Panel>
     </>
   );

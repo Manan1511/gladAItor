@@ -11,7 +11,8 @@ stand-in; do not promise an animated fight until the viewer is integrated and te
    server to localhost. `--dev` is for a local demonstration only, not a public or venue network.
 2. Install the versions of Node, npm, Python, uv and Linux Docker described in the project READMEs.
    On the Linux match machine, build `gladaitor-worker:dev` from `runner/Dockerfile`, generate the
-   house bots and prepare a separate backup location. Keep the match machine awake.
+   house bots and prepare a separate backup location. Keep the match machine awake. Use the same
+   release on the server and the match machine so the host can claim live tournament jobs.
 3. Set a unique `GLADAITOR_ADMIN_PASSWORD` (at least 12 characters) and a random
    `GLADAITOR_HOST_TOKEN` (at least 32 characters) in the server's environment. Set the same host
    token on the match machine. Keep both private and distribute team codes privately. Do not put
@@ -39,11 +40,12 @@ stand-in; do not promise an animated fight until the viewer is integrated and te
 
 - At `/admin`, create teams and distribute join codes. Monitor the match machine, failed jobs and
   the backup time. Teams sign in at `/` and submit ZIPs at the Armoury.
-- Run checkpoints as needed. When ready, lock submissions, run round one, and resolve every
-  **Needs your decision** item before showing the round. Confirm the opponent's win, replay the
-  match, or award no points as appropriate. Confirmed wins and no-points decisions are final.
-- Show the full round, then compute the bracket. Resolve any flagged matches and show the draw,
-  knockout games and champion. Never give spectators access to an organiser session.
+- Run checkpoints as needed. When ready, lock submissions and open the projector view. Start
+  round one from **Tournament**, then start rounds two and three after round one finishes.
+  Each fight plays live on `/tv`. The organisers, projector and spectators see the result on
+  the same stage. Standings and saved replays are published when the round is recorded.
+- If **Live fight needs your decision** appears, the show waits. Confirm the opponent's win,
+  retry the fight, or award no points. Confirmed wins and no-points decisions are final.
 - Use **Present on the big screen**, move its window to the projector and select full screen.
   Spectators use **Watch live** on their own devices. Verify both against the hall display.
 - The match machine's backup is made between jobs. The displayed time only reflects the last
@@ -60,9 +62,10 @@ stand-in; do not promise an animated fight until the viewer is integrated and te
   runner. Check `docker ps --filter label=org.gladaitor.worker`; investigate any running worker.
   Restart the host. Clear a reported leftover lock from `/admin` only after confirming nothing is
   using the event. A job that finished but was not acknowledged may be retried from the outbox.
-- **The server restarts:** restart it with the same data folder and secrets. The host retries
-  delivery when connectivity returns. A signed-in hall screen can keep playing its already loaded
-  match, but verify its state after reconnecting.
+- **The server restarts:** restart it with the same data folder and secrets. A live fight waits
+  while the host cannot deliver turns and resumes from the saved stage when the server returns.
+  If the match machine itself dies mid-round, its interrupted round may restart from the first
+  fight. Check the stage and the match machine before continuing the show.
 - **Moving to a backup host:** stop the original host and preserve its event folder and sibling
   outbox if accessible. The backup is an incremental copy, not a verified transactional snapshot;
   the outbox is separate and is not included. The server may have accepted uploads or jobs after

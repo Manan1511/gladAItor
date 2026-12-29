@@ -56,6 +56,12 @@ export function ShowTab({ page, reload }: { page: AdminPage; reload: () => void 
     run(() => api.orderStage(what));
   };
   if (!show.stage || !show.moment) return <Loading />;
+  if (show.stage.live)
+    return (
+      <Panel title="Live on stage">
+        <a href="/tv">Watch the fight</a>
+      </Panel>
+    );
   const playlist = show.stage.playlist ?? [];
 
   return (

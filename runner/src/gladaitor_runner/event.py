@@ -35,10 +35,11 @@ import random
 import re
 import shutil
 import tempfile
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -54,7 +55,7 @@ from gladaitor_engine import (
 from .archive import ArchiveSource
 from .competition import CompetitionPolicy
 from .execution import Backend, BotSource
-from .match import MatchError, run_match
+from .match import CompletedMatch, LiveRulingError, LiveShow, MatchError, run_match, run_on_stage
 from .ratings import Ratings
 from .submission import SubmissionStore
 from .tournament import draw_pairings, run_tournament
@@ -215,6 +216,7 @@ class Event:
     def __init__(self, root: Path, config: EventConfig, state: State, ratings: Ratings) -> None:
         """Use :meth:`create` or :meth:`open` instead."""
         self.root, self.config, self.state, self.ratings = root, config, state, ratings
+        self.live: LiveShow | None = None
 
     # ------------------------------------------------------------ lifecycle
 
@@ -380,11 +382,19 @@ class Event:
     # ------------------------------------------------------------ playing
 
     async def _match(
-        self, a: BotSource, b: BotSource, replay: Path, seed: int
+        self,
+        a: BotSource,
+        b: BotSource,
+        replay: Path,
+        seed: int,
+        game: dict[str, Any] | None = None,
     ) -> MatchResult | list[dict[str, Any]]:
         """Play one match; return its result or the failures if it was aborted."""
         try:
-            done = await run_match(
+            play: Callable[..., Awaitable[CompletedMatch]] = run_match
+            if self.live is not None and game is not None:
+                play = partial(run_on_stage, names=(game["A"], game["B"]), live=self.live)
+            done = await play(
                 a,
                 b,
                 seed=seed,
@@ -396,6 +406,8 @@ class Event:
         except MatchError as exc:
             if exc.cleanup_uncertain:
                 raise
+            if isinstance(exc, LiveRulingError) and game is not None:
+                game.update(live_decided=True, awarded=exc.awarded)
             return [asdict(f) for f in exc.failures]
         return done.result
 
@@ -407,7 +419,12 @@ class Event:
 
     def _award(self, game: dict[str, Any], teams: tuple[str, str]) -> None:
         """Give an unfinished game to the bot that did start, unhurt."""
-        if (side := awarded_side(game.get("failures", []))) is not None:
+        side = (
+            game.get("awarded")
+            if game.get("live_decided")
+            else awarded_side(game.get("failures", []))
+        )
+        if side is not None:
             assert self.state.locked is not None
             winner = teams["AB".index(side)]
             loadout = parse_loadout(self.state.locked[winner]["loadout"])
@@ -491,6 +508,8 @@ class Event:
             backend=self.config.backend,
             timeout=self.config.timeout,
             competition=self.config.policy(),
+            live=self.live if award else None,
+            teams=names,
         )
         results = _read_json(folder / "results.json")
         # Counted only once the games exist, so a rerun after an interruption uses the same
@@ -696,13 +715,13 @@ class Event:
                 a, b = (y, x) if number % 2 else (x, y)
                 replay = folder / f"game-{number + 1}.json.gz"
                 game = {"A": a, "B": b, "seed": self._next_seed()}
-                outcome = await self._match(sources[a], sources[b], replay, game["seed"])
+                outcome = await self._match(sources[a], sources[b], replay, game["seed"], game)
                 if isinstance(outcome, MatchResult):
                     game["result"] = outcome.to_json()
                     game["replay"] = replay.relative_to(self.root).as_posix()
                 else:
                     game["failures"] = outcome
-                    if (side := awarded_side(outcome)) is not None:
+                    if not game.get("live_decided") and (side := awarded_side(outcome)) is not None:
                         game["awarded"] = side
             if (winner := _winner(game)) is not None:
                 wins[game[winner]] += 1

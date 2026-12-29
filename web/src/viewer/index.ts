@@ -88,7 +88,7 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     for (const listener of listeners[event]) listener({ turn, turns });
   };
   const show = () => {
-    counter.textContent = `Turn ${turn} of ${turns}`;
+    counter.textContent = Number.isFinite(turns) ? `Turn ${turn} of ${turns}` : `Turn ${turn}`;
   };
   const pause = () => {
     clearTimeout(timer);

@@ -9,6 +9,7 @@ import random
 import tempfile
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
+from functools import partial
 from itertools import combinations
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from gladaitor_engine import MatchResult, ResultReason, Side
 from .archive import ArchiveSource
 from .competition import CompetitionPolicy
 from .execution import Backend, BotSource
-from .match import Failure, MatchError, run_match
+from .match import Failure, LiveRulingError, LiveShow, MatchError, run_match, run_on_stage
 
 
 @dataclass
@@ -137,7 +138,7 @@ def _publish_results(output: Path, results: dict[str, object], stopped: MatchErr
         raise stopped
 
 
-async def run_tournament(
+async def run_tournament(  # noqa: PLR0912 - the live path records organiser rulings
     bots: Sequence[BotSource],
     *,
     output: Path,
@@ -147,6 +148,8 @@ async def run_tournament(
     backend: Backend = "local",
     timeout: float = 5.0,
     competition: CompetitionPolicy | None = None,
+    live: LiveShow | None = None,
+    teams: Sequence[str] = (),
 ) -> list[Standing]:
     """Save one replay per completed game and a structured results.json.
 
@@ -178,7 +181,12 @@ async def run_tournament(
         game: dict[str, object] = {"A": rows[a].bot, "B": rows[b].bot, "seed": game_seed}
         matches.append(game)
         try:
-            completed = await run_match(
+            play = (
+                run_match
+                if live is None
+                else partial(run_on_stage, names=(teams[a], teams[b]), live=live)
+            )
+            completed = await play(
                 sources[a],
                 sources[b],
                 seed=game_seed,
@@ -191,6 +199,8 @@ async def run_tournament(
             rows[a].failed += 1
             rows[b].failed += 1
             game["failures"] = [asdict(f) for f in exc.failures]
+            if isinstance(exc, LiveRulingError):
+                game.update(live_decided=True, awarded=exc.awarded)
             if exc.cleanup_uncertain:
                 stopped = exc
                 break

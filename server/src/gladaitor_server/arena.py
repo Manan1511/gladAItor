@@ -105,6 +105,7 @@ class Job:
     started: str | None = None
     finished: str | None = None
     error: str = ""
+    live: bool = False
     done: int = 0
     total: int | None = None
 
@@ -348,7 +349,7 @@ class Arena:
             return "needs two teams with an accepted bot"
         return None
 
-    def request(self, kind: str) -> Job:
+    def request(self, kind: str, *, live: bool = False) -> Job:
         """Queue an organiser's job. Asking for the lock closes submissions at once."""
         if kind not in ADMIN_KINDS:
             raise ArenaError(422, "unknown job")
@@ -357,7 +358,11 @@ class Arena:
         label = None
         if kind == "checkpoint":
             label = f"checkpoint-{sum(j.kind == kind for j in self.state.jobs) + 1:02}"
-        job = self._queue(kind, label=label)  # type: ignore[arg-type]
+        if live and kind not in _DECIDED:
+            raise ArenaError(422, "only tournament rounds use the live stage")
+        if live and kind == "bracket" and self.coming() and not self.stale():
+            raise ArenaError(409, "finish showing the current tournament rounds first")
+        job = self._queue(kind, label=label, live=live)  # type: ignore[arg-type]
         if kind == "lock":
             self.state.closed = True
             for practice in self._waiting():
@@ -401,7 +406,11 @@ class Arena:
 
     def _is_open(self, match: JSON) -> bool:
         """Whether an organiser must still decide about a tournament match."""
-        return not match.get("replay") and match["id"] not in self.state.settled
+        return (
+            not match.get("replay")
+            and not match.get("live_decided")
+            and match["id"] not in self.state.settled
+        )
 
     def _undecided(self, kind: str) -> list[JSON]:
         run = self.latest(kind)
@@ -451,7 +460,9 @@ class Arena:
 
     # ------------------------------------------------------------ match machine
 
-    def next_job(self, problem: str | None, last_backup: str | None) -> Job | None:
+    def next_job(
+        self, problem: str | None, last_backup: str | None, *, supports_live: bool = False
+    ) -> Job | None:
         """The job to run now. A machine that restarted gets its unfinished job again."""
         was = (self.host.connected, self.host.problem, self.host.last_backup)
         self.host = HostStatus(time.monotonic(), problem, last_backup)
@@ -462,6 +473,8 @@ class Arena:
             job = next((j for j in waiting if j.kind == "clear_lock"), None)
         else:
             job = self.running or next((j for j in waiting if self._may_start(j)), None)
+            if job is not None and job.live and not supports_live:
+                return None
         if job is not None and job.state != "running":
             interrupted = self.running
             if interrupted is not None:  # only when a leftover lock must be cleared first
@@ -514,6 +527,8 @@ class Arena:
             self._finish_submit(job, result)
         elif job.kind in ("practice", "checkpoint", "round_one", "bracket"):
             self._finish_run(job, job.kind, result)
+            if job.live:
+                self.state.revealed = len(self._steps())
         elif job.match is not None:
             self._finish_run(job, self.find(job.match)[0]["kind"], result)
             if job.verdict == "nobody":

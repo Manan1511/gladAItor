@@ -94,7 +94,10 @@ export const api = {
   resetCode: (name: string) => ask<Team>("POST", `/api/admin/teams/${part(name)}/code`),
   disqualify: (name: string, disqualified: boolean) =>
     ask<Team>("POST", `/api/admin/teams/${part(name)}/disqualify`, { disqualified }),
-  startJob: (kind: ControlKind) => ask<Job>("POST", "/api/admin/jobs", { kind }),
+  startJob: (kind: ControlKind) =>
+    ask<Job>("POST", "/api/admin/jobs", { kind, live: kind === "round_one" || kind === "bracket" }),
+  ruleLive: (id: string, verdict: Verdict) =>
+    ask<{ ok: true }>("POST", `/api/admin/live/${part(id)}/ruling`, { verdict }),
   cancelJob: (id: string) => ask<Job>("DELETE", `/api/admin/jobs/${part(id)}`),
   retryJob: (id: string) => ask<Job>("POST", `/api/admin/jobs/${part(id)}/retry`),
   uploadUrl: (id: string) => `/api/admin/uploads/${part(id)}`,

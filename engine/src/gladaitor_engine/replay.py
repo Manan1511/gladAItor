@@ -82,7 +82,7 @@ class ReplayWriter:
         moves: tuple[Action, Action],
         stepped: StepResult,
         notes: Mapping[Side, JSONObject] | None = None,
-    ) -> None:
+    ) -> JSONObject:
         """Record one turn: the actions fed to ``step`` and what it returned.
 
         Raises:
@@ -101,6 +101,7 @@ class ReplayWriter:
         entry["events"] = [e.to_json() for e in stepped.events]
         entry["state"] = stepped.state.to_json()
         self._turns.append(entry)
+        return entry
 
     def record_forfeit(self, state: MatchState, sides: Collection[Side], reason: str) -> None:
         """Record that ``sides`` forfeited after the last recorded turn.

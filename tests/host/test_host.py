@@ -152,6 +152,81 @@ def test_a_whole_event_runs_through_the_server(tmp_path):
     check_event(setup)
 
 
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "local",
+        pytest.param("docker", marks=pytest.mark.skipif(not DOCKER, reason="requires Docker")),
+    ],
+)
+def test_live_round_runs_turns_before_publishing_results(tmp_path, monkeypatch, backend):
+    setup = Setup(tmp_path, backend)
+    director = setup.app.state.director
+    monkeypatch.setattr("gladaitor_host.agent.LIVE_DELAYS", {})
+    monkeypatch.setattr("gladaitor_host.agent.LIVE_FINAL_TURN", 0)
+    from gladaitor_server.access import Viewer
+    from gladaitor_server.stage import Director
+
+    updates = []
+    original = director.live_update
+    fail_once = True
+
+    async def fail_first_bracket_fight(*args, **kwargs):
+        nonlocal fail_once
+        if fail_once and "bracket-" in str(kwargs["replay"]):
+            fail_once = False
+            raise MatchError([Failure("startup", "WorkerExitedError", "test failure", "A")])
+        return await run_match(*args, **kwargs)
+
+    monkeypatch.setattr("gladaitor_runner.match.run_match", fail_first_bracket_fight)
+
+    def observe(job, fight, index, phase, data):
+        answer = original(job, fight, index, phase, data)
+        public, admin = director.page(Viewer()), director.page(Viewer("admin"))
+        assert public["match"] == admin["match"]
+        assert public["next"] is None
+        assert not setup.arena.admin_matches() or all(
+            m["kind"] != public["match"]["kind"] for m in setup.arena.admin_matches()
+        )
+        if phase == "turn":
+            assert public["match"]["result"] is None
+            assert director.turns(fight, data["turn"] - 1)["turns"] == [data]
+            assert len(director.turns(fight, data["turn"])["turns"]) == 0
+            if data["turn"] == 1:
+                assert Director(setup.arena).turns(fight, 0)["turns"] == [data]
+        if phase == "result":
+            assert public["match"]["result"] == data["result"]
+        if phase == "ruling" and admin.get("ruling"):
+            assert "ruling" not in public and public["match"]["result"] is None
+            assert admin["ruling"]["offered"] == "B"
+            director.live_rule(fight, "again")
+        updates.append(phase)
+        return answer
+
+    monkeypatch.setattr(director, "live_update", observe)
+
+    async def scenario():
+        for name in ("red", "blue"):
+            setup.enter(name, TEAMS[name])
+        await setup.work()
+        setup.arena.request("lock")
+        await setup.work()
+        setup.arena.request("round_one", live=True)
+        assert setup.arena.next_job(None, None) is None  # an old host cannot claim it
+        await setup.work()
+        setup.arena.request("bracket", live=True)
+        await setup.work()
+
+    asyncio.run(scenario())
+    assert updates[:3] == ["intro", "start", "turn"]
+    assert updates[-1] == "result"
+    assert "ruling" in updates
+    assert director.live is None
+    assert setup.arena.standings_page()["round_one"]["played"] == 1
+    assert setup.arena.run_page("round_one")[0]["has_replay"]
+    assert setup.arena.standings_page()["bracket"]["champion"] in {"red", "blue"}
+
+
 def test_a_disqualified_champion_is_replaced_through_the_server(tmp_path):
     setup = Setup(tmp_path)
 

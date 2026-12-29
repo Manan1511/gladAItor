@@ -18,13 +18,14 @@ from typing import Any, Final
 from gladaitor_engine import MatchResult
 from gladaitor_runner.archive import ArchiveLimits, SubmissionError, inspect_zip
 from gladaitor_runner.event import Event, EventError, health_left
+from gladaitor_runner.match import LiveShow
 
 JSON = dict[str, Any]
 BOT_FAULTS: Final = frozenset(
     {"archive_limit", "invalid_archive", "missing_main", "invalid_bot", "validation_timeout"}
 )
 """Rejections that are about the ZIP. Any other code means this machine has a problem."""
-_COPIED: Final = ("A", "B", "series", "seed", "awarded", "health_left", "failures")
+_COPIED: Final = ("A", "B", "series", "seed", "awarded", "health_left", "failures", "live_decided")
 
 
 @dataclass
@@ -52,7 +53,7 @@ class Work:
 
 
 async def perform(  # noqa: PLR0911 - one return per job kind
-    root: Path, job: JSON, archive: Path | None, work: Work
+    root: Path, job: JSON, archive: Path | None, work: Work, live: LiveShow | None = None
 ) -> Outcome:
     """Run ``job`` against the event in ``root``.
 
@@ -65,6 +66,7 @@ async def perform(  # noqa: PLR0911 - one return per job kind
         (root / ".lock").unlink(missing_ok=True)
         return Outcome({"ok": True})
     event = Event.open(root)
+    event.live = live
     if kind == "submit":
         assert archive is not None
         return Outcome({"ok": True, "result": await _submit(event, job, archive)})

@@ -235,6 +235,9 @@ export interface StageMatch extends Match {
 
 /** What the screens in the hall show, at the moment the server answered. */
 export interface Stage {
+  live?: boolean;
+  waiting_for_ruling?: boolean;
+  ruling?: { offered: Side | null; failures: { kind: string; phase: string; side: Side | null }[] };
   scene: Scene;
   /** The match on stage, or the public one an idle stage loops. */
   match: StageMatch | null;
