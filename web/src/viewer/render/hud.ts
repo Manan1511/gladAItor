@@ -1,7 +1,7 @@
 import type { MatchResult, Side } from "../../api/types";
 import type { Fighter, Start } from "../replay/types";
 import type { Scene } from "../replay/timeline";
-import { announce, reasons, resultTitle, type Names } from "./announcer";
+import { giftCountdown, reasons, resultTitle, type Names } from "./announcer";
 import { type Layer, fireWarning } from "./environment";
 import { panel, text, shorten, ivory, gold, red, blue, ink, noise, type Pen } from "./pixels";
 
@@ -136,9 +136,9 @@ export function drawHud(
     panel(ctx, 262, 45, 100, 16, "#e05e26");
     text(ctx, "FIRE IN " + String(left), 312, 50, "#ff9854", 1, true);
   }
-  if (!compact) {
-    const line = shorten(announce(scene, names), 42);
-    const w = Math.max(240, line.length * 12 + 30);
+  const line = compact ? null : giftCountdown(scene.state);
+  if (line) {
+    const w = Math.max(312, line.length * 12 + 30);
     panel(ctx, 312 - w / 2, 319, w, 26);
     text(ctx, line, 312, 325, ivory, 2, true);
   }

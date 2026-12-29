@@ -1,6 +1,6 @@
 import type { MatchResult, Side } from "../../api/types";
 import type { Scene } from "../replay/timeline";
-import type { ReplayEvent } from "../replay/types";
+import type { ReplayEvent, Snapshot } from "../replay/types";
 import { shorten } from "./pixels";
 
 export type Names = Record<Side, string>;
@@ -17,6 +17,12 @@ export const reasons: Record<MatchResult["reason"], string> = {
 
 export function resultTitle(result: MatchResult, names: Names) {
   return result.winner === null ? "Draw" : names[result.winner] + " wins!";
+}
+
+export function giftCountdown({ incoming_gift: gift, turn, outcome }: Snapshot) {
+  if (!gift || outcome || gift.lands_on <= turn) return null;
+  const left = gift.lands_on - turn;
+  return gift.kind + " lands in " + String(left) + (left === 1 ? " turn" : " turns");
 }
 
 type Line = (actor: string, e: ReplayEvent) => string;
@@ -51,6 +57,7 @@ const messages: Record<ReplayEvent["kind"], [number, Line]> = {
   match_over: [-1, () => "The bout is over"],
 };
 
+/** Text alternative for screen readers. Only the gift countdown appears on the canvas. */
 export function announce(scene: Scene, names: Names) {
   if (!scene.state.turn) return "The gladiators enter the arena";
   let priority = -2,
@@ -72,10 +79,5 @@ export function announce(scene: Scene, names: Names) {
       line = say(e.side ? shorten(names[e.side], 14) : "", e);
     }
   }
-  const gift = scene.state.incoming_gift;
-  if (gift && priority < 4) {
-    const left = gift.lands_on - scene.state.turn;
-    return gift.kind + " lands in " + String(left) + (left === 1 ? " turn" : " turns");
-  }
-  return line;
+  return priority < 4 ? (giftCountdown(scene.state) ?? line) : line;
 }

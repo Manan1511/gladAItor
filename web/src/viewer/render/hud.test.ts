@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { golden } from "../replay/fixture";
 import { compileTimeline } from "../replay/timeline";
-import { announce, reasons, resultTitle } from "./announcer";
+import { announce, giftCountdown, reasons, resultTitle } from "./announcer";
 import { fireWarning, ringOf } from "./environment";
 import { readiness } from "./hud";
 import { noise } from "./pixels";
@@ -34,7 +34,20 @@ test("the next fire ring warns for three turns and the centre remains safe", () 
   expect(at(100).rings).toBe(3);
 });
 
-test("the announcer follows countdown, landing, pickup and knockout", () => {
+test("the banner only counts down incoming gifts, including during combat and after seeks", () => {
+  for (const turn of [0, 1, 5, 10, 12, 80, 131]) expect(giftCountdown(at(turn).state)).toBeNull();
+  expect(giftCountdown(at(6).state)).toBe("bread lands in 4 turns");
+  expect(giftCountdown(at(9).state)).toBe("bread lands in 1 turn");
+  expect(giftCountdown(at(26).state)).toBe("helmet lands in 4 turns");
+  expect(giftCountdown(at(46).state)).toBe("laurel lands in 4 turns");
+  expect(giftCountdown(at(8).state)).toBe("bread lands in 2 turns");
+  const last = golden("axe-v-axe").turns.at(-1);
+  if (!last) throw new Error("Missing final turn");
+  expect(last.state.incoming_gift).not.toBeNull();
+  expect(giftCountdown(last.state)).toBeNull();
+});
+
+test("the screen reader summary follows countdown, landing, pickup and knockout", () => {
   expect(announce(at(6), names)).toMatch(/bread/);
   for (const turn of [7, 8, 9])
     expect(announce(at(turn), names)).toContain("lands in " + String(10 - turn));
