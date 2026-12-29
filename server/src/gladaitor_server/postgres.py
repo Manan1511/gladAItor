@@ -6,13 +6,17 @@ being migrated. A transaction locks the event row before any event data is chang
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any
 
 import psycopg
 from psycopg import Connection
 from psycopg.types.json import Jsonb
+
+from .access import PUBLIC, SESSION_SECONDS, Sessions, Viewer
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS gladaitor_events (
@@ -26,6 +30,14 @@ CREATE TABLE IF NOT EXISTS gladaitor_objects (
     body bytea NOT NULL,
     PRIMARY KEY (event_id, object_key)
 );
+CREATE TABLE IF NOT EXISTS gladaitor_sessions (
+    token_hash text PRIMARY KEY,
+    role text NOT NULL CHECK (role IN ('team', 'screen', 'admin')),
+    team text,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gladaitor_sessions_team ON gladaitor_sessions (team);
+CREATE INDEX IF NOT EXISTS gladaitor_sessions_expiry ON gladaitor_sessions (expires_at);
 """
 
 
@@ -100,3 +112,59 @@ class PostgresStore:
                 (event_id,),
             )
             yield EventTransaction(connection, event_id)
+
+
+class PostgresSessions:
+    """Shared revocable sessions, with only hashes of bearer tokens stored."""
+
+    def __init__(self, database_url: str) -> None:
+        """Keep the connection string private to this store."""
+        self._database_url = database_url
+
+    def create(self, viewer: Viewer) -> str:
+        """Create a session whose lifetime is enforced by the database clock."""
+        if viewer.role == "public":
+            raise ValueError("public viewers do not need a session")
+        token = secrets.token_urlsafe(32)
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute(
+                "INSERT INTO gladaitor_sessions (token_hash, role, team, expires_at) "
+                "VALUES (%s, %s, %s, CURRENT_TIMESTAMP + %s)",
+                (
+                    Sessions._key(token),
+                    viewer.role,
+                    viewer.team,
+                    timedelta(seconds=SESSION_SECONDS),
+                ),
+            )
+        return token
+
+    def viewer(self, token: str | None) -> Viewer:
+        """Resolve a valid session or return the public viewer."""
+        if not token:
+            return PUBLIC
+        with psycopg.connect(self._database_url) as connection:
+            row = connection.execute(
+                "SELECT role, team FROM gladaitor_sessions "
+                "WHERE token_hash = %s AND expires_at > CURRENT_TIMESTAMP",
+                (Sessions._key(token),),
+            ).fetchone()
+        if row is None:
+            return PUBLIC
+        role, team = row
+        if role not in ("team", "screen", "admin"):
+            return PUBLIC
+        return Viewer(role, team)
+
+    def end(self, token: str | None) -> None:
+        """Revoke one session."""
+        if token:
+            with psycopg.connect(self._database_url) as connection:
+                connection.execute(
+                    "DELETE FROM gladaitor_sessions WHERE token_hash = %s", (Sessions._key(token),)
+                )
+
+    def end_team(self, team: str) -> None:
+        """Revoke a team's sessions after its join code changes."""
+        with psycopg.connect(self._database_url) as connection:
+            connection.execute("DELETE FROM gladaitor_sessions WHERE team = %s", (team,))

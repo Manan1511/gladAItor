@@ -24,7 +24,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .access import PUBLIC, Limiter, Sessions, Viewer, same_secret
+from .access import PUBLIC, Limiter, Sessions, SessionStore, Viewer, same_secret
 from .arena import Arena, ArenaError
 from .live import Hub
 from .settings import Settings
@@ -248,7 +248,9 @@ def example_zip() -> bytes:
     return buffer.getvalue()
 
 
-def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list of routes
+def create_app(  # noqa: PLR0915 - one flat list of routes
+    settings: Settings, *, session_store: SessionStore | None = None
+) -> FastAPI:
     """Build the application around one data folder."""
     hub = Hub()
     arena = Arena(settings.data, hub)
@@ -264,7 +266,9 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
 
     # No interactive docs: they load scripts from a CDN and list every endpoint.
     app = FastAPI(title="GladAItor", docs_url=None, redoc_url=None, openapi_url=None, lifespan=show)
-    sessions = Sessions(settings.data / "sessions.json")
+    sessions = (
+        session_store if session_store is not None else Sessions(settings.data / "sessions.json")
+    )
     app.state.arena, app.state.director = arena, director
     # Venue Wi-Fi puts many teams behind one address, so the limit per address is generous
     # and the tight one is per address and team. Only failures count.

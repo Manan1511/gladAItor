@@ -9,8 +9,12 @@ import threading
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
-from gladaitor_server.postgres import PostgresStore
+from gladaitor_server.access import PUBLIC, Viewer
+from gladaitor_server.app import COOKIE, create_app
+from gladaitor_server.postgres import PostgresSessions, PostgresStore
+from gladaitor_server.settings import Settings
 
 DATABASE_URL = os.environ.get("GLADAITOR_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="requires a PostgreSQL test database")
@@ -65,3 +69,39 @@ def test_event_lock_serializes_independent_connections():
     assert not thread.is_alive()
     assert not errors
     assert acquired.is_set()
+
+
+def test_sessions_are_shared_across_instances_and_can_be_revoked():
+    PostgresStore(DATABASE_URL).initialize()
+    first, second = PostgresSessions(DATABASE_URL), PostgresSessions(DATABASE_URL)
+    team = "test-" + uuid.uuid4().hex
+    token = first.create(Viewer("team", team))
+    second_token = second.create(Viewer("team", team))
+    try:
+        assert second.viewer(token) == Viewer("team", team)
+        first.end(token)
+        assert second.viewer(token) == PUBLIC
+        assert first.viewer(second_token) == Viewer("team", team)
+        first.end_team(team)
+        assert second.viewer(second_token) == PUBLIC
+    finally:
+        first.end(token)
+        second.end(second_token)
+
+
+def test_http_session_survives_application_restart(tmp_path):
+    PostgresStore(DATABASE_URL).initialize()
+    store = PostgresSessions(DATABASE_URL)
+    settings = Settings(tmp_path, "correct horse battery", "t" * 40, secure_cookies=False)
+    first = TestClient(create_app(settings, session_store=store))
+    second = TestClient(create_app(settings, session_store=PostgresSessions(DATABASE_URL)))
+    answer = first.post("/api/session/admin", json={"password": "correct horse battery"})
+    assert answer.status_code == 200
+    token = first.cookies.get(COOKIE)
+    try:
+        second.cookies.set(COOKIE, token)
+        assert second.get("/api/session").json()["role"] == "admin"
+        assert second.delete("/api/session").status_code == 200
+        assert first.get("/api/session").json()["role"] == "public"
+    finally:
+        store.end(token)

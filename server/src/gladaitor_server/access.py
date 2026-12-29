@@ -10,7 +10,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Protocol
 
 from .files import read_json, write_json
 
@@ -37,6 +37,26 @@ class Viewer:
 
 
 PUBLIC: Final = Viewer()
+
+
+class SessionStore(Protocol):
+    """Operations required by the HTTP application's session handling."""
+
+    def create(self, viewer: Viewer) -> str:
+        """Create a session for this viewer."""
+        ...
+
+    def viewer(self, token: str | None) -> Viewer:
+        """Resolve a token to its viewer."""
+        ...
+
+    def end(self, token: str | None) -> None:
+        """End a single session."""
+        ...
+
+    def end_team(self, team: str) -> None:
+        """End every session for a team."""
+        ...
 
 
 def same_secret(given: str, expected: str) -> bool:
