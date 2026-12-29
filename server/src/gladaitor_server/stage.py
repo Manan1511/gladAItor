@@ -1,14 +1,18 @@
-"""What the screens in the hall show, and when.
+"""What the screens in the hall show, and when. Anyone may follow along on their own device.
 
 The server keeps the time, so a refreshed screen resumes at the right turn and two screens
 agree. A match becomes public when it ends here, never when it starts: its replay contains
-its own result.
+its own result. Until then, only screens the organisers signed in may load it whole.
+Everyone else gets its turns as they are played.
 """
 
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any, Final
@@ -25,11 +29,23 @@ HOLD: Final = 2.5
 RESULT: Final = 6.0
 BREAK: Final = 5.0
 """Seconds the standings or the bracket stay up while a round plays on by itself."""
+AHEAD: Final = 4.0
+"""Seconds of a match a device gets early, so that a slow connection does not stop it."""
 MIN_SPEED: Final = 0.25
 MAX_SPEED: Final = 8.0
 MAX_PLAYLIST: Final = 50
 _FEATURED: Final = 8
 _TICK: Final = 0.2
+_BEFORE_THE_FIRST_TURN: Final = (
+    "schema_version",
+    "engine_version",
+    "rules_hash",
+    "rules",
+    "seed",
+    "loadouts",
+    "initial_state",
+)
+"""The parts of a replay that do not tell how the match goes."""
 _log = logging.getLogger(__name__)
 
 
@@ -40,6 +56,7 @@ class Director:
         """Take over the stage where it was left."""
         self._arena = arena
         self._clock = clock
+        self._streaming: tuple[str, JSON] | None = None
 
     @property
     def _stage(self) -> Stage:
@@ -108,17 +125,17 @@ class Director:
 
     # ------------------------------------------------------------ scenes
 
-    def _show(self, scene: Scene, match: str | None = None, *, public: bool = False) -> None:
+    def _show(self, scene: Scene, match: str | None = None) -> None:
         stage = self._stage
         stage.scene, stage.at, stage.since, stage.playing = scene, 0.0, self._clock(), True
         if scene in ("intro", "match", "result"):
             stage.match = match or stage.match
         else:
             stage.match = None
-        self._save(public=public)
+        self._save()
 
-    def _save(self, *, public: bool = False) -> None:
-        self._arena.save("screen", *(["public"] if public else []))
+    def _save(self) -> None:
+        self._arena.save("public")
 
     def _end_match(self) -> None:
         """Release the match on stage and show its result."""
@@ -129,7 +146,7 @@ class Director:
             arena.settle()
         elif ended is not None and ended not in arena.released():
             self._stage.shown.append(ended)
-        self._show("result", public=True)
+        self._show("result")
 
     def _due(self) -> str | None:
         """The tournament match whose turn it is."""
@@ -143,12 +160,12 @@ class Director:
         if self._stage.auto is None and self._play_next():
             return
         if kind == "round_one":
-            self._show("standings", public=True)
+            self._show("standings")
         elif kind == "bracket":
             champion = (self._arena.bracket_page() or {}).get("champion")
-            self._show("champion" if champion else "bracket", public=True)
+            self._show("champion" if champion else "bracket")
         else:
-            self._show("idle", public=True)
+            self._show("idle")
 
     def _play_on(self) -> None:
         """Start the next match of the round that plays by itself, or stop at its end."""
@@ -279,7 +296,7 @@ class Director:
         coming = arena.coming()
         if not coming:  # all that was left were matches of disqualified teams
             self._stage.auto = None
-            self._show("bracket" if arena.bracket_page() else "standings", public=True)
+            self._show("bracket" if arena.bracket_page() else "standings")
             return
         self._stage.auto = coming[0].round if auto else None
         if (due := self._due()) is not None:
@@ -287,7 +304,7 @@ class Director:
             return
         arena.state.revealed += 1
         arena.settle()
-        self._show("bracket", public=True)
+        self._show("bracket")
 
     def stop_auto(self) -> None:
         """Wait after the match on stage instead of playing the round out."""
@@ -297,7 +314,10 @@ class Director:
     # ------------------------------------------------------------ page
 
     def page(self, viewer: Viewer) -> JSON:
-        """What a screen needs. Organisers also get the playlist."""
+        """What a screen needs. Organisers also get the playlist.
+
+        Others must not learn how a match ends, nor from ``next`` whether a series goes on.
+        """
         stage, elapsed = self._stage, self._elapsed()
         match, playing, speed, left = stage.match, stage.playing, stage.speed, self._left()
         if stage.scene == "idle":
@@ -319,13 +339,40 @@ class Director:
             "speed": speed,
             "ends_in": left,
             "next": self._view(ahead) if ahead else None,
+            "streamed": viewer.role not in ("screen", "admin"),
         }
+        if page["streamed"]:
+            page["next"] = None
+            if stage.scene in ("intro", "match") and page["match"]:
+                page["match"]["result"] = None
         if viewer.role == "admin":
             page["playlist"] = [self._view(m) for m in stage.playlist]
             page["speed"] = stage.speed
             page["auto"] = stage.auto is not None
             page["round"] = self._round()
         return page
+
+    def turns(self, match_id: str, after: int) -> JSON:
+        """The turns of the match on stage that have been played, from ``after`` on.
+
+        The first answer also has what the viewer needs before the first turn.
+
+        Raises:
+            ArenaError: If the match is not being played on stage.
+        """
+        stage = self._stage
+        if stage.match != match_id or stage.scene not in ("intro", "match"):
+            raise ArenaError(404, "this match is not on stage")
+        if self._streaming is None or self._streaming[0] != match_id:
+            path = self._arena.replay_path(Viewer("admin"), match_id)
+            self._streaming = match_id, json.loads(gzip.decompress(path.read_bytes()))
+        replay = self._streaming[1]
+        played = self._elapsed() if stage.scene == "match" else 0.0
+        shown = math.ceil((played + AHEAD * stage.speed) / BEAT)
+        answer: JSON = {"turns": replay["turns"][after : max(shown, after)]}
+        if after == 0:
+            answer["start"] = {k: replay[k] for k in _BEFORE_THE_FIRST_TURN if k in replay}
+        return answer
 
     def _round(self) -> JSON | None:
         """What is left of the round that is being shown, and how long it takes to watch."""

@@ -244,12 +244,22 @@ export interface Stage {
   ends_in: number | null;
   /** The match to load ahead of time. */
   next: StageMatch | null;
+  /** This device is not one the organisers signed in. It gets a match turn by turn while it is
+   * played, without its result, and `next` is always null. */
+  streamed: boolean;
   /** Organisers only. */
   playlist?: StageMatch[];
   /** Organisers only: the round plays on by itself, match after match. */
   auto?: boolean;
   /** Organisers only: what is left to watch of the round, at the current speed. */
   round?: { number: RoundNumber; matches: number; seconds: number } | null;
+}
+
+/** The turns of the match on stage that have been played. */
+export interface StageTurns {
+  /** The replay without its turns and result. Only in the first answer. */
+  start?: { loadouts: Record<Side, Loadout> };
+  turns: unknown[];
 }
 
 export type StageOrder =

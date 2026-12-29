@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
+import math
 import re
 from pathlib import Path
 
@@ -11,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.server.test_server import DRAW, Site, disqualify, finished_event, table
 
-from gladaitor_server.stage import BEAT, BREAK, HOLD, INTRO, RESULT, Director
+from gladaitor_server.stage import AHEAD, BEAT, BREAK, HOLD, INTRO, RESULT, Director
 
 TURNS = 100
 LENGTH = TURNS * BEAT + HOLD
@@ -332,6 +334,45 @@ def test_a_disqualified_team_leaves_the_playlist_and_the_loop(hall, practice):
     page = hall.stage()
     assert (page["scene"], page["match"]) == ("idle", None)
     assert hall.replays(practice[0]) == [False, False]
+
+
+def test_anyone_can_follow_a_match_turn_by_turn_but_not_ahead(hall, finale):
+    hall.arena.state.revealed = DRAW + 1
+    match = hall.stage()["next"]["id"]  # a bracket game: what follows it is a secret too
+    run, stored = hall.arena.find(match)
+    replay = {"schema_version": 1, "loadouts": {}, "initial_state": {}, "meta": {"golden": "x"}}
+    replay |= {"turns": [{"turn": n + 1} for n in range(TURNS)], "result": stored["result"]}
+    path = hall.arena.root / "replays" / run["job"] / stored["replay"]
+    path.write_bytes(gzip.compress(json.dumps(replay).encode()))
+    early = math.ceil(AHEAD / BEAT)
+
+    def turns(after=0):
+        return hall.public.get("/api/stage/turns", params={"match": match, "after": after})
+
+    assert hall.public.get("/api/stage").json()["next"] is None
+    assert turns().status_code == 404  # not on stage yet
+    assert hall.order("reveal", step=DRAW + 2, auto=True).is_success
+    first = turns().json()
+    assert first["start"] == {"schema_version": 1, "loadouts": {}, "initial_state": {}}
+    assert len(first["turns"]) == early
+    hall.wait(INTRO)
+    hall.wait(30 * BEAT)
+    more = turns(early).json()
+    assert more == {"turns": [{"turn": n + 1} for n in range(early, 30 + early)]}
+    assert turns(TURNS).json() == {"turns": []}
+    assert turns(-1).status_code == 422
+
+    page = hall.public.get("/api/stage").json()
+    assert (page["scene"], page["streamed"], page["next"]) == ("match", True, None)
+    assert page["turn"] == pytest.approx(30)
+    assert page["match"]["result"] is None
+    assert not {"playlist", "auto", "round"} & page.keys()
+    assert hall.stage()["streamed"] is False
+    assert hall.replays(match) == [False, True]
+    hall.wait(LENGTH)
+    assert turns().status_code == 404
+    assert hall.public.get("/api/stage").json()["match"]["result"] == stored["result"]
+    assert hall.replays(match)[0] is True
 
 
 def test_an_idle_stage_loops_the_checkpoint(hall):

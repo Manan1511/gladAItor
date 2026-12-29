@@ -105,20 +105,30 @@ A tied game counts for nobody and is played again, so a series can show more tha
   `champion`), the match, current turn, speed and whether it is playing.
 - The server works out the current turn from its own clock, so a refreshed screen resumes in the
   right place and two screens agree. This needs a fixed turn length from the viewer (contract 4).
-- **`/tv` needs a sign-in.** A replay contains its own result. If the stage were public, anyone
-  could download the match on screen and see the winner early. The TV signs in once with the
-  organisers' password and gets a *screen* session that can only read the stage and its replays.
+- **Anyone can watch on `/tv`, in step with the hall.** A replay contains its own result, so a
+  viewer without a sign-in never gets the file before the match has ended. It asks
+  `GET /api/stage/turns?match=&after=` every 1.5 s and gets turns up to 4 s ahead of the stage,
+  without the result. `streamed: true` in the stage says so, and `next` is then always null,
+  because it would give away whether a best-of-three goes on.
+- **The hall's own screen loads whole matches ahead,** so it plays on if the network drops. It
+  does so when signed in: as an organiser ("Present on the big screen" on `/admin`), or on a
+  separate computer through `/tv?setup`, with a *screen* session that can only watch.
 - A match becomes public after it ends on stage, not when it starts.
 
 ### 4. Viewer: `web/src/viewer/`, owned by the viewer owner
 
-As in the viewer's spec, with two additions to ask its owner for:
+As in the viewer's spec, with these additions to ask its owner for:
 
 ```ts
 mountViewer(el, { mode, reduceMotion }): Viewer
 viewer.load(replay, names?: { A: string; B: string }): Promise<void>  // new: team names
 export const BEAT_MS = 600                                            // new: one turn at 1x speed
+viewer.append(turns): void                                            // new: more turns of a live match
 ```
+
+A live match is loaded with the turns so far and `replay.total`, the number it will have, and
+without `result`. When the viewer runs out of turns before `total`, it waits without firing `end`,
+and goes on when `append` brings more.
 
 Until it is ready, `web/src/viewer/` holds a stand-in with the same functions that shows the names
 and a turn counter and fires `turn` and `end` on time. The real one replaces it with no page changes.

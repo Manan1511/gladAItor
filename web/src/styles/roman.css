@@ -490,7 +490,25 @@
   .roman :is(th, td) {
     padding: 0.5em 0.4em;
   }
+  .roman .dialog {
+    padding-inline: 0.8rem;
+  }
+  .roman .dialog .panel-body {
+    padding-inline: 4px;
+  }
   .roman .table-wrap table {
+    font-size: 0.9rem;
+  }
+  .roman .table-wrap .laurel-1 {
+    padding-inline: 0.5em;
+  }
+  /* The whole word is still there for screen readers. */
+  .roman .table-wrap th[data-short] {
+    padding-inline: 0.45rem;
+    font-size: 0;
+  }
+  .roman .table-wrap th[data-short]::after {
+    content: attr(data-short) / "";
     font-size: 0.9rem;
   }
   .roman td {

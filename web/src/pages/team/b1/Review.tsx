@@ -35,6 +35,8 @@ const rooms = [
     icon: "arena",
   },
 ] as const;
+/** How far a finger moves, in pixels, to turn to the next room. */
+const SWIPE = 50;
 const paths = {
   swords:
     "M2 2h5v2h2v2h2v3H9V8H7V6H5v2h2v2h2v2l-2 2-5-6zm20 0v6L9 20l1 2H7l-2-2-2 2-2-2 2-2-2-2v-2l3 1L17 2zM15 11l5 5 2-2v3l-2 2 2 2-2 2-3-3-2 2h-2l1-3-3-3z",
@@ -129,9 +131,27 @@ function World() {
       else return;
       event.preventDefault();
     }
+    let from: Touch | undefined;
+    function touchStart(event: TouchEvent) {
+      from = event.touches.length === 1 ? event.touches[0] : undefined;
+    }
+    function touchEnd(event: TouchEvent) {
+      const to = event.changedTouches[0];
+      if (!from || !to || panel || direction) return;
+      const across = to.clientX - from.clientX;
+      const down = to.clientY - from.clientY;
+      from = undefined;
+      if (Math.abs(across) >= SWIPE && Math.abs(across) > 2 * Math.abs(down)) {
+        setDirection(across < 0 ? 1 : -1);
+      }
+    }
+    window.addEventListener("touchstart", touchStart, { passive: true });
+    window.addEventListener("touchend", touchEnd);
     window.addEventListener("wheel", wheel, { passive: false });
     window.addEventListener("keydown", key);
     return () => {
+      window.removeEventListener("touchstart", touchStart);
+      window.removeEventListener("touchend", touchEnd);
       window.removeEventListener("wheel", wheel);
       window.removeEventListener("keydown", key);
     };
@@ -254,7 +274,7 @@ function World() {
             Sign In
           </button>
           <a class="plate" href="/tv">
-            Big screen
+            Watch live
           </a>
           <button
             class="plate"

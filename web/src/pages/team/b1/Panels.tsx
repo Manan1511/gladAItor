@@ -160,8 +160,8 @@ export function Armoury() {
           rows={[...versions]}
           rowKey={(r) => r.time}
           columns={[
-            { title: "Version", cell: (r) => r.id },
-            { title: "Received", cell: (r) => r.time },
+            { title: "Version", short: "Ver", cell: (r) => r.id },
+            { title: "Received", short: "Time", cell: (r) => r.time },
             { title: "Status", cell: (r) => <Status tone={r.tone}>{r.state}</Status> },
             { title: "Details", cell: (r) => r.detail },
           ]}

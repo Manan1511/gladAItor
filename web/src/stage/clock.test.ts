@@ -14,6 +14,7 @@ const stage: Stage = {
   speed: 2,
   ends_in: (90 * BEAT + 2) / 2,
   next: null,
+  streamed: false,
 };
 
 test("a match goes on without the server, up to its result", () => {

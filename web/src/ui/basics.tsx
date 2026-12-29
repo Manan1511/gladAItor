@@ -78,6 +78,8 @@ export function Field({ label, value, onInput, type = "text", error, autocomplet
 
 export interface Column<Row> {
   title: string;
+  /** What a phone shows instead of the title. */
+  short?: string;
   cell: (row: Row) => ComponentChildren;
   /** Line numbers up on the right. */
   number?: boolean;
@@ -97,7 +99,7 @@ export function Table<Row>(props: {
       <thead>
         <tr>
           {props.columns.map((column) => (
-            <th key={column.title} scope="col" class={style(column)}>
+            <th key={column.title} scope="col" class={style(column)} data-short={column.short}>
               {column.title}
             </th>
           ))}

@@ -160,9 +160,6 @@ def test_every_private_endpoint_rejects_the_wrong_user(site):
         assert site.public.request(method, url).status_code == 401
         assert site.admin.request(method, url).status_code == 401
         assert screen.request(method, url).status_code == 401
-    assert site.public.get("/api/stage").status_code == 401
-    assert team.get("/api/stage").status_code == 401
-    assert screen.get("/api/stage").status_code == site.admin.get("/api/stage").status_code == 200
 
 
 def test_sign_in_is_limited_and_a_reset_code_signs_the_team_out(site):

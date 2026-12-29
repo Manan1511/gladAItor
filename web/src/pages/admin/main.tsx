@@ -43,8 +43,16 @@ function AdminPage() {
                 : "Match machine not connected"}
           </Status>
         )}
-        <a href="/tv" target="_blank">
-          Open the big screen
+        <a
+          href="/tv"
+          target="gladaitor-tv"
+          onClick={(event) => {
+            // A window of its own can be dragged to the projector. If it is blocked, the
+            // link opens a tab as usual.
+            if (open("/tv", "gladaitor-tv", "popup,width=1280,height=720")) event.preventDefault();
+          }}
+        >
+          Present on the big screen
         </a>
         <a href="/standings" target="_blank">
           Open the standings

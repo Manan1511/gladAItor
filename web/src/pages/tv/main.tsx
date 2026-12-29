@@ -25,6 +25,7 @@ import {
   WeaponIcon,
 } from "../../ui";
 import { start } from "../start";
+import { Controls } from "./Controls";
 import { ending, occasion, progress } from "./words";
 
 /** Rows that fit on a screen and can be read from the back of the hall. */
@@ -33,20 +34,21 @@ const ROWS = 10;
 const COLUMN = 11;
 
 function TvPage() {
-  const { stage, moment, now, error } = useStage();
+  const { stage, moment, now } = useStage();
   const standings = useLive(api.standings).data;
 
   useEffect(() => {
     const wanted = [stage?.match, stage?.next].filter((match) => match?.has_replay);
-    if (stage) keepReplays(wanted.map((match) => match?.id ?? ""));
+    if (stage && !stage.streamed) keepReplays(wanted.map((match) => match?.id ?? ""));
   }, [stage]);
 
-  if (error && (error.status === 401 || error.status === 403)) {
+  // A screen that loads matches ahead of time survives a lost connection. Anyone may watch.
+  if (stage?.streamed && new URLSearchParams(location.search).has("setup")) {
     return (
       <main class="roman tv tv-setup">
         <PasswordForm
           title="Set up this screen"
-          note="This screen will only be able to show the stage. Press F11 for full screen."
+          note="This screen then keeps playing when the connection drops. It can only show the stage."
           signIn={api.signInScreen}
         />
       </main>
@@ -57,6 +59,7 @@ function TvPage() {
   return (
     <main class="roman tv">
       <SceneView stage={stage} moment={moment} now={now} standings={standings} />
+      <Controls />
     </main>
   );
 }
@@ -65,6 +68,7 @@ function Waiting() {
   return (
     <main class="roman tv">
       <Title>The games begin soon</Title>
+      <Controls />
     </main>
   );
 }

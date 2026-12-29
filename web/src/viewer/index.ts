@@ -13,6 +13,8 @@ export type Side = "A" | "B";
 export interface Replay {
   loadouts: Record<Side, { weapon: string; shield?: string | null }>;
   turns: unknown[];
+  /** How many turns the match has, if `turns` is only the start and `append` brings the rest. */
+  total?: number;
 }
 
 export interface ViewerOptions {
@@ -29,6 +31,8 @@ export interface TurnInfo {
 export interface Viewer {
   /** Show a replay, paused before its first turn. Names default to "A" and "B". */
   load(replay: Replay, names?: Record<Side, string>): Promise<void>;
+  /** More turns of a live match. Playing waits, without "end", when it has run out of them. */
+  append(turns: unknown[]): void;
   play(): void;
   pause(): void;
   seek(turn: number): void;
@@ -74,6 +78,9 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
   };
   let turn = 0;
   let turns = 0;
+  let loaded = 0;
+  /** It is playing, but the next turn has not arrived. */
+  let waiting = false;
   let speed = 1;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -86,9 +93,15 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
   const pause = () => {
     clearTimeout(timer);
     timer = undefined;
+    waiting = false;
     toggle.textContent = "Play";
   };
   const next = () => {
+    waiting = turn >= loaded;
+    if (waiting) {
+      timer = undefined;
+      return;
+    }
     timer = setTimeout(() => {
       turn += 1;
       show();
@@ -105,12 +118,12 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     }, BEAT_MS / speed);
   };
   const play = () => {
-    if (timer !== undefined || turn >= turns) return;
+    if (timer !== undefined || waiting || turn >= turns) return;
     toggle.textContent = "Pause";
     next();
   };
   toggle.onclick = () => {
-    if (timer === undefined) play();
+    if (timer === undefined && !waiting) play();
     else pause();
   };
 
@@ -118,19 +131,24 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     load(replay, names = { A: "A", B: "B" }) {
       pause();
       turn = 0;
-      turns = replay.turns.length;
+      loaded = replay.turns.length;
+      turns = replay.total ?? loaded;
       const side = (s: Side) => `${names[s]} (${replay.loadouts[s].weapon})`;
       title.textContent = `${side("A")} against ${side("B")}`;
       show();
       if (options.mode === "thumbnail") play();
       return Promise.resolve();
     },
+    append(more) {
+      loaded += more.length;
+      if (waiting) next();
+    },
     play,
     pause,
     seek(to) {
-      const playing = timer !== undefined;
+      const playing = timer !== undefined || waiting;
       pause();
-      turn = Math.min(Math.max(Math.trunc(to), 0), turns);
+      turn = Math.min(Math.max(Math.trunc(to), 0), loaded);
       show();
       emit("turn");
       if (playing) play();

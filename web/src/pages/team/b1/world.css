@@ -9,7 +9,8 @@
   position: fixed;
   inset: 0;
   isolation: isolate;
-  overflow: hidden;
+  /* Not hidden: that still scrolls when a button at the edge gets the focus. */
+  overflow: clip;
   background: #12080a;
   color: #fff1d3;
   --rim: #f4c778;
@@ -392,8 +393,11 @@
 }
 @media (max-width: 750px) {
   .compass button {
-    min-width: 0;
-    padding: 0.6rem;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: min(6.4rem, 28vw);
+    padding: 0.5rem 0.4rem;
+    white-space: nowrap;
   }
   .hud div.plate,
   .hud button span {
@@ -409,5 +413,24 @@
   }
   .world[data-room="1"] .hotspot .plate {
     top: 78%;
+  }
+}
+/* A phone on its side: the menu moves to a corner, so that the room's button stays free. */
+@media (max-height: 480px) {
+  .world .hud {
+    top: 18px;
+  }
+  .world .compass {
+    bottom: 18px;
+    left: 2.6%;
+    right: auto;
+  }
+  .world .compass button {
+    flex-direction: row;
+    min-width: 0;
+    padding: 0.3rem 0.6rem;
+  }
+  .world .hotspot .plate {
+    top: 30%;
   }
 }

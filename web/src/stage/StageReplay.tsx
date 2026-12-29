@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { Stage, StageMatch } from "../api";
 import { ReplayFrame } from "../ui";
 import { BEAT_MS, type Viewer } from "../viewer";
 import type { Moment } from "./clock";
 import { getReplay } from "./replays";
+import { streamMatch } from "./stream";
 
 /** Turns a screen may be off before it jumps. */
 const DRIFT = 1.5;
 
-/** The viewer, kept on the turn the server's clock says. */
+/** The viewer, kept on the turn the server's clock says. Give it a key per match. */
 export function StageReplay(props: { match: StageMatch; stage: Stage; now: () => Moment | null }) {
   const { match, stage, now } = props;
   const viewerRef = useRef<Viewer | null>(null);
   const turnRef = useRef(0);
+  const [stream] = useState(() =>
+    stage.streamed && stage.scene !== "idle" ? streamMatch(match.id, stage.turns) : null,
+  );
   const startRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const follow = useCallback(
@@ -52,19 +56,21 @@ export function StageReplay(props: { match: StageMatch; stage: Stage; now: () =>
 
   useEffect(
     () => () => {
+      stream?.stop();
       clearTimeout(startRef.current);
       viewerRef.current = null;
     },
-    [],
+    [stream],
   );
 
   return (
     <ReplayFrame
       match={match}
       mode="tv"
-      load={getReplay}
+      load={stream?.load ?? getReplay}
       onReady={(viewer) => {
         viewerRef.current = viewer;
+        stream?.feed(viewer);
         viewer.on("turn", ({ turn }) => {
           turnRef.current = turn;
           // Not from inside the viewer's own step.

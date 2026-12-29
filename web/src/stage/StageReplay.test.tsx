@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Stage, StageMatch } from "../api";
 import { BEAT_MS } from "../viewer";
 import { project } from "./clock";
+import { api } from "../api";
 import { StageReplay } from "./StageReplay";
 
 vi.mock("./replays", () => ({
@@ -25,6 +26,7 @@ const base: Stage = {
   speed: 1,
   ends_in: 25,
   next: null,
+  streamed: false,
 };
 
 let place: HTMLElement;
@@ -79,4 +81,26 @@ test("an answer that changes nothing does not make it jump", async () => {
   await wait(1.8);
   await show({ ...base, turn: 12.05 });
   expect(text()).toContain("Turn 12 of 50");
+});
+
+test("a device that streams gets the match in pieces and stays on the beat", async () => {
+  let played = 14; // what the server has given out
+  const ask = vi.spyOn(api, "stageTurns").mockImplementation((_match, after) =>
+    Promise.resolve({
+      ...(after === 0 && { start: { loadouts: { A: { weapon: "axe" }, B: { weapon: "spear" } } } }),
+      turns: Array.from({ length: Math.max(played - after, 0) }, () => null),
+    }),
+  );
+  await show({ ...base, streamed: true });
+  await wait(1.8);
+  expect(text()).toContain("Turn 12 of 50");
+  await wait(4); // the line is slow: it waits at the last turn it has
+  expect(text()).toContain("Turn 14 of 50");
+  played = 30;
+  await wait(6); // the clock says 22.05
+  expect(text()).toContain("Turn 22 of 50");
+  render(null, place);
+  const asked = ask.mock.calls.length;
+  await wait(20);
+  expect(ask).toHaveBeenCalledTimes(asked);
 });

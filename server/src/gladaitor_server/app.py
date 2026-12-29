@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Any, Final, Literal, TypeVar
 from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, RootModel, ValidationError
@@ -271,11 +271,6 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
         if who.role != "admin":
             raise ArenaError(401 if who.role == "public" else 403, "organisers only")
 
-    def screen(who: Annotated[Viewer, Depends(viewer)]) -> Viewer:
-        if who.role not in ("screen", "admin"):
-            raise ArenaError(401, "sign in as a screen first")
-        return who
-
     def host(request: Request) -> None:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not same_secret(token, settings.host_token):
@@ -283,7 +278,6 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
 
     Asking = Annotated[Viewer, Depends(viewer)]  # noqa: N806 - a type
     TeamName = Annotated[str, Depends(team_name)]  # noqa: N806 - a type
-    Watching = Annotated[Viewer, Depends(screen)]  # noqa: N806 - a type
     admins, hosts = [Depends(admin)], [Depends(host)]
 
     # ------------------------------------------------------------ every request
@@ -351,7 +345,8 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
 
     @app.post("/api/session/screen")
     async def screen_sign_in(request: Request) -> Response:
-        # The TV stands in the open, so its session can only look at the stage.
+        # It may load a match before it is played, so that a lost connection does not stop
+        # the show. The TV stands in the open, so it can do nothing else.
         await check_password(request)
         return start_session(Viewer("screen"))
 
@@ -397,12 +392,18 @@ def create_app(settings: Settings) -> FastAPI:  # noqa: PLR0915 - one flat list 
     # ------------------------------------------------------------ stage
 
     @app.get("/api/stage")
-    async def stage(who: Watching) -> dict[str, Any]:
+    async def stage(who: Asking) -> dict[str, Any]:
         director.tick()
         return director.page(who)
 
+    @app.get("/api/stage/turns")
+    async def stage_turns(
+        match: Annotated[str, Query(max_length=40)], after: Annotated[int, Query(ge=0)] = 0
+    ) -> dict[str, Any]:
+        return director.turns(match, after)
+
     @app.post("/api/admin/stage", dependencies=admins)
-    async def order_stage(request: Request, who: Watching) -> dict[str, Any]:
+    async def order_stage(request: Request, who: Asking) -> dict[str, Any]:
         order = (await read_model(request, StageOrder)).root
         director.tick()
         match order:

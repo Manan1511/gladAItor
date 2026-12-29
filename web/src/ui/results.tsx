@@ -9,13 +9,13 @@ export function Place({ row }: { row: StandingRow }) {
 }
 
 const COLUMNS: Column<StandingRow>[] = [
-  { title: "Place", cell: (row) => <Place row={row} />, number: true },
+  { title: "Place", short: "#", cell: (row) => <Place row={row} />, number: true },
   { title: "Team", cell: (row) => row.team },
-  { title: "Points", cell: (row) => row.points, number: true },
-  { title: "Health", cell: (row) => row.health, number: true },
-  { title: "Won", cell: (row) => row.wins, number: true },
-  { title: "Drawn", cell: (row) => row.draws, number: true },
-  { title: "Lost", cell: (row) => row.losses, number: true },
+  { title: "Points", short: "Pts", cell: (row) => row.points, number: true },
+  { title: "Health", short: "HP", cell: (row) => row.health, number: true },
+  { title: "Won", short: "W", cell: (row) => row.wins, number: true },
+  { title: "Drawn", short: "D", cell: (row) => row.draws, number: true },
+  { title: "Lost", short: "L", cell: (row) => row.losses, number: true },
 ];
 
 export function StandingsTable(props: { caption: string; rows: StandingRow[]; large?: boolean }) {

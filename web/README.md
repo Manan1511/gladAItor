@@ -26,7 +26,8 @@ npm run dev                          # http://localhost:5173
 
 `demo.py --reveal 25` shows a finished event after round one and the draw, and `--host-offline` shows what
 teams see when the match machine is away. To try the show, start it with `--reveal 0`, then open
-`/admin` and `/tv`; both take the organisers' password. The data is made afresh on every start.
+`/admin` with the organisers' password and press "Present on the big screen". `/tv` without a sign-in
+is what everyone else sees; `/tv?setup` signs in a hall screen on another computer. The data is made afresh on every start.
 
 ## Before you push
 

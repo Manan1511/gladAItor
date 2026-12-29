@@ -55,7 +55,8 @@ check `Origin`. Unrevealed results and other teams' data answer 404.
 | host | `POST /api/host/jobs/{id}/progress`, `.../result` | Idempotent by job ID; progress also shows the host is alive |
 | host | `PUT /api/host/jobs/{id}/replays/{name}` | Idempotent by job and file name |
 | public | `POST /api/session/screen` | The organisers' password, for a session that can only watch the stage |
-| screen, admin | `GET /api/stage` | What `/tv` shows; organisers also get the playlist |
+| public | `GET /api/stage` | What `/tv` shows; organisers also get the playlist |
+| public | `GET /api/stage/turns?match=&after=` | The match on stage, turn by turn, at most 4 s ahead and without its result |
 | admin | `POST /api/admin/stage` | One order: `play`, `add`, `remove`, `pause`, `resume`, `restart`, `skip`, `speed`, `show`, `reveal` (with `auto`, the whole round), `stop_auto` |
 
 With `--web web/dist` the server also serves the built pages at `/`, `/standings`, `/match`,
