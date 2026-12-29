@@ -1,21 +1,22 @@
-/**
- * STAND-IN for the replay viewer. It shows the names and a turn counter, and keeps time, so
- * the pages can be built now. The viewer owner replaces everything in this folder; the
- * exports below are the contract (docs/plans/webapp-split.md, contract 4).
- */
+import { compileTimeline } from "./replay/timeline";
+import { validateFile } from "./replay/validate";
+import type { Complete } from "./replay/types";
+import { createArena } from "./render/arena";
+import "./arena.css";
 
 /** How long one turn lasts at 1x speed. The server uses the same number to keep screens in step. */
 export const BEAT_MS = 600;
 
 export type Side = "A" | "B";
 
-/** The parts of a replay the stand-in needs. See schemas/replay.schema.json for the rest. */
-export interface Replay {
-  loadouts: Record<Side, { weapon: string; shield?: string | null }>;
-  turns: unknown[];
-  /** How many turns the match has, if `turns` is only the start and `append` brings the rest. */
-  total?: number;
-}
+/** Stage streams arrive untyped until the viewer validates them. */
+export type Replay =
+  | Complete
+  | {
+      loadouts: Record<Side, { weapon: string; shield?: string | null }>;
+      turns: unknown[];
+      total: number;
+    };
 
 export interface ViewerOptions {
   /** full: controls. tv: big text, no controls. thumbnail: a small loop that starts by itself. */
@@ -43,7 +44,7 @@ export interface Viewer {
 }
 
 /** Fetch or open a `.json.gz` replay. */
-export async function loadReplay(source: string | Blob): Promise<Replay> {
+export async function loadReplay(source: string | Blob): Promise<Complete> {
   let file: Blob;
   if (typeof source === "string") {
     const response = await fetch(source);
@@ -52,12 +53,13 @@ export async function loadReplay(source: string | Blob): Promise<Replay> {
   } else {
     file = source;
   }
-  const text = await new Response(
-    file.stream().pipeThrough(new DecompressionStream("gzip")),
-  ).text();
-  const replay = JSON.parse(text) as Partial<Replay>;
-  if (!Array.isArray(replay.turns) || !replay.loadouts) throw new Error("This is not a replay.");
-  return replay as Replay;
+  // Hosts such as Vite may have already decoded Content-Encoding: gzip.
+  const header = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  const text =
+    header[0] === 0x1f && header[1] === 0x8b
+      ? await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).text()
+      : await file.text();
+  return validateFile(JSON.parse(text));
 }
 
 export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
@@ -67,9 +69,20 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
   toggle.type = "button";
   toggle.textContent = "Play";
   const root = document.createElement("div");
-  root.className = "viewer-stand-in";
-  root.append(title, counter);
-  if (options.mode === "full") root.append(toggle);
+  root.className = "arena-viewer arena-" + options.mode;
+  root.hidden = true;
+
+  const bar = document.createElement("div");
+  const scrub = document.createElement("input");
+  scrub.type = "range";
+  scrub.min = "0";
+  scrub.ariaLabel = "Replay turn";
+  let timeline: ReturnType<typeof compileTimeline> | undefined;
+  let draw: Awaited<ReturnType<typeof createArena>> | undefined;
+  let generation = 0;
+  root.append(title, bar);
+  if (options.mode === "full") bar.append(toggle, scrub);
+  bar.append(counter);
   el.append(root);
 
   const listeners = {
@@ -88,6 +101,10 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     for (const listener of listeners[event]) listener({ turn, turns });
   };
   const show = () => {
+    const scene = timeline?.scenes[turn];
+    if (scene) draw?.(scene);
+    scrub.max = String(loaded);
+    scrub.value = String(turn);
     counter.textContent = `Turn ${turn} of ${turns}`;
   };
   const pause = () => {
@@ -110,6 +127,7 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
         next();
       } else if (options.mode === "thumbnail") {
         turn = 0;
+        show();
         next();
       } else {
         pause();
@@ -123,29 +141,48 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     next();
   };
   toggle.onclick = () => {
-    if (timer === undefined && !waiting) play();
-    else pause();
+    if (timer === undefined && !waiting) {
+      if (turn === turns) viewer.seek(0);
+      play();
+    } else pause();
   };
 
-  return {
-    load(replay, names = { A: "A", B: "B" }) {
+  const viewer: Viewer = {
+    async load(replay, names = { A: "A", B: "B" }) {
       pause();
+      const ticket = ++generation;
+      const compiled = compileTimeline(replay);
+      const canvas = document.createElement("canvas");
+      canvas.ariaLabel = "Replay arena";
+      const render = await createArena(canvas, compiled.replay);
+      if (ticket !== generation) return;
+      pause();
+      root.replaceChildren(title, canvas, bar);
+      timeline = compiled;
+      draw = render;
+      root.hidden = false;
       turn = 0;
-      loaded = replay.turns.length;
-      turns = replay.total ?? loaded;
-      const side = (s: Side) => `${names[s]} (${replay.loadouts[s].weapon})`;
+      loaded = compiled.scenes.length - 1;
+      turns = compiled.total;
+      const side = (s: Side) => {
+        const { weapon, shield } = replay.loadouts[s];
+        return `${names[s]} (${[weapon, shield].filter(Boolean).join(" + ")})`;
+      };
       title.textContent = `${side("A")} against ${side("B")}`;
       show();
       if (options.mode === "thumbnail") play();
-      return Promise.resolve();
     },
     append(more) {
-      loaded += more.length;
+      if (!timeline) throw new Error("Load a replay before appending turns");
+      timeline.append(more);
+      loaded = timeline.scenes.length - 1;
+      scrub.max = String(loaded);
       if (waiting) next();
     },
     play,
     pause,
     seek(to) {
+      if (Number.isNaN(to)) return;
       const playing = timer !== undefined || waiting;
       pause();
       turn = Math.min(Math.max(Math.trunc(to), 0), loaded);
@@ -154,7 +191,7 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
       if (playing) play();
     },
     setSpeed(to) {
-      if (!(to > 0)) throw new RangeError("speed must be above zero");
+      if (!Number.isFinite(to) || !(to > 0)) throw new RangeError("speed must be above zero");
       speed = to;
       if (timer === undefined) return;
       pause();
@@ -166,9 +203,14 @@ export function mountViewer(el: HTMLElement, options: ViewerOptions): Viewer {
     },
     destroy() {
       pause();
+      generation++;
       listeners.turn.clear();
       listeners.end.clear();
       root.remove();
     },
   };
+  scrub.oninput = () => {
+    viewer.seek(scrub.valueAsNumber);
+  };
+  return viewer;
 }

@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BEAT_MS, mountViewer, type Replay } from ".";
+import { BEAT_MS, mountViewer } from ".";
 
-const replay: Replay = {
-  loadouts: { A: { weapon: "axe" }, B: { weapon: "spear" } },
-  turns: [{}, {}, {}],
-};
+import { live } from "./replay/fixture";
+vi.mock("./render/arena", () => ({ createArena: () => vi.fn() }));
+const replay = live(3);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -43,12 +42,12 @@ test("a live match waits for turns that have not arrived", async () => {
   const ended = vi.fn();
   viewer.on("turn", ({ turn }) => turns.push(turn));
   viewer.on("end", ended);
-  await viewer.load({ ...replay, turns: [{}], total: 3 });
+  await viewer.load({ ...replay, turns: replay.turns.slice(0, 1), total: 3 });
   viewer.play();
   vi.advanceTimersByTime(BEAT_MS * 5);
   expect(turns).toEqual([1]);
   expect(place.textContent).toContain("Turn 1 of 3");
-  viewer.append([{}, {}]);
+  viewer.append(replay.turns.slice(1));
   expect(ended).not.toHaveBeenCalled();
   vi.advanceTimersByTime(BEAT_MS * 2);
   expect(turns).toEqual([1, 2, 3]);

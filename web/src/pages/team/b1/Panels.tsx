@@ -16,7 +16,8 @@ import {
   Tabs,
   WeaponIcon,
 } from "../../../ui";
-import { mountViewer } from "../../../viewer";
+import sampleUrl from "../../../../../tests/engine/golden/gladius-v-axe.json.gz?url";
+import { loadReplay, mountViewer } from "../../../viewer";
 import { checkpoint, games, practice, releases, type ExampleMatch } from "./examples";
 import example from "./example-bot.zip?url";
 import cinzelLicense from "../../../styles/fonts/cinzel-LICENSE.txt?url";
@@ -255,15 +256,16 @@ function ReplayPreview({ match }: { match: ExampleMatch }) {
       mode: "full",
       reduceMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
-    // Only the current stand-in consumes this turn-count fixture.
-    void viewer.load(
-      {
-        turns: Array.from({ length: match.turns }, () => null),
-        loadouts: { A: { weapon: "gladius", shield: "parma" }, B: { weapon: "axe" } },
-      },
-      { A: match.A, B: match.B },
-    );
+    let active = true;
+    void loadReplay(sampleUrl)
+      .then(async (sample) => {
+        if (active) await viewer.load(sample, { A: match.A, B: match.B });
+      })
+      .catch(() => {
+        if (active && target.current) target.current.textContent = "Preview unavailable.";
+      });
     return () => {
+      active = false;
       viewer.destroy();
     };
   }, [match]);

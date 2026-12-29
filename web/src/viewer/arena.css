@@ -1,0 +1,55 @@
+.arena-viewer {
+  width: 100%;
+  margin: auto;
+  color: #ffdf9c;
+  background: #281711;
+  text-align: center;
+  font:
+    600 1rem system-ui,
+    sans-serif;
+}
+.arena-viewer canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 68dvh;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.arena-viewer p {
+  margin: 0;
+  padding: 0.55em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arena-viewer > div {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem;
+  flex-wrap: wrap;
+}
+.arena-viewer button {
+  background: #703721;
+  color: #ffe0a2;
+  border: 1px solid #da994b;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+  font: inherit;
+}
+.arena-viewer input[type="range"] {
+  flex: 1;
+  min-width: 4rem;
+  accent-color: #ffc968;
+}
+.arena-tv {
+  font-size: min(1.6vw, 2.6vh);
+}
+.arena-tv canvas {
+  max-height: 72dvh;
+}
+.arena-thumbnail p {
+  display: none;
+}

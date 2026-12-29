@@ -7,13 +7,10 @@ import { project } from "./clock";
 import { api } from "../api";
 import { StageReplay } from "./StageReplay";
 
-vi.mock("./replays", () => ({
-  getReplay: () =>
-    Promise.resolve({
-      loadouts: { A: { weapon: "axe" }, B: { weapon: "spear" } },
-      turns: Array.from({ length: 50 }, () => null),
-    }),
-}));
+import { live } from "../viewer/replay/fixture";
+vi.mock("../viewer/render/arena", () => ({ createArena: () => vi.fn() }));
+const sample = live(50);
+vi.mock("./replays", () => ({ getReplay: () => Promise.resolve(sample) }));
 
 const match = { id: "m", A: "red", B: "blue", has_replay: true } as StageMatch;
 const base: Stage = {
@@ -87,8 +84,8 @@ test("a device that streams gets the match in pieces and stays on the beat", asy
   let played = 14; // what the server has given out
   const ask = vi.spyOn(api, "stageTurns").mockImplementation((_match, after) =>
     Promise.resolve({
-      ...(after === 0 && { start: { loadouts: { A: { weapon: "axe" }, B: { weapon: "spear" } } } }),
-      turns: Array.from({ length: Math.max(played - after, 0) }, () => null),
+      ...(after === 0 && { start: sample }),
+      turns: sample.turns.slice(after, played),
     }),
   );
   await show({ ...base, streamed: true });

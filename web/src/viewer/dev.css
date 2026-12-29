@@ -17,7 +17,6 @@ header {
   font-size: 0.8rem;
 }
 strong,
-summary,
 #position {
   color: #ffc968;
 }
@@ -115,15 +114,6 @@ select:enabled:hover {
   font-size: 0.9rem;
   color: #dfba93;
 }
-details {
-  border-top: 1px solid #674532;
-  padding: 1rem 0;
-  margin-top: 1rem;
-}
-summary {
-  cursor: pointer;
-  margin-bottom: 1rem;
-}
 @media (max-width: 800px) {
   .workspace {
     grid-template-columns: 100%;
@@ -133,5 +123,60 @@ summary {
   }
   #frames {
     grid-template-columns: repeat(6, 1fr);
+  }
+}
+nav {
+  display: flex;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+nav a {
+  color: #dcb784;
+  text-decoration: none;
+  padding: 0.5rem 0;
+  border-bottom: 2px solid transparent;
+}
+nav a[aria-current] {
+  color: #ffda85;
+  border-color: currentColor;
+}
+#app > select {
+  width: auto;
+  margin: 0 1rem 0.6rem 0;
+}
+#app > input {
+  width: min(18rem, 100%);
+}
+#app > p:empty {
+  display: none;
+}
+#app .arena-viewer {
+  margin-top: 1rem;
+  border: 1px solid #986338;
+  box-sizing: border-box;
+}
+@media (min-width: 800px) {
+  main:has(#arena:not([hidden])) {
+    margin: 1rem auto;
+    width: min(94%, 1400px);
+  }
+  main:has(#arena:not([hidden])) header {
+    float: left;
+    margin-top: 0.8rem;
+  }
+  main:has(#arena:not([hidden])) nav {
+    justify-content: end;
+    margin: 0;
+  }
+  #arena h1 {
+    font-size: 1.65rem;
+    margin: 0;
+  }
+  #arena > p {
+    margin: 0.3rem 0 0.6rem;
+  }
+  #arena .arena-viewer {
+    margin: 0 auto;
+    width: min(100%, max(510px, calc((100dvh - 310px) * 16 / 9)));
   }
 }
