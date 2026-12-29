@@ -3,10 +3,80 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <title>Viewer test page</title>
+    <title>Sprite playground · GladAItor</title>
   </head>
   <body>
-    <div id="app"></div>
+    <main>
+      <header><strong>GladAItor</strong> / Art tools</header>
+      <h1>Sprite playground</h1>
+      <div class="workspace">
+        <section aria-label="Preview">
+          <canvas width="624" height="351" aria-label="Gladiator animation"></canvas>
+          <div class="transport">
+            <button id="prev" aria-label="Previous frame">◀</button>
+            <button id="play">Pause</button>
+            <button id="next" aria-label="Next frame">▶</button>
+            <span id="position"></span>
+          </div>
+          <div id="frames" aria-label="Animation frames"></div>
+          <p role="status" id="status"></p>
+        </section>
+        <section class="settings" aria-label="Sprite controls">
+          <label
+            >Team<select id="team">
+              <option>Red</option>
+              <option>Blue</option>
+            </select></label
+          >
+          <label
+            >Weapon<select id="weapon">
+              <option>Gladius</option>
+              <option>Spear</option>
+              <option>Axe</option>
+            </select></label
+          >
+          <label
+            >Shield<select id="shield">
+              <option>Parma</option>
+              <option>Scutum</option>
+              <option disabled>None</option>
+            </select></label
+          >
+          <label
+            >Facing<select id="facing">
+              <option value="right">Right</option>
+              <option value="left">Left</option>
+              <option value="up">Up</option>
+              <option value="down">Down</option>
+            </select></label
+          >
+          <label>Animation<select id="animation"></select></label>
+          <label
+            >Background<select id="background">
+              <option>Arena</option>
+              <option>Grid</option>
+              <option>Plain</option>
+            </select></label
+          >
+          <label
+            >Scale<select id="scale">
+              <option value="1">1×</option>
+              <option value="2" selected>2×</option>
+              <option value="3">3×</option>
+              <option value="4">4×</option>
+            </select></label
+          >
+          <label
+            ><span id="rate">12 FPS</span><input id="fps" type="range" min="1" max="30" value="12"
+          /></label>
+          <label><input type="checkbox" id="anchor" /> Show foot anchor</label>
+        </section>
+      </div>
+      <details>
+        <summary>Replay file preview</summary>
+        <div id="app"></div>
+      </details>
+    </main>
     <script type="module" src="/src/viewer/dev.ts"></script>
   </body>
 </html>

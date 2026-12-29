@@ -1,0 +1,137 @@
+@import "../styles/globals.css";
+body {
+  margin: 0;
+  background: #1c1311;
+  color: #f6e1bd;
+  font: 16px system-ui;
+  color-scheme: dark;
+}
+main {
+  width: min(1160px, 94%);
+  margin: 4vh auto;
+}
+header {
+  color: #be9c7d;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  font-size: 0.8rem;
+}
+strong,
+summary,
+#position {
+  color: #ffc968;
+}
+h1 {
+  font:
+    700 clamp(1.7rem, 4vw, 3rem) Cinzel,
+    serif;
+  margin: 0.35em 0;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  gap: 1.3rem;
+}
+canvas {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+canvas[width="624"] {
+  outline: 1px solid #ad7c44;
+}
+.settings {
+  padding: 1rem;
+  background: #30201b;
+  border-top: 3px solid #ce9145;
+  align-self: start;
+  display: grid;
+  gap: 12px;
+}
+label,
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+label {
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+label:last-child {
+  justify-content: start;
+}
+input,
+select {
+  accent-color: #e3a452;
+  cursor: pointer;
+}
+input[type="range"],
+select {
+  width: 8rem;
+}
+button,
+select {
+  background: #432d24;
+  color: inherit;
+  border: 1px solid #815a40;
+  padding: 0.55rem;
+  font: inherit;
+  cursor: pointer;
+}
+button:enabled:hover,
+select:enabled:hover {
+  background: #65432d;
+}
+:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.transport {
+  margin: 14px 0;
+}
+#play {
+  min-width: 5em;
+}
+#position {
+  margin-left: auto;
+  font: 14px monospace;
+}
+#frames {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+}
+#frames button {
+  padding: 0;
+  min-width: 0;
+  background: #281c19;
+}
+#frames [aria-pressed="true"] {
+  outline: 2px solid #ffc968;
+  background: #563323;
+}
+#status {
+  font-size: 0.9rem;
+  color: #dfba93;
+}
+details {
+  border-top: 1px solid #674532;
+  padding: 1rem 0;
+  margin-top: 1rem;
+}
+summary {
+  cursor: pointer;
+  margin-bottom: 1rem;
+}
+@media (max-width: 800px) {
+  .workspace {
+    grid-template-columns: 100%;
+  }
+  .settings {
+    grid-template-columns: repeat(auto-fit, minmax(218px, 1fr));
+  }
+  #frames {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}

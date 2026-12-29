@@ -1,0 +1,31 @@
+{
+  "anchor": [
+    44,
+    68
+  ],
+  "width": 112,
+  "columns": 12,
+  "rows": [
+    "idle",
+    "attack",
+    "walk",
+    "hurt",
+    "knockback",
+    "brace",
+    "block"
+  ],
+  "directions": {
+    "right": {
+      "y": 0,
+      "height": 74
+    },
+    "up": {
+      "y": 518,
+      "height": 96
+    },
+    "down": {
+      "y": 1190,
+      "height": 96
+    }
+  }
+}

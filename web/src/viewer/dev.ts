@@ -1,3 +1,4 @@
+import "./playground";
 /** The viewer's test page: open a replay file, or `/dev.html?replay=<url>`. */
 import { loadReplay, mountViewer } from ".";
 
@@ -26,4 +27,7 @@ picker.onchange = () => {
   if (file) void open(file);
 };
 const url = new URLSearchParams(location.search).get("replay");
-if (url) void open(url);
+if (url) {
+  document.querySelector("details")?.setAttribute("open", "");
+  void open(url);
+}
