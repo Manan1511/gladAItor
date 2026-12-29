@@ -2,7 +2,7 @@
 
 Everything in the viewer is pixel art on a logical canvas of **624 x 351**, the size of
 [`arena.png`](arena.png). Source art lives in `web/art/`, and `scripts/build_sprites.py` turns
-it into the atlases in `web/public/atlas/`.
+it into the atlases in `public/atlas/`.
 
 ## Sizes
 

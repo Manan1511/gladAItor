@@ -1,6 +1,6 @@
 """Build the viewer's atlases and review sheets from the art sources in ``web/art/``.
 
-Writes ``web/public/atlas/`` (the clean arena plate and one PNG plus JSON per sprite layer,
+Writes ``public/atlas/`` (the clean arena plate and one PNG plus JSON per sprite layer,
 team-coloured layers once per team) and ``docs/art/review/`` (contact sheet, grid check and a
 composed mock). The output depends only on the sources, so rebuilding changes nothing.
 
@@ -18,7 +18,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "web" / "art"
-ATLAS = ROOT / "web" / "public" / "atlas"
+ATLAS = ROOT / "public" / "atlas"
 REVIEW = ROOT / "docs" / "art" / "review"
 PLATE = ROOT / "docs" / "art" / "arena.png"
 COLUMNS = 8

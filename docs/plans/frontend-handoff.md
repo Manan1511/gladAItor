@@ -46,7 +46,7 @@ with it. See contract 4 in [webapp-split.md](webapp-split.md).
 | `web/art/palette.json` | Colours and the team colour swap |
 | `web/art/layers.json` | Draw order per facing |
 | `web/art/geometry.json` | The four floor corners used to project the board grid |
-| `web/public/atlas/` | Generated PNG and JSON atlases, plus the arena with its baked grid removed |
+| `public/atlas/` | Generated PNG and JSON atlases, plus the arena with its baked grid removed |
 | `scripts/build_sprites.py` | Builds both generated folders |
 
 Rebuild after any art change (needs [uv](https://docs.astral.sh/uv/); Pillow is fetched for the

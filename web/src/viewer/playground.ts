@@ -127,7 +127,7 @@ async function reload() {
     showClip();
   } catch {
     if (ticket === request)
-      status.textContent = "Cannot load artwork. Check the generated files in web/public/atlas.";
+      status.textContent = "Cannot load artwork. Check the generated files in public/atlas.";
   }
 }
 
