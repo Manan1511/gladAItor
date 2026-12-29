@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   appType: "mpa",
+  publicDir: "../public",
   build: {
     // The server's security policy refuses data: URLs, so never inline small files.
     assetsInlineLimit: 0,
