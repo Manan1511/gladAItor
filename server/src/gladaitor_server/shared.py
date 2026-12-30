@@ -95,7 +95,15 @@ class SharedEventMiddleware:
                 return
             if not message.get("more_body", False):
                 break
-        messages = await asyncio.to_thread(self._process, scope, bytes(body), readonly)
+        payload = bytes(body)
+        messages = None
+        if path == "/api/stage" and scope["method"] == "GET":
+            # A host-driven fight never advances via a GET. Use a consistent read so
+            # spectator polls cannot queue for the same row lock as the host's writes.
+            messages = await asyncio.to_thread(self._process, scope, payload, True, live_only=True)
+        if messages is None:
+            messages = await asyncio.to_thread(self._process, scope, payload, readonly)
+        assert messages is not None
         for message in messages:
             await send(message)
 
@@ -120,7 +128,9 @@ class SharedEventMiddleware:
             answer["start"] = start
         return JSONResponse(answer)
 
-    def _process(self, scope: Scope, body: bytes, readonly: bool) -> list[Message]:
+    def _process(
+        self, scope: Scope, body: bytes, readonly: bool, *, live_only: bool = False
+    ) -> list[Message] | None:
         """Run blocking database work away from the server's event loop."""
         manager = (
             self.store.read_transaction(self.event_id)
@@ -150,6 +160,9 @@ class SharedEventMiddleware:
             if files.exists("host.json"):
                 arena.host = HostStatus(**files.read_json("host.json"))
             director = Director(arena)
+            if live_only and director.live is None:
+                # Archived stage playback may advance on GET and must keep its write lock.
+                return None
             limiters = (
                 Limiter(8, 300, clock=time.time),
                 Limiter(100, 300, clock=time.time),

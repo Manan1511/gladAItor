@@ -28,6 +28,8 @@ PROGRESS_EVERY: Final = 10.0
 BACKUP_EVERY: Final = 3600.0
 LIVE_DELAYS: Final = {"intro": 3.0, "start": 0.6, "turn": 0.6, "result": 5.0}
 LIVE_FINAL_TURN: Final = 1.5
+LIVE_REQUEST_TIMEOUT: Final = httpx.Timeout(8.0, connect=5.0)
+LIVE_RETRY_DELAY: Final = 1.0
 
 
 class AgentStoppedError(Exception):
@@ -159,7 +161,11 @@ class Agent:
             while True:
                 try:
                     response = await self._send(
-                        "POST", f"/api/host/jobs/{job_id}/live", json=payload
+                        "POST",
+                        f"/api/host/jobs/{job_id}/live",
+                        json=payload,
+                        timeout=LIVE_REQUEST_TIMEOUT,
+                        retry_delay=LIVE_RETRY_DELAY,
                     )
                 except (httpx.HTTPError, AgentStoppedError) as exc:
                     raise LiveShowError("the stage stopped accepting the match") from exc
@@ -244,7 +250,9 @@ class Agent:
 
     # ------------------------------------------------------------ requests
 
-    async def _send(self, method: str, path: str, **content: Any) -> httpx.Response:
+    async def _send(
+        self, method: str, path: str, *, retry_delay: float | None = None, **content: Any
+    ) -> httpx.Response:
         """Repeat a request until the server answers.
 
         Raises:
@@ -255,19 +263,21 @@ class Agent:
             try:
                 response = await self._client.request(method, path, **content)
             except httpx.TransportError as exc:
-                log.warning("the web server is unreachable (%s), trying again", type(exc).__name__)
+                log.warning("%s %s failed (%s), trying again", method, path, type(exc).__name__)
             else:
                 if response.status_code == httpx.codes.UNAUTHORIZED:
                     raise AgentStoppedError("the web server does not accept GLADAITOR_HOST_TOKEN")
                 if response.status_code < httpx.codes.INTERNAL_SERVER_ERROR:
                     return response.raise_for_status()
-                log.warning("the web server answered %s, trying again", response.status_code)
-            await self._pause()
+                log.warning("%s %s returned %s, trying again", method, path, response.status_code)
+            await self._pause(retry_delay)
 
-    async def _pause(self) -> None:
+    async def _pause(self, delay: float | None = None) -> None:
         """Wait before asking again, but notice a stop at once."""
         try:
-            await asyncio.wait_for(self._stopping.wait(), self._retry_delay)
+            await asyncio.wait_for(
+                self._stopping.wait(), self._retry_delay if delay is None else delay
+            )
         except TimeoutError:
             return
         if self._stopping.is_set():

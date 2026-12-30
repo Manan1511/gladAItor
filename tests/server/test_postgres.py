@@ -14,6 +14,7 @@ import threading
 import time
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -296,7 +297,10 @@ def test_live_turns_and_result_are_visible_only_when_published(tmp_path):
         assert second.get("/api/stage").json()["match"]["result"] is None
         assert publish(1, "start", replay).status_code == 200
         assert publish(2, "turn", replay["turns"][0]).status_code == 200
-        state = second.get("/api/stage").json()
+        with ThreadPoolExecutor() as reader, store.transaction(event):
+            # A spectator should get the last committed state even while a writer owns
+            # the event lock. The old route would wait for this transaction to end.
+            state = reader.submit(second.get, "/api/stage").result(timeout=5).json()
         assert state["live"] and state["match"]["result"] is None
         turns = second.get("/api/stage/turns", params={"match": fight, "after": 0}).json()
         assert turns["turns"] == replay["turns"][:1]

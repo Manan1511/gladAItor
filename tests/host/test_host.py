@@ -397,6 +397,32 @@ def test_lost_connections_never_repeat_or_lose_a_submission(tmp_path):
     assert list(setup.root.with_name("event.outbox").iterdir()) == []
 
 
+def test_live_turn_read_timeout_retries_the_same_update(tmp_path, monkeypatch):
+    requests = []
+    monkeypatch.setattr("gladaitor_host.agent.LIVE_DELAYS", {})
+    monkeypatch.setattr("gladaitor_host.agent.LIVE_RETRY_DELAY", 0.01)
+
+    def response(request):
+        requests.append(request)
+        if len(requests) == 2:
+            raise httpx.ReadTimeout("lost turn acknowledgement", request=request)
+        return httpx.Response(200, json={"verdict": None})
+
+    async def scenario():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(response), base_url="https://testserver"
+        ) as client:
+            publish = Agent(client, tmp_path / "event")._live_show("job")
+            await publish("intro", {"A": "red", "B": "blue"})
+            await publish("turn", {"state": {"turn": 1}})
+            await publish("turn", {"state": {"turn": 2}})
+
+    asyncio.run(scenario())
+    assert requests[1].content == requests[2].content
+    assert requests[1].extensions["timeout"]["read"] == 8.0
+    assert [json.loads(r.content)["index"] for r in requests] == [0, 1, 1, 2]
+
+
 def test_a_restart_before_reporting_sends_the_saved_result(tmp_path):
     setup = Setup(tmp_path)
 
