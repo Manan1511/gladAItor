@@ -336,7 +336,7 @@ footer h2 {
 @media (max-width: 760px) {
   .cover,
   .spread {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .downloads {
     flex-direction: row;

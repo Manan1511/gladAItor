@@ -509,6 +509,9 @@
   }
 }
 @media (max-width: 750px) {
+  .world .hud {
+    flex-wrap: wrap;
+  }
   .world .compass button {
     flex-direction: column;
     gap: 0.2rem;
