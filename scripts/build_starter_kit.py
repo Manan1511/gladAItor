@@ -56,8 +56,8 @@ def main() -> None:
     offline_html = online_html.replace('href="/handbook.css"', 'href="handbook.css"')
     offline_html = offline_html.replace('href="/favicon.svg"', 'href="favicon.svg"')
     offline_html = re.sub(
-        r'(<a\b[^>]*href="/downloads/gladaitor-starter-kit\.zip"[^>]*>).*?(</a>)',
-        r"\1Open the setup guide\2",
+        r'href="/downloads/gladaitor-starter-kit\.zip"\s+download\s*>.*?</a\s*>',
+        'href="README.md">Open the setup guide</a>',
         offline_html,
         flags=re.DOTALL,
     )
@@ -81,6 +81,13 @@ def main() -> None:
         ),
         "references/kit-walkthrough.md": read(ROOT / "docs" / "kit-walkthrough.md"),
     }
+    files.update(
+        {
+            asset.relative_to(PUBLIC).as_posix(): read(asset)
+            for asset in (PUBLIC / "handbook-media").iterdir()
+            if asset.is_file()
+        }
+    )
     ready_bot = PUBLIC / "downloads" / "gladaitor-starter-bot.zip"
     full_kit = PUBLIC / "downloads" / "gladaitor-starter-kit.zip"
     write_atomic(ready_bot, bot_zip)

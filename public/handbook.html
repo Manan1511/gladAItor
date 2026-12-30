@@ -5,891 +5,469 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="The GladAItor field handbook: build a bot, learn the arena, and submit your kit."
+      content="The GladAItor participant guide to weapons, bot code, submissions, and tournament rules."
     />
-    <meta name="theme-color" content="#281a20" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="/handbook.css" />
-    <title>Field Handbook · GladAItor</title>
+    <title>GladAItor Field Handbook</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="handbook.css" />
   </head>
   <body>
-    <a class="skip" href="#field-notes">Skip to the handbook</a>
-    <div class="book">
+    <a class="skip" href="#arena">Skip to the guide</a>
+    <main class="book">
       <header class="cover">
         <div class="cover-copy">
-          <h1>Enter the<br /><em>arena.</em></h1>
-          <p class="cover-signature">
-            <span class="seal">G</span> GladAItor · Field Guide No. 01
+          <p class="imprint">
+            <img src="favicon.svg" width="29" height="29" alt="" /> GLADAITOR
           </p>
-          <p class="cover-subtitle">
-            A team handbook for building bots that think before they strike.
+          <h1>Field<br />Handbook</h1>
+          <p class="lede">
+            Pick a weapon, write your first bot, and send it into the Colosseum.
           </p>
-          <p class="cover-intro">
-            Your bot sees the board, chooses one move, and meets an opponent
-            choosing at the same time. Learn the rules, tune a strategy, and
-            send your fighter in.
-          </p>
-          <div class="cover-actions">
+          <div class="downloads">
             <a
-              class="button button-bright"
+              class="button primary"
               href="/downloads/gladaitor-starter-kit.zip"
               download
-              >Download the starter kit ↓</a
+              >Download starter kit</a
             >
             <a
-              class="button button-quiet"
+              class="button secondary"
               href="/downloads/gladaitor-starter-bot.zip"
               download
-              >Get a ready-to-upload bot</a
+              >Get a sample bot ZIP</a
             >
           </div>
-          <p class="cover-note">
-            A practical guide · rules, code, submissions, and ties
-          </p>
         </div>
-        <figure class="arena-plate">
-          <svg
-            class="arena-art"
-            viewBox="0 0 620 440"
-            role="img"
-            aria-labelledby="arena-title arena-desc"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <title id="arena-title">
-              Two fighters face across a square arena
-            </title>
-            <desc id="arena-desc">
-              A tiled arena between warm stone walls, with the red fighter on
-              the left and the blue fighter on the right.
-            </desc>
-            <defs>
-              <pattern
-                id="sand"
-                width="40"
-                height="28"
-                patternUnits="userSpaceOnUse"
-              >
-                <rect width="40" height="28" fill="#b96f36" />
-                <path
-                  d="M0 1h39v26H1z"
-                  fill="#ce8747"
-                  stroke="#4c2a20"
-                  stroke-width="2"
-                />
-                <path d="M4 4h32v19H4z" fill="#e4ad66" opacity=".7" />
-              </pattern>
-              <pattern
-                id="crowd"
-                width="19"
-                height="18"
-                patternUnits="userSpaceOnUse"
-              >
-                <path
-                  d="M5 2h8v8H5z"
-                  fill="#9a3c2c"
-                  stroke="#351b18"
-                  stroke-width="2"
-                />
-                <path d="M7 10h4v6H7z" fill="#e4b16d" stroke="#351b18" />
-              </pattern>
-            </defs>
-            <path
-              d="M28 112 92 59h436l64 53v267H28z"
-              fill="#6d3d2b"
-              stroke="#2a1513"
-              stroke-width="10"
-            />
-            <path
-              d="M43 126 103 79h414l60 47v237H43z"
-              fill="url(#crowd)"
-              stroke="#e4ad66"
-              stroke-width="5"
-            />
-            <path
-              d="m102 131 415 0 57 208H45z"
-              fill="url(#sand)"
-              stroke="#2a1513"
-              stroke-width="8"
-            />
-            <path
-              d="m139 160 340 0 42 148H98z"
-              fill="#ebc079"
-              stroke="#57301d"
-              stroke-width="5"
-            />
-            <path
-              d="M196 160v148m68-148v148m68-148v148m68-148v148M114 197h392m-402 37h412m-422 37h432"
-              fill="none"
-              stroke="#a36537"
-              stroke-width="2"
-            />
-            <path
-              d="M256 215h108v55H256z"
-              fill="#d49c54"
-              stroke="#57301d"
-              stroke-width="4"
-            />
-            <path
-              d="M283 226h10v10h-10zm30 0h10v10h-10zm-15 18h10v10h-10z"
-              fill="#fff0c9"
-            />
-            <path
-              d="M59 124V83h41v47m420-6V83h41v47"
-              fill="#b47742"
-              stroke="#351b18"
-              stroke-width="6"
-            />
-            <path
-              d="M73 83V51h13v32m-6-30h25v10H80m428 20V51h13v32m-19-30h25v10h-25"
-              fill="#e0ac60"
-              stroke="#351b18"
-              stroke-width="5"
-            />
-            <g
-              transform="translate(175 188)"
-              stroke="#2a1715"
-              stroke-width="4"
-              stroke-linejoin="round"
-            >
-              <path d="M-5 2h22l8 15-5 23h-24l-7-18z" fill="#8f2e27" />
-              <path d="M-2-9h20l4 13-8 6H0l-7-7z" fill="#e1b06c" />
-              <path
-                d="M-11 13-28 7l-5 9 22 8m42-7 17-9 5 9-18 12"
-                fill="#b44331"
-              />
-              <path d="M-3 39-10 63h12l7-21m5-3 9 24h12L17 39" fill="#43241b" />
-              <path d="M-15-9l3-17 14-10 15 5 7 16-9 8H-9z" fill="#a82d26" />
-              <path d="M-11-26 1-38l13 3 7 10z" fill="#e8b85f" />
-            </g>
-            <g
-              transform="translate(445 188)"
-              stroke="#20191b"
-              stroke-width="4"
-              stroke-linejoin="round"
-            >
-              <path d="M-17 3H5l8 14-5 23h-24l-7-18z" fill="#244f8b" />
-              <path d="M-15-9H5L9 4 1 10h-14l-7-7z" fill="#e1b06c" />
-              <path
-                d="M-22 14-39 7l-5 9 22 8m42-7 17-9 5 9-18 12"
-                fill="#376cab"
-              />
-              <path d="M-14 39-21 63h12l7-21m5-3 9 24h12L6 39" fill="#43241b" />
-              <path d="M-25-9l3-17 14-10 15 5 7 16-9 8h-21z" fill="#23518f" />
-              <path d="M-21-26-9-38 4-35l7 10z" fill="#e8b85f" />
-            </g>
-            <path
-              d="M209 206h51m104 0h51"
-              stroke="#321c18"
-              stroke-width="3"
-              stroke-dasharray="8 8"
-            />
-            <path d="M300 87h20m-10-10v20" stroke="#fff0c9" stroke-width="4" />
-          </svg>
+        <figure class="cover-art">
+          <img
+            class="game"
+            src="handbook-media/arena-opening.webp"
+            width="624"
+            height="351"
+            alt="GladAItor arena showing a spear fighter and an axe fighter at opposite ends of the sand floor"
+          />
           <figcaption>
-            <span>FIELD SKETCH 01</span> Every turn is a duel of decisions.
+            Spear + scutum vs. axe · Opening turn from an engine replay
           </figcaption>
         </figure>
       </header>
 
-      <nav class="chapter-nav" aria-label="Handbook chapters">
-        <a href="#start">Start here</a><a href="#engine">Turn order</a
-        ><a href="#armoury">Weapons</a> <a href="#json">Bot code</a
-        ><a href="#submit">Submit</a><a href="#ties">Ties &amp; points</a>
+      <nav aria-label="Handbook contents">
+        <a href="#arena">The arena</a>
+        <a href="#weapons">Weapons</a>
+        <a href="#code">Bot code</a>
+        <a href="#submit">Enter the tournament</a>
+        <a href="#ties">Scoring &amp; ties</a>
       </nav>
 
-      <main id="field-notes">
-        <section class="chapter" id="start">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">✦</span>
-            <div><h2>Make a fighter. Make a plan.</h2></div>
-          </div>
-          <p class="lede">
-            You do not need a giant model to start. A small script that
-            understands range, fire, and timing can already make a real plan.
-          </p>
-          <div class="steps-grid">
-            <article class="step-card">
-              <span class="step-mark">A</span>
-              <h3>Open the kit</h3>
-              <p>
-                Download the kit, unzip it, and explore the scripted example and
-                trained hybrid.
-              </p>
-            </article>
-            <article class="step-card">
-              <span class="step-mark">B</span>
-              <h3>Choose a loadout</h3>
-              <p>
-                Set weapon and shield in <code>LOADOUT</code>. Equipment shapes
-                every decision.
-              </p>
-            </article>
-            <article class="step-card">
-              <span class="step-mark">C</span>
-              <h3>Try matchups</h3>
-              <p>
-                Run both sides, try different styles, and watch the replay
-                before changing your plan.
-              </p>
-            </article>
-            <article class="step-card">
-              <span class="step-mark">D</span>
-              <h3>Send it in</h3>
-              <p>
-                Zip the files your bot needs, keep <code>main.py</code> at the
-                top, then upload in your team Armoury.
-              </p>
-            </article>
-          </div>
-          <div class="download-strip">
-            <span class="mini-book" aria-hidden="true">B</span>
-            <p>
-              <strong>Want the files first?</strong><br />The starter kit
-              includes two bot examples and this handbook for offline reading.
+      <section id="arena">
+        <h2>The arena</h2>
+        <div class="spread">
+          <div>
+            <p class="lede">
+              Every turn, both bots see the same board and choose one action.
+              The engine then resolves those choices together.
             </p>
-            <a
-              class="button button-dark"
-              href="/downloads/gladaitor-starter-kit.zip"
-              download
-              >Get the full kit</a
-            >
-          </div>
-          <span class="page-number">03</span>
-        </section>
-
-        <section class="chapter chapter-engine" id="engine">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">↻</span>
-            <div><h2>Both players choose before either moves.</h2></div>
-          </div>
-          <div class="engine-layout">
-            <div>
-              <p class="lede">
-                Each bot sees the same start-of-turn state. It returns one
-                action; then the engine resolves both actions together and sends
-                a fresh observation.
-              </p>
-              <div
-                class="turn-map"
-                role="img"
-                aria-label="Observe, choose, resolve together, repeat"
-              >
-                <div>
-                  <b>1</b><strong>Observe</strong
-                  ><small>Board, fighters, gifts, legal moves</small>
-                </div>
-                <span aria-hidden="true">→</span>
-                <div>
-                  <b>2</b><strong>Choose</strong
-                  ><small>One action from your script</small>
-                </div>
-                <span aria-hidden="true">→</span>
-                <div>
-                  <b>3</b><strong>Resolve</strong
-                  ><small>Both choices, at the same time</small>
-                </div>
-                <span aria-hidden="true">↻</span>
-              </div>
-            </div>
-            <aside class="margin-note note-orange">
-              <span class="note-label">THE IMPORTANT BIT</span>
-              <p>
-                Moving away does not dodge a hit. Attacks check the opponent’s
-                position at the start of the turn.
-              </p>
-              <p>
-                That makes prediction and timing matter. Do not assume your move
-                happens first.
-              </p>
-            </aside>
-          </div>
-          <div class="collision-note">
-            <strong>Moves resolve together.</strong
-            ><span
-              >If both fighters choose the same destination, both stay put. A
-              direct swap also leaves both in place. Walking into a tile the
-              other fighter keeps is blocked.</span
-            >
-          </div>
-          <div class="resolution">
-            <p class="resolution-title">A turn resolves in this order</p>
-            <ol class="phase-list">
-              <li><b>Intent</b><span>Illegal actions become wait.</span></li>
+            <ol class="timeline">
               <li>
-                <b>Movement</b
-                ><span>Moves and lunges happen; brace may stop a mover.</span>
+                <strong>Choose.</strong> Read your position, your opponent,
+                hazards, gifts and legal actions. Return one action.
               </li>
               <li>
-                <b>Combat</b
-                ><span>Attacks use start-of-turn target positions.</span>
+                <strong>Move.</strong> Aim for a tile. If both choose the same
+                destination or try to swap tiles, both stay put. Brace can stop
+                a move into adjacent range.
               </li>
-              <li><b>Push</b><span>A spear hit can push one tile.</span></li>
-              <li><b>Gifts</b><span>Pick up, land, announce.</span></li>
               <li>
-                <b>Fire &amp; finish</b
-                ><span>Fire hurts; the engine checks for a winner.</span>
+                <strong>Fight.</strong> Attacks target the enemy’s start-of-turn
+                tile. Damage lands together, then spear hits can push.
+              </li>
+              <li>
+                <strong>Survive.</strong> The engine handles gifts and fire,
+                then checks who is still standing.
               </li>
             </ol>
-          </div>
-          <div class="arena-facts">
-            <div class="fact">
-              <span class="fact-icon">GRID</span><strong>13 × 13</strong
-              ><small>Square arena</small>
-            </div>
-            <div class="fact">
-              <span class="fact-icon">TIME</span><strong>200 turns</strong
-              ><small>Maximum match length</small>
-            </div>
-            <div class="fact">
-              <span class="fact-icon">VIEW</span><strong>Both fighters</strong
-              ><small>Positions, HP, kits and status</small>
-            </div>
-            <div class="fact">
-              <span class="fact-icon">GIFT</span><strong>One secret</strong
-              ><small>Unannounced gifts stay hidden</small>
-            </div>
-          </div>
-          <div class="gift-strip">
-            <div class="gift-item">
-              <span class="gift-seal gift-bread">+15</span
-              ><span><b>Bread</b><small>Restore HP</small></span>
-            </div>
-            <div class="gift-item">
-              <span class="gift-seal gift-helm">12</span
-              ><span
-                ><b>Helmet</b><small>Absorb damage for 10 turns</small></span
-              >
-            </div>
-            <div class="gift-item">
-              <span class="gift-seal gift-laurel">+25%</span
-              ><span
-                ><b>Laurel</b><small>Deal more damage for 4 turns</small></span
-              >
-            </div>
-            <p>
-              Incoming gifts are announced 3 turns before they land. Only an
-              unannounced gift is hidden.
+            <p class="note">
+              <strong>Read the grid.</strong> The board is 13 × 13. Positions
+              are <code>[x, y]</code> from the top left. East adds to x, south
+              adds to y.
             </p>
           </div>
-          <p class="fire-note">
-            <strong>Fire closes in:</strong> The outer ring starts burning on
-            turn 80. Another ring catches fire every 10 turns; standing in fire
-            costs 5 HP per turn. From turn 130, only the centre tile is safe.
-          </p>
-          <span class="page-number">04</span>
-        </section>
-
-        <section class="chapter" id="armoury">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">⚔</span>
-            <div><h2>Every kit has a different rhythm.</h2></div>
-          </div>
-          <p class="lede">
-            Damage is only one part of a matchup. Reach, shields, cooldowns, and
-            decisions can turn the same loadout into very different fighters.
-          </p>
-          <div class="weapon-grid">
-            <article class="weapon-card weapon-red">
-              <div class="weapon-art">
-                <svg
-                  viewBox="0 0 160 124"
-                  role="img"
-                  aria-label="Illustration of a gladius"
-                >
-                  <path
-                    d="m80 12 17 10v45l-12 17h-10L63 67V22z"
-                    fill="#b8c7d1"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="M80 15v64m-33-9h66l-5 10H52z"
-                    fill="#d89a3d"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="M71 84h18v23H71z"
-                    fill="#7a3527"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="M68 107h24v8H68z"
-                    fill="#d49c48"
-                    stroke="#321b17"
-                    stroke-width="4"
-                  />
-                </svg>
-              </div>
-              <h3>Gladius</h3>
-              <p class="weapon-type">Fast blade · close range</p>
-              <ul>
-                <li><b>14 damage</b> at 1 tile.</li>
-                <li>
-                  <b>Lunge:</b> step one tile toward the rival, then hit if
-                  their start-of-turn square is adjacent to your landing tile;
-                  cooldown 4.
-                </li>
-                <li>Pair with a parma or scutum.</li>
-              </ul>
-              <p class="tactic">
-                <span>TRY THIS</span>Keep your lunge ready for the turn your
-                rival commits to closing.
-              </p>
-            </article>
-            <article class="weapon-card weapon-gold">
-              <div class="weapon-art">
-                <svg
-                  viewBox="0 0 160 124"
-                  role="img"
-                  aria-label="Illustration of a spear"
-                >
-                  <path
-                    d="M78 24 89 11l10 13-10 16z"
-                    fill="#dce1d5"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="M84 37h10l-9 67h-9z"
-                    fill="#ae713b"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="M77 104h13v8H77z"
-                    fill="#6f3726"
-                    stroke="#321b17"
-                    stroke-width="4"
-                  />
-                  <path
-                    d="m63 55 20 4m-22 9 19 3"
-                    stroke="#f0c56e"
-                    stroke-width="4"
-                  />
-                </svg>
-              </div>
-              <h3>Spear</h3>
-              <p class="weapon-type">Long reach · control</p>
-              <ul>
-                <li><b>8 damage</b> at 1 or 2 tiles in a straight line.</li>
-                <li>A hit pushes the target 1 tile in the attack direction.</li>
-                <li>
-                  <b>Brace:</b> 6 damage and stops a moving enemy that ends
-                  adjacent; cooldown 5.
-                </li>
-                <li>Pair with a parma or scutum.</li>
-              </ul>
-              <p class="tactic">
-                <span>TRY THIS</span>A diagonal approach breaks the attack line.
-                Watch where the enemy starts its turn.
-              </p>
-            </article>
-            <article class="weapon-card weapon-blue">
-              <div class="weapon-art">
-                <svg
-                  viewBox="0 0 160 124"
-                  role="img"
-                  aria-label="Illustration of a battle axe"
-                >
-                  <path
-                    d="M73 19h15v89H73z"
-                    fill="#8d5430"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="M86 25h30l17 16-12 34-21 12-16-8 9-19-17-8z"
-                    fill="#b9c6cc"
-                    stroke="#321b17"
-                    stroke-width="5"
-                  />
-                  <path
-                    d="m92 34 26 4 8 7-10 25-13 7-11-5 8-18-15-8z"
-                    fill="#e1e7dd"
-                  />
-                  <path
-                    d="M70 104h21v10H70z"
-                    fill="#d49c48"
-                    stroke="#321b17"
-                    stroke-width="4"
-                  />
-                </svg>
-              </div>
-              <h3>Axe</h3>
-              <p class="weapon-type">Heavy hit · recovery</p>
-              <ul>
-                <li><b>24 damage</b> at 1 tile; then one turn of recovery.</li>
-                <li><b>130 HP.</b> No shield and no special move.</li>
-                <li>Bypasses half of the target’s guard block.</li>
-              </ul>
-              <p class="tactic">
-                <span>TRY THIS</span>Use the recovery turn to reset your angle
-                instead of waiting in reach.
-              </p>
-            </article>
-          </div>
-          <div class="shield-row">
-            <div class="shield-badge">
-              <svg viewBox="0 0 56 64" aria-hidden="true">
-                <path
-                  d="M8 5h40v25Q44 50 28 60 12 50 8 30z"
-                  fill="#ad6d3b"
-                  stroke="#351b18"
-                  stroke-width="4"
-                />
-                <path
-                  d="M28 10v42M13 28h30"
-                  stroke="#f3d28e"
-                  stroke-width="4"
-                />
-              </svg>
+          <div>
+            <figure class="inset">
+              <img
+                class="game"
+                src="handbook-media/arena-fire.webp"
+                width="624"
+                height="351"
+                loading="lazy"
+                alt="Turn 94 of the same match, with two rings of fire enclosing the arena floor"
+              />
+              <figcaption>
+                Turn 94 · The outer ring ignites on turn 80. Another ring
+                follows every 10 turns. Fire deals 5 damage per turn. The centre
+                tile stays safe.
+              </figcaption>
+            </figure>
+            <dl class="loot">
               <div>
-                <h3>Parma</h3>
-                <p>
-                  Blocks 50%. After blocking an adjacent strike, a guard
-                  ripostes for 6 damage.
-                </p>
+                <dt>
+                  <img
+                    src="handbook-media/bread.png"
+                    width="32"
+                    height="32"
+                    alt=""
+                  />
+                  Bread
+                </dt>
+                <dd>Heal 15 HP, up to your maximum.</dd>
               </div>
-            </div>
-            <div class="shield-badge">
-              <svg viewBox="0 0 56 64" aria-hidden="true">
-                <path
-                  d="M8 5h40v25Q44 50 28 60 12 50 8 30z"
-                  fill="#345b82"
-                  stroke="#351b18"
-                  stroke-width="4"
-                />
-                <path
-                  d="M28 10v42M13 28h30"
-                  stroke="#d6e4ef"
-                  stroke-width="4"
-                />
-              </svg>
               <div>
-                <h3>Scutum</h3>
-                <p>Blocks 80%. An axe cuts the shield’s block in half.</p>
+                <dt>
+                  <img
+                    src="handbook-media/helmet.png"
+                    width="32"
+                    height="32"
+                    alt=""
+                  />
+                  Helmet
+                </dt>
+                <dd>Absorb 12 damage for up to 10 turns.</dd>
               </div>
-            </div>
+              <div>
+                <dt>
+                  <img
+                    src="handbook-media/laurel.png"
+                    width="32"
+                    height="32"
+                    alt=""
+                  />
+                  Laurel
+                </dt>
+                <dd>Deal 25% more attack damage for 4 turns.</dd>
+              </div>
+            </dl>
+            <p class="fine">
+              Gifts land on turns 10, 30, 50 and every 20 turns after that. Bots
+              get three turns of warning. Helmet and laurel take effect the turn
+              after pickup.
+            </p>
           </div>
-          <p class="fine-print">
-            Damage and equipment values shown here are the current GladAItor v1
-            rules.
-          </p>
-          <span class="page-number">05</span>
-        </section>
+        </div>
+      </section>
 
-        <section class="chapter chapter-code" id="json">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">{ }</span>
-            <div>
-              <h2>
-                The engine sends an observation. Your function returns one move.
-              </h2>
+      <section id="weapons">
+        <h2>Choose your weapon</h2>
+        <p class="lede">
+          Reach counts along rows and columns. The three weapons reward
+          different decisions about when to step in, hold position, or trade
+          hits.
+        </p>
+        <div class="equipment">
+          <article>
+            <div class="specimen sword">
+              <img
+                class="artifact"
+                src="handbook-media/gladius-artifact.webp"
+                alt="The Mainz gladius in the British Museum"
+                loading="lazy"
+              />
+              <img
+                class="sprite"
+                src="handbook-media/gladius-sprite.png"
+                alt="In-game gladius fighter"
+                loading="lazy"
+              />
             </div>
+            <h3>Gladius</h3>
+            <p class="stats">14 damage · 1 tile · 100 HP</p>
+            <p>
+              <strong>Lunge</strong> steps toward the enemy before trying a
+              strike at their starting tile. Ready again four turns after use.
+              Equip a parma or scutum.
+            </p>
+          </article>
+          <article>
+            <div class="specimen spear">
+              <img
+                class="artifact"
+                src="handbook-media/spear-artifact.webp"
+                alt="An iron spearhead from the Louvre collection"
+                loading="lazy"
+              />
+              <img
+                class="sprite"
+                src="handbook-media/spear-sprite.png"
+                alt="In-game spear fighter"
+                loading="lazy"
+              />
+            </div>
+            <h3>Spear</h3>
+            <p class="stats">8 damage · 1–2 tiles · 100 HP</p>
+            <p>
+              Hits push one tile, even through guard, if there is room.
+              <strong>Brace</strong> deals 6 damage and cancels a move or lunge
+              that ends next to you. Ready again five turns after use. Equip a
+              parma or scutum.
+            </p>
+          </article>
+          <article>
+            <div class="specimen axe">
+              <img
+                class="artifact"
+                src="handbook-media/axe-artifact.webp"
+                alt="An iron axe head with gold decoration from The Met"
+                loading="lazy"
+              />
+              <img
+                class="sprite"
+                src="handbook-media/axe-sprite.png"
+                alt="In-game axe fighter"
+                loading="lazy"
+              />
+            </div>
+            <h3>Axe</h3>
+            <p class="stats">24 damage · 1 tile · 130 HP</p>
+            <p>
+              Halves the enemy’s shield block. After a swing, hit or miss, spend
+              one turn recovering before attacking again. The axe has no shield
+              or special.
+            </p>
+          </article>
+        </div>
+        <div class="shield-line">
+          <div>
+            <img
+              class="shield-sprite"
+              src="handbook-media/parma-sprite.png"
+              alt=""
+              loading="lazy"
+            />
+            <p>
+              <strong>Parma</strong><br />Blocks 50% and returns 6 damage
+              against an adjacent attacker.
+            </p>
           </div>
-          <div class="code-layout">
-            <div class="code-sheet">
-              <div class="code-head">
-                <span>JSON IN · OBSERVATION EXCERPT</span
-                ><span aria-hidden="true">● ● ●</span>
-              </div>
-              <pre><code>{
-  "turn": 12,
-  "you": { "pos": [6, 6], "hp": 92, "weapon": "spear", "shield": "scutum" },
-  "enemy": { "pos": [6, 8], "hp": 74, "weapon": "axe", "attack_ready_in": 0 },
-  "board": { "size": 13, "safe_min": 0, "safe_max": 12 },
+          <div>
+            <img
+              class="shield-sprite"
+              src="handbook-media/scutum-sprite.png"
+              alt=""
+              loading="lazy"
+            />
+            <p>
+              <strong>Scutum</strong><br />Blocks 80%. Guard can be used for at
+              most two consecutive turns with either shield.
+            </p>
+          </div>
+        </div>
+        <p class="fine">
+          Weapon photos show historical examples. The pixel fighters are frames
+          from GladAItor’s sprite sheets. <a href="#credits">Image credits</a>
+        </p>
+      </section>
+
+      <section id="code">
+        <h2>Write your bot</h2>
+        <p class="lede">
+          Inside <code>main.py</code>, set <code>LOADOUT</code> and define
+          <code>act(observation)</code>. Your function receives a Python
+          dictionary and returns one action dictionary.
+        </p>
+        <div class="spread code-spread">
+          <div>
+            <h3>What the engine sends</h3>
+            <p>
+              Sample JSON excerpt. The full observation includes fire bounds,
+              gifts, cooldowns, effects and the enemy’s last action.
+            </p>
+            <pre aria-label="Observation JSON excerpt"><code>{
+  "turn": 23,
+  "you": {"pos": [6, 6], "hp": 92},
+  "enemy": {"pos": [6, 8], "hp": 74},
   "legal_moves": [
-    { "type": "attack" },
-    { "type": "move", "dir": "N" },
-    { "type": "wait" }
+    {"type": "move", "dir": "E"},
+    {"type": "attack"},
+    {"type": "wait"}
   ]
 }</code></pre>
-            </div>
-            <div class="code-arrow" aria-hidden="true">→</div>
-            <div class="code-sheet code-out">
-              <div class="code-head">
-                <span>JSON OUT · ONE ACTION</span
-                ><span class="alive">LEGAL</span>
-              </div>
-              <pre><code>{ "type": "attack" }</code></pre>
-              <p>
-                The runner calls <code>act(observation)</code> for you. Do not
-                print a replay or worker protocol.
-              </p>
-            </div>
           </div>
-          <div class="snippet">
-            <div class="snippet-title">
-              <span>main.py · toy example</span><span>01 — 08</span>
-            </div>
-            <pre><code>LOADOUT = {"weapon": "spear", "shield": "scutum"}
+          <div>
+            <h3>What your bot returns</h3>
+            <p>
+              With a spear, the enemy is two tiles away in the same column, so
+              this attack can hit. Attack can be legal even when a target is out
+              of range.
+            </p>
+            <pre aria-label="Action JSON"><code>{"type": "attack"}</code></pre>
+            <p>
+              Movement uses <code>N</code>, <code>E</code>, <code>S</code> or
+              <code>W</code>. The other actions are <code>attack</code>,
+              <code>guard</code>, <code>special</code> and <code>wait</code>.
+              Pick from <code>legal_moves</code>. A malformed or illegal action
+              becomes a wait.
+            </p>
+          </div>
+        </div>
+        <details>
+          <summary>See a small spear policy</summary>
+          <p>
+            This example attacks in straight-line range and waits otherwise. The
+            scripted example in the starter kit also moves. The hybrid example
+            reads bundled weights.
+          </p>
+          <pre><code>LOADOUT = {"weapon": "spear", "shield": "scutum"}
 
 def act(observation):
-    legal = observation["legal_moves"]
-    if {"type": "attack"} in legal:
-        return {"type": "attack"}
-    # Replace this starter rule with your strategy.
+    x, y = observation["you"]["pos"]
+    ex, ey = observation["enemy"]["pos"]
+    distance = abs(x - ex) + abs(y - ey)
+    attack = {"type": "attack"}
+    if (x == ex or y == ey) and 1 &lt;= distance &lt;= 2:
+        if attack in observation["legal_moves"]:
+            return attack
     return {"type": "wait"}</code></pre>
-          </div>
-          <p class="action-key">
-            <b>Actions:</b> <code>move</code> (N / E / S / W),
-            <code>attack</code>, <code>guard</code>, <code>special</code>, or
-            <code>wait</code>. Check <code>legal_moves</code> before returning
-            an action. The action is the return value of <code>act</code>; do
-            not print JSON to standard output.
-          </p>
-          <div class="model-note">
-            <span class="model-glyph" aria-hidden="true">M</span>
-            <div>
-              <strong>Bring a model, script, or both.</strong>
-              <p>
-                Keep helper modules and local weights beside
-                <code>main.py</code>. Load your <code>model.json</code> once
-                when the worker starts. The starter kit includes a trained
-                opponent-model example; your bot can learn its own weights too.
-              </p>
-            </div>
-          </div>
-          <div class="observation-list">
-            <div>
-              <b>What your bot knows</b
-              ><span
-                >Both positions, HP, loadouts, cooldowns, guards, effects,
-                recent actions, the board, gifts, and legal moves.</span
-              >
-            </div>
-            <div>
-              <b>What stays hidden</b
-              ><span
-                >A gift’s kind and tile before the engine announces it.</span
-              >
-            </div>
-            <div>
-              <b>Safe habit</b
-              ><span
-                >Choose from <code>legal_moves</code>; an invalid or malformed
-                action becomes wait.</span
-              >
-            </div>
-          </div>
-          <span class="page-number">06</span>
-        </section>
+        </details>
+      </section>
 
-        <section class="chapter" id="submit">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">⇧</span>
-            <div><h2>Pack the files your fighter needs.</h2></div>
-          </div>
-          <div class="pack-layout">
-            <div>
-              <p class="lede">
-                Submit one ZIP. Put the contents of your bot folder inside it so
-                the runner can find <code>main.py</code> immediately.
-              </p>
-              <div
-                class="file-stack"
-                aria-label="Example submission ZIP contents"
-              >
-                <div class="zip-folder">
-                  <span>ZIP</span><strong>my-bot.zip</strong>
-                </div>
-                <div class="file-row file-required">
-                  <span class="file-icon">PY</span><b>main.py</b
-                  ><em>required · at the root</em>
-                </div>
-                <div class="file-row">
-                  <span class="file-icon file-data">JS</span><b>model.json</b
-                  ><em>optional · your weights</em>
-                </div>
-                <div class="file-row">
-                  <span class="file-icon file-help">PY</span><b>planner.py</b
-                  ><em>optional · your helpers</em>
-                </div>
-              </div>
-              <p class="file-caption">Zip the files, not the outer folder.</p>
-            </div>
-            <aside class="margin-note note-blue">
-              <span class="note-label">SUBMISSION LIMITS</span>
-              <ul>
-                <li>5 MB maximum, uncompressed.</li>
-                <li>One normal ZIP; no encrypted archive.</li>
-                <li>
-                  Use visible names with letters, numbers, underscore, hyphen,
-                  and dot.
-                </li>
-                <li>
-                  Leave out hidden files, links, and <code>__pycache__</code>.
-                </li>
-                <li>No network access; 1 CPU core and 512 MB RAM.</li>
-                <li>100 ms per action, with a 10-second match bank.</li>
-              </ul>
-            </aside>
-          </div>
-          <div class="website-path">
-            <h3>From code to the Colosseum</h3>
-            <ol>
+      <section id="submit">
+        <h2>Enter the tournament</h2>
+        <div class="spread">
+          <div>
+            <ol class="timeline">
               <li>
-                <b>Sign in</b
-                ><span
-                  >Use your team name and join code from the organiser.</span
-                >
+                <strong>Play locally.</strong> Follow the setup README included
+                in the kit. Try the scripted and hybrid examples against
+                different opponents and review the replays.
               </li>
               <li>
-                <b>Visit the Armoury</b
-                ><span>Choose or drop your ZIP and press Submit bot.</span>
+                <strong>Pack one ZIP.</strong> Zip the contents of your bot
+                folder. <code>main.py</code> goes at the archive root, alongside
+                any weights or modules it needs.
               </li>
               <li>
-                <b>Read the status</b
-                ><span
-                  >Validation and practice may queue. Fix an error and submit a
-                  new version.</span
-                >
+                <strong>Sign in and upload.</strong> Open the tournament
+                website, sign in with your team name and organiser-issued join
+                code, then choose <strong>Armoury → Submit your bot</strong>.
               </li>
               <li>
-                <b>Study the fights</b
-                ><span
-                  >Use Hall for standings, Arena for matches and replays, and
-                  Watch live for the show.</span
-                >
+                <strong>Check validation.</strong> Version history shows whether
+                the archive was accepted. If rejected, read the reason, fix the
+                files, and upload a new ZIP.
+              </li>
+              <li>
+                <strong>Follow the event.</strong> Visit the Hall of Fame for
+                standings and the Arena for match history. Use
+                <strong>Watch live</strong> to follow the current bout.
               </li>
             </ol>
           </div>
-          <div class="download-strip download-strip-blue">
-            <span class="mini-book" aria-hidden="true">ZIP</span>
+          <aside class="packing">
+            <h3>Inside a hybrid ZIP</h3>
+            <pre aria-label="Sample archive layout"><code>my-bot.zip
+├── main.py       required
+├── model.json    if used
+└── helpers.py    if used</code></pre>
             <p>
-              <strong>Need a known-good upload?</strong><br />The hybrid starter
-              ZIP has a root-level <code>main.py</code> and local model weights.
+              Load model weights from a path relative to your script. Import
+              sibling modules at the top of <code>main.py</code>.
             </p>
-            <a
-              class="button button-dark"
-              href="/downloads/gladaitor-starter-bot.zip"
-              download
-              >Download starter bot</a
+            <dl>
+              <div>
+                <dt>Archive limit</dt>
+                <dd>5 MB uncompressed</dd>
+              </div>
+              <div>
+                <dt>Worker</dt>
+                <dd>1 CPU core · 512 MiB RAM · no network</dd>
+              </div>
+              <div>
+                <dt>Decision budget</dt>
+                <dd>100 ms per action · 10 seconds total per match</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
+      </section>
+
+      <section id="ties">
+        <h2>Scoring &amp; ties</h2>
+        <div class="spread">
+          <div>
+            <h3>Inside one match</h3>
+            <p>
+              A fighter still standing after a knockout wins. If both go down on
+              the same turn, compare their HP
+              <strong>at the start of that turn</strong>. If both are standing
+              after turn 200, compare their <strong>final HP</strong>. Equal HP
+              in either comparison is a draw. The default rules leave the
+              optional damage tiebreak off.
+            </p>
+            <p class="note">
+              <strong>An interrupted match is flagged for organisers.</strong>
+              They can confirm a win, order a replay, or award neither team
+              points.
+            </p>
+          </div>
+          <div>
+            <h3>Across the event</h3>
+            <ul>
+              <li>
+                Round one awards 1 point for a win, ½ for a draw and 0 for a
+                loss. Equal points are ranked by total remaining HP, then by
+                practice rating. Practice checkpoints do not count toward
+                tournament points.
+              </li>
+              <li>
+                By default, each team meets six randomly drawn opponents. With
+                seven teams or fewer, everyone plays everyone. The top eight
+                enter the draw when the field allows it.
+              </li>
+              <li>
+                Bracket series are best of three. Tied or aborted games can be
+                replayed up to three extra games per series. If still level, the
+                better round-one result advances.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <footer id="credits">
+        <h2>Image credits</h2>
+        <p>
+          Gameplay frames are from the GladAItor <code>spear-v-axe</code> engine
+          replay, turns 1 and 94, captured with the in-game renderer. Fighter
+          and gift art come from the project atlases.
+        </p>
+        <ul>
+          <li>
+            <a href="https://commons.wikimedia.org/wiki/File:Mainz_sword.jpg"
+              >Mainz gladius photograph</a
             >
-          </div>
-          <span class="page-number">07</span>
-        </section>
-
-        <section class="chapter chapter-ties" id="ties">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">=</span>
-            <div>
-              <h2>A tie is a real result. Here is what happens next.</h2>
-            </div>
-          </div>
-          <p class="lede">
-            Default event format: each team meets 6 randomly drawn opponents
-            once in round 1. The top 8 are drawn into best-of-3 knockouts and
-            playoffs. Organisers may configure the field and number of round-one
-            opponents.
-          </p>
-          <div class="tie-grid">
-            <article class="tie-card">
-              <span class="tie-icon">DRAW</span>
-              <h3>When is it a tie?</h3>
-              <p class="tie-detail">Inside one match</p>
-              <ul>
-                <li>
-                  Both fighters are knocked out on one turn and had equal HP at
-                  that turn’s start.
-                </li>
-                <li>Turn 200 ends with both alive and equal HP.</li>
-                <li>
-                  The optional damage-dealt tiebreak is off. More damage by
-                  itself does not break a tie.
-                </li>
-              </ul>
-              <p class="callout-small">
-                A match is not awarded to the player who attacked more.
-              </p>
-            </article>
-            <article class="tie-card tie-card-orange">
-              <span class="tie-icon">RANK</span>
-              <h3>How points and places work</h3>
-              <p class="tie-detail">Across the tournament</p>
-              <ul>
-                <li>Round 1: win = 1 point, draw = ½ point, loss = 0.</li>
-                <li>
-                  Level on points? Total remaining HP across round-one matches
-                  ranks first; practice rating breaks the next tie.
-                </li>
-                <li>
-                  Bracket games are best of 3. Tied or aborted games can be
-                  replayed up to 3 extra times.
-                </li>
-                <li>
-                  If a series remains level, the better round-one result
-                  advances.
-                </li>
-              </ul>
-              <p class="callout-small">
-                Checkpoints are practice standings. They do not count.
-              </p>
-            </article>
-          </div>
-          <div class="organiser-ruling">
-            <span class="ruling-stamp">ORGANISER<br />DECISION</span>
-            <p>
-              A match that cannot start or breaks off is held for an organiser.
-              They can confirm a win, replay it, or award neither team points; a
-              machine problem does not give a bot a surprise win.
-            </p>
-          </div>
-          <span class="page-number">08</span>
-        </section>
-
-        <section class="chapter chapter-checklist">
-          <div class="chapter-heading">
-            <span class="chapter-mark" aria-hidden="true">✓</span>
-            <div><h2>Last checks at the gate.</h2></div>
-          </div>
-          <div class="checklist">
-            <p><span>OK</span><code>main.py</code> is at the ZIP root.</p>
-            <p>
-              <span>OK</span><code>LOADOUT</code> is a legal weapon and shield.
-            </p>
-            <p>
-              <span>OK</span><code>act(observation)</code> returns one action
-              dictionary.
-            </p>
-            <p>
-              <span>OK</span>Every helper and model file is beside the script.
-            </p>
-            <p><span>OK</span>You tried both sides and watched a full match.</p>
-            <p>
-              <span>OK</span>Your bot needs no network, writable files, or GPU.
-            </p>
-          </div>
-          <div class="closing">
-            <svg viewBox="0 0 92 92" aria-hidden="true">
-              <path
-                d="M46 4 57 12l14-1 5 13 12 9-4 14 4 14-12 9-5 13-14-1-11 8-11-8-14 1-5-13L4 61l4-14L4 33l12-9 5-13 14 1z"
-                fill="#d98c39"
-                stroke="#321b17"
-                stroke-width="5"
-              />
-              <path
-                d="m30 49 11 11 23-28"
-                fill="none"
-                stroke="#fff0c7"
-                stroke-width="8"
-                stroke-linecap="square"
-              />
-            </svg>
-            <div>
-              <h2>Build a plan worth watching.</h2>
-              <p>Strategy wins the day. The examples are yours to change.</p>
-            </div>
-          </div>
-          <div class="book-footer">
-            <a href="#start">Back to the first page ↑</a
-            ><span>GladAItor · Team edition · Rules v1</span>
-          </div>
-          <span class="page-number">09</span>
-        </section>
-      </main>
-    </div>
+            by Jononmac46,
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/"
+              >CC BY-SA 4.0</a
+            >. Cropped, resized and reoriented for this guide. The adapted photo
+            retains that license.
+          </li>
+          <li>
+            <a
+              href="https://commons.wikimedia.org/wiki/File:Roman_Iron_Spearhead,_End_of_7th_Cent._BC_(27686999354).jpg"
+              >Louvre spearhead photograph</a
+            >
+            by Gary Lee Todd, CC0. Cropped, resized and rotated.
+          </li>
+          <li>
+            <a href="https://www.metmuseum.org/art/collection/search/35629"
+              >Axe head</a
+            >
+            from The Metropolitan Museum of Art, probably Tibetan or Mongolian,
+            CC0. Cropped and resized.
+          </li>
+        </ul>
+        <a href="#">Back to top ↑</a>
+      </footer>
+    </main>
   </body>
 </html>
