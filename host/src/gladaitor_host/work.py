@@ -80,12 +80,12 @@ async def perform(  # noqa: PLR0911 - one return per job kind
         return Outcome({"ok": True})
     if kind == "round_one":
         return await _round_one(event, job["exclude"], work)
-    if kind == "bracket":
-        return await _bracket(event, job["exclude"], work)
+    if kind in ("bracket", "round_two", "round_three"):
+        return await _bracket(event, job["exclude"], work, through_final=kind != "round_two")
     if kind == "ruling":
         await event.rule(job["step"], job["seed"], job["verdict"])
         if job["step"] == "round_one":
-            return _round_robin(root / "round-one")
+            return _round_one_outcome(event)
         return _bracket_outcome(event)
     raise EventError(f"this match machine cannot do {kind!r}: update it")
 
@@ -149,22 +149,29 @@ async def _checkpoint(event: Event, label: str, work: Work) -> Outcome:
     return _round_robin(folder)
 
 
+def _round_one_outcome(event: Event) -> Outcome:
+    outcome = _round_robin(event.root / "round-one")
+    outcome.report["result"]["qualifiers"] = event.config.qualifiers
+    return outcome
+
+
 async def _round_one(event: Event, exclude: list[str], work: Work) -> Outcome:
-    folder = work.folder = event.root / "round-one"
+    work.folder = event.root / "round-one"
     if event.state.round_one is None:
         teams = len(set(event.state.locked or {}) - set(exclude))
         work.total = teams * min(event.config.opponents, teams - 1) // 2
         await event.round_one(exclude)
-    return _round_robin(folder)
+    return _round_one_outcome(event)
 
 
-async def _bracket(event: Event, exclude: list[str], work: Work) -> Outcome:
+async def _bracket(event: Event, exclude: list[str], work: Work, *, through_final: bool) -> Outcome:
     bracket = event.state.bracket
     number = 1 if bracket is None else bracket["number"] + 1
     winners = set() if bracket is None else {s["winner"] for s in bracket["series"]}
-    if bracket is None or winners & set(exclude):
+    complete = bracket is not None and bracket.get("through_final", True)
+    if bracket is None or (through_final and not complete) or winners & set(exclude):
         work.folder = event.root / f"bracket-{number}"
-        await event.bracket(exclude)
+        await event.bracket(exclude, through_final=through_final)
     return _bracket_outcome(event)
 
 
@@ -173,6 +180,7 @@ def _bracket_outcome(event: Event) -> Outcome:
     assert bracket is not None
     summary = {
         "champion": bracket["champion"],
+        "through_final": bracket.get("through_final", True),
         "series": [{k: v for k, v in s.items() if k != "games"} for s in bracket["series"]],
     }
     games = [{**game, "series": s["id"]} for s in bracket["series"] for game in s["games"]]

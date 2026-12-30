@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Any, Final
 
 from .access import Viewer
-from .arena import Arena, ArenaError, Scene, Stage, match_view
+from .arena import BRACKET_JOBS, Arena, ArenaError, Scene, Stage, match_view
 
 JSON = dict[str, Any]
 BEAT: Final = 0.6
@@ -85,7 +85,7 @@ class Director:
                 "id": fight,
                 "A": data["A"],
                 "B": data["B"],
-                "kind": job.kind,
+                "kind": "bracket" if job.kind in BRACKET_JOBS else job.kind,
                 "weapons": None,
                 "result": None,
                 "awarded": None,
@@ -140,7 +140,11 @@ class Director:
         self.live = None
         self._arena.storage.delete(self._live_path)
         self._stage.auto = None
-        self._show("champion" if job.kind == "bracket" and job.state == "done" else "standings")
+        if job.kind in BRACKET_JOBS and job.state == "done":
+            champion = (self._arena.bracket_page() or {}).get("champion")
+            self._show("champion" if champion else "bracket")
+        else:
+            self._show("standings")
 
     @property
     def _stage(self) -> Stage:

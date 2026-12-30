@@ -373,6 +373,23 @@ def test_the_best_of_round_one_are_drawn_into_the_bracket(cup, count, qualifiers
     assert all(s["decided_by"] == "wins" for s in bracket["series"])
 
 
+@pytest.mark.parametrize("qualifiers", [8, 16])
+def test_round_two_stops_after_quarters_and_round_three_reuses_its_results(cup, qualifiers):
+    tournament = cup(qualifiers, qualifiers=qualifiers)
+    event = tournament.event
+    quarters = asyncio.run(event.bracket(through_final=False))
+    assert quarters["champion"] is None
+    assert [s["round"] for s in quarters["series"]][-4:] == ["quarter"] * 4
+    assert all(s["round"] in ("last-16", "quarter") for s in quarters["series"])
+    already_played = len(tournament.played)
+    playoffs = asyncio.run(Event.open(event.root).bracket())
+    assert playoffs["draw"] == quarters["draw"]
+    assert playoffs["series"][:-3] == quarters["series"]
+    assert [s["round"] for s in playoffs["series"][-3:]] == ["semi", "semi", "final"]
+    assert len(tournament.played) == already_played + 6
+    assert playoffs["champion"] == "t1"
+
+
 def test_a_series_changes_sides_and_plays_ties_and_aborted_games_again(cup):
     small = cup(2)
     script = iter([TIE, WIN_B, [{"kind": "startup_timeout"}], WIN_B, WIN_A])

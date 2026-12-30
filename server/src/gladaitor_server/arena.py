@@ -38,19 +38,22 @@ JobKind = Literal[
     "checkpoint",
     "lock",
     "round_one",
+    "round_two",
+    "round_three",
     "bracket",
     "backup",
     "practice",
     "ruling",
 ]
 Verdict = Literal["win", "again", "nobody"]
-STAGES: Final = ("lock", "round_one", "bracket")
+STAGES: Final = ("lock", "round_one", "round_two", "round_three", "bracket")
 """Tournament steps, in event order."""
 ADMIN_KINDS: Final = (*STAGES, "backup", "clear_lock")
 _RANK: Final = {"clear_lock": 0, "submit": 1, "ruling": 2, **dict.fromkeys(STAGES, 2), "backup": 3}
 _PUBLIC_RUNS: Final = ("checkpoint",)
 _RETIRED_JOBS: Final = ("practice", "checkpoint")
 _DECIDED: Final = ("round_one", "bracket")
+BRACKET_JOBS: Final = ("round_two", "round_three", "bracket")
 """Runs whose unfinished matches an organiser decides about."""
 
 
@@ -336,22 +339,55 @@ class Arena:
             return None
         if any(j.kind in (*STAGES, "ruling") for j in pending):
             return "another tournament step is queued"
-        if kind in steps and not (kind == "bracket" and self.stale()):
+        if kind in steps and not (kind in BRACKET_JOBS and self.stale()):
             return "already done"
         accepted = {u.team for u in self.state.uploads.values() if u.status == "accepted"}
         ready = {team for team in accepted if not self.hidden(team)}
         reasons = {
             "round_one": None if "lock" in steps else "lock submissions first",
-            "bracket": self._open_refusal("round_one")
-            if "round_one" in steps
-            else "play round one first",
         }
         if (reason := reasons.get(kind)) is not None:
+            return reason
+        if kind in BRACKET_JOBS and (reason := self.bracket_refusal(kind)) is not None:
             return reason
         # A lock may come before the last uploads are checked, so only the runs need teams.
         if kind != "lock" and len(ready) < 2:
             return "needs two teams with an accepted bot"
         return None
+
+    def bracket_refusal(self, kind: str) -> str | None:
+        """Require each bracket phase to finish before starting the next one."""
+        first = self.latest("round_one")
+        if first is None:
+            return "play round one first"
+        reason = self._open_refusal("round_one")
+        if reason or kind == "bracket":
+            return reason
+        bracket = self.latest("bracket")
+        needs_quarters = (
+            min(
+                first.get("qualifiers") or 8,
+                sum(not self.hidden(row["team"]) for row in first["standings"]),
+            )
+            >= 8
+        )
+        complete = bracket is not None and bracket["bracket"].get("through_final", True)
+        if kind == "round_two":
+            if complete:
+                reason = "the playoffs already ran"
+            elif bracket is None and not needs_quarters:
+                reason = "fewer than eight qualifiers: start round three"
+        elif bracket is None and needs_quarters:
+            reason = "finish round two first"
+        elif bracket is not None and not complete:
+            reason = (
+                "play round two again after the disqualification"
+                if self.stale()
+                else self._open_refusal("bracket")
+            )
+        elif complete and not self.stale():
+            reason = "already done"
+        return reason
 
     def request(self, kind: str, *, live: bool = False) -> Job:
         """Queue an organiser's job. Asking for the lock closes submissions at once."""
@@ -359,9 +395,9 @@ class Arena:
             raise ArenaError(422, "unknown job")
         if (reason := self.refusal(kind)) is not None:
             raise ArenaError(409, reason)
-        if live and kind not in _DECIDED:
+        if live and kind not in ("round_one", *BRACKET_JOBS):
             raise ArenaError(422, "only tournament rounds use the live stage")
-        if live and kind == "bracket" and self.coming() and not self.stale():
+        if live and kind in BRACKET_JOBS and self.coming() and not self.stale():
             raise ArenaError(409, "finish showing the current tournament rounds first")
         job = self._queue(kind, live=live)  # type: ignore[arg-type]
         if kind == "lock":
@@ -461,7 +497,12 @@ class Arena:
     # ------------------------------------------------------------ match machine
 
     def next_job(
-        self, problem: str | None, last_backup: str | None, *, supports_live: bool = False
+        self,
+        problem: str | None,
+        last_backup: str | None,
+        *,
+        supports_live: bool = False,
+        supports_split_bracket: bool = False,
     ) -> Job | None:
         """The job to run now. A machine that restarted gets its unfinished job again."""
         was = (self.host.connected, self.host.problem, self.host.last_backup)
@@ -480,12 +521,18 @@ class Arena:
             job = self.running or next((j for j in waiting if self._may_start(j)), None)
             if job is not None and job.live and not supports_live:
                 return None
+            if (
+                job is not None
+                and job.kind in ("round_two", "round_three")
+                and not supports_split_bracket
+            ):
+                return None
         if job is not None and job.state != "running":
             interrupted = self.running
             if interrupted is not None:  # only when a leftover lock must be cleared first
                 interrupted.state = "waiting"
             job.state, job.started = "running", _now()
-            if job.kind in ("round_one", "bracket"):
+            if job.kind in ("round_one", *BRACKET_JOBS):
                 job.exclude = sorted(name for name in self.state.teams if self.hidden(name))
             self.save("public", f"team:{job.team}")
         return job
@@ -530,8 +577,8 @@ class Arena:
         result = outcome.get("result") or {}
         if job.kind == "submit":
             self._finish_submit(job, result)
-        elif job.kind in ("practice", "checkpoint", "round_one", "bracket"):
-            self._finish_run(job, job.kind, result)
+        elif job.kind in ("practice", "checkpoint", "round_one", *BRACKET_JOBS):
+            self._finish_run(job, "bracket" if job.kind in BRACKET_JOBS else job.kind, result)
             if job.live:
                 self.state.revealed = len(self._steps())
         elif job.match is not None:
@@ -571,6 +618,7 @@ class Arena:
             "upload": job.upload,
             "finished": job.finished,
             "standings": result.get("standings"),
+            "qualifiers": result.get("qualifiers"),
             "bracket": result.get("bracket"),
             "matches": matches,
         }

@@ -17,7 +17,7 @@ There are no seeds. All teams start equal.
 | Round | Format | On screen, 30 teams |
 | --- | --- | --- |
 | 1. Round robin | Every team plays 6 random opponents once. The standings update after each match | about 2 hours |
-| 2. Knockouts | The best 8 are drawn at random, best of 3, until 4 are left | 10 to 15 minutes |
+| 2. Knockouts | The best 8 are drawn at random, best of 3, through the quarterfinals | 10 to 15 minutes |
 | 3. Playoffs | Semi-finals and final, best of 3 | 10 to 15 minutes |
 
 - **Level on points in round 1:** more health left at the end of all matches together ranks
@@ -36,7 +36,8 @@ There are no seeds. All teams start equal.
 - Teams practise locally. The server queues upload validation in Docker, then hosts only
   tournament matches.
 - With 7 teams or fewer, everyone plays everyone. With fewer than 8, the bracket uses the
-  largest round that fits.
+  largest round that fits. Round 2 is skipped when the bracket starts with semifinals
+  or the final. Otherwise, the organisers start Round 3 separately after Round 2 ends.
 
 `EventConfig.opponents` (even) and `EventConfig.qualifiers` (2, 4, 8 or 16) change the numbers
 when the event is created.

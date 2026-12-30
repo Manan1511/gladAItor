@@ -603,7 +603,9 @@ class Event:
             )
         return self.state.round_one
 
-    async def bracket(self, exclude: Collection[str] = ()) -> dict[str, Any]:
+    async def bracket(
+        self, exclude: Collection[str] = (), *, through_final: bool = True
+    ) -> dict[str, Any]:
         """Draw the best teams of round one at random and play them down to a champion.
 
         Teams in ``exclude`` are disqualified. Before the bracket is played, the next team in
@@ -627,12 +629,18 @@ class Event:
                 )
                 if not size:
                     raise EventError("the bracket needs two teams")
+                if not through_final and size < 8:
+                    raise EventError("fewer than eight qualifiers: start with the playoffs")
                 draw = random.Random(self._next_match_seed()).sample(able[:size], size)
             else:
                 draw, out = before["draw"], {*before["out"], *exclude}
-                if not out & {series["winner"] for series in before["series"]}:
+                complete = before.get("through_final", True)
+                if complete and not through_final:
+                    raise EventError("the playoffs already ran")
+                continuing = through_final and not complete
+                if not continuing and not out & {series["winner"] for series in before["series"]}:
                     raise EventError("the bracket already ran")
-            return await self._play_bracket(draw, out, before)
+            return await self._play_bracket(draw, out, before, through_final=through_final)
 
     async def _play_bracket(
         self,
@@ -640,6 +648,8 @@ class Event:
         out: set[str],
         before: dict[str, Any] | None,
         reopened: dict[str, _Games] | None = None,
+        *,
+        through_final: bool = True,
     ) -> dict[str, Any]:
         """Play the bracket into a new folder. ``before`` and ``reopened``: see ``_knock_out``."""
         number = 1 if before is None else before["number"] + 1
@@ -647,7 +657,9 @@ class Event:
         _set_aside(folder)
         played = self.state.matches_played
         try:
-            series = await self._knock_out(draw, out, before, reopened or {}, folder)
+            series = await self._knock_out(
+                draw, out, before, reopened or {}, folder, through_final=through_final
+            )
         except BaseException:
             self.state.matches_played = played  # so stopping it cannot re-roll it
             raise
@@ -656,7 +668,8 @@ class Event:
             "draw": draw,
             "out": sorted(out),
             "series": series,
-            "champion": series[-1]["winner"],
+            "through_final": through_final,
+            "champion": series[-1]["winner"] if through_final else None,
         }
         write_json(folder / "bracket.json", bracket)
         return bracket
@@ -668,6 +681,8 @@ class Event:
         before: dict[str, Any] | None,
         reopened: dict[str, _Games],
         folder: Path,
+        *,
+        through_final: bool,
     ) -> list[dict[str, Any]]:
         """Every series, round by round. One that was played before between the same teams stays.
 
@@ -678,7 +693,7 @@ class Event:
         known = {s["id"]: s for s in before["series"]} if before else {}
         done: list[dict[str, Any]] = []
         left: list[str | None] = list(draw)
-        while len(left) > 1:
+        while len(left) > (1 if through_final else 4):
             name, winners = ROUNDS[len(left)], []
             for number, teams in enumerate(zip(left[::2], left[1::2], strict=True), 1):
                 key = name if len(left) == 2 else f"{name}-{number}"
@@ -802,7 +817,13 @@ class Event:
                 kept = {k: v for k, v in series["games"][number].items() if k != "awarded"}
                 games[number] = None if verdict == "again" else kept
                 reopened: dict[str, _Games] = {series["id"]: games}
-                await self._play_bracket(before["draw"], set(before["out"]), before, reopened)
+                await self._play_bracket(
+                    before["draw"],
+                    set(before["out"]),
+                    before,
+                    reopened,
+                    through_final=before.get("through_final", True),
+                )
                 return
 
     # ------------------------------------------------------------ reading

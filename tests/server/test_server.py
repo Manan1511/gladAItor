@@ -391,6 +391,40 @@ def test_tournament_steps_only_run_in_order(site):
     assert site.control("lock").status_code == 409
 
 
+def test_round_three_waits_for_quarters_and_old_hosts_cannot_claim_split_jobs(site):
+    teams = [f"team{i}" for i in range(8)]
+    for name in teams:
+        site.upload(site.team(name), name)
+        site.run_submit()
+    assert site.control("lock").is_success
+    site.finish(site.next_job())
+    assert site.control("round_one").is_success
+    site.run_games("round_one", standings=table(*teams), qualifiers=8)
+    assert site.control("round_three").status_code == 409
+    response = site.admin.post("/api/admin/jobs", json={"kind": "round_two", "live": True})
+    assert response.is_success
+    assert site.next_job(supports_live=True) is None
+    job = site.next_job(supports_live=True, supports_split_bracket=True)
+    assert job["kind"] == "round_two"
+    quarters = [
+        {
+            "id": f"quarter-{i + 1}",
+            "round": "quarter",
+            "teams": teams[i * 2 : i * 2 + 2],
+            "winner": teams[i * 2],
+            "decided_by": "walkover",
+        }
+        for i in range(4)
+    ]
+    assert site.finish(
+        job,
+        {"matches": [], "bracket": {"series": quarters, "champion": None, "through_final": False}},
+    ).is_success
+    assert site.public.get("/api/stage").json()["scene"] == "bracket"
+    assert site.public.get("/api/standings").json()["bracket"]["champion"] is None
+    assert site.control("round_three").is_success
+
+
 def test_organisers_see_how_long_the_running_job_needs(site):
     site.upload(site.team("red"))
     job = site.next_job()

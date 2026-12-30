@@ -108,7 +108,9 @@ class Disqualify(BaseModel):
 class NewJob(BaseModel):
     """An organiser's job."""
 
-    kind: Literal["lock", "round_one", "bracket", "backup", "clear_lock"]
+    kind: Literal[
+        "lock", "round_one", "round_two", "round_three", "bracket", "backup", "clear_lock"
+    ]
     live: bool = False
 
 
@@ -182,6 +184,7 @@ class HostHello(BaseModel):
     problem: str | None = Field(default=None, max_length=1000)
     last_backup: str | None = Field(default=None, max_length=40)
     supports_live: bool = False
+    supports_split_bracket: bool = False
 
 
 class Progress(BaseModel):
@@ -666,7 +669,10 @@ def create_app(  # noqa: PLR0915 - one flat list of routes
         deadline = time.monotonic() + (0 if shared_store is not None else settings.long_poll)
         while True:
             job = arena.next_job(
-                hello.problem, hello.last_backup, supports_live=hello.supports_live
+                hello.problem,
+                hello.last_backup,
+                supports_live=hello.supports_live,
+                supports_split_bracket=hello.supports_split_bracket,
             )
             if job is not None or time.monotonic() >= deadline:
                 break

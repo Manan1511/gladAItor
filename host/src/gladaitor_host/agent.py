@@ -80,6 +80,7 @@ class Agent:
             "problem": self._problem(),
             "last_backup": self._last_backup,
             "supports_live": True,
+            "supports_split_bracket": True,
         }
         ask = asyncio.create_task(self._send("POST", "/api/host/jobs/next", json=hello))
         stop = asyncio.create_task(self._stopping.wait())

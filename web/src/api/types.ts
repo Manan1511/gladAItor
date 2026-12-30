@@ -161,7 +161,8 @@ export interface Team {
   disqualified: boolean;
 }
 
-export type ControlKind = "lock" | "round_one" | "bracket" | "backup" | "clear_lock";
+export type ControlKind =
+  "lock" | "round_one" | "round_two" | "round_three" | "bracket" | "backup" | "clear_lock";
 
 export interface Job {
   id: string;

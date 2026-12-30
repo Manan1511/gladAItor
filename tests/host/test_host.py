@@ -230,7 +230,8 @@ def test_live_round_runs_turns_before_publishing_results(tmp_path, monkeypatch, 
         setup.arena.request("round_one", live=True)
         assert setup.arena.next_job(None, None) is None  # an old host cannot claim it
         await setup.work()
-        setup.arena.request("bracket", live=True)
+        assert setup.arena.refusal("round_two") == "fewer than eight qualifiers: start round three"
+        setup.arena.request("round_three", live=True)
         await setup.work()
 
     asyncio.run(scenario())

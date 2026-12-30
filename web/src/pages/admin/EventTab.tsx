@@ -17,10 +17,14 @@ const STEPS: { kind: ControlKind; what: string; warning?: string }[] = [
     warning: "Open the big screen before starting. Round 1 can be played only once.",
   },
   {
-    kind: "bracket",
-    what: "The best 8 are drawn at random and play live through to the final.",
-    warning:
-      "Disqualify any team that must not take part before you go on. If one is disqualified later, this can be played again: its opponent goes through.",
+    kind: "round_two",
+    what: "Draws the qualifiers at random and plays through the quarterfinals.",
+    warning: "Round 2 stops when four teams remain. Open the big screen before starting.",
+  },
+  {
+    kind: "round_three",
+    what: "Plays the semifinals and final. With fewer qualifiers it starts at the first round that fits.",
+    warning: "Open the big screen before starting. The final decides the champion.",
   },
 ];
 const CLEAR_LOCK =

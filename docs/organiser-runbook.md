@@ -41,7 +41,9 @@ This guide covers the current server and match machine. For Vercel and Neon, sta
 - At `/admin`, create teams and distribute join codes. Monitor the match machine, failed jobs and
   the backup time. Teams sign in at `/` and submit ZIPs at the Armoury.
 - When ready, lock submissions and open the projector view. Start
-  round one from **Tournament**, then start rounds two and three after round one finishes.
+  round one from **Tournament**. Use **Start Round 2** to play through the quarterfinals,
+  then **Start Round 3** for the semifinals and final. With fewer than eight qualifiers,
+  skip Round 2 and start Round 3 directly.
   Each fight plays live on `/tv`. The organisers, projector and spectators see the result on
   the same stage. Standings and saved replays are published when the round is recorded.
 - If **Live fight needs your decision** appears, the show waits. Confirm the opponent's win,

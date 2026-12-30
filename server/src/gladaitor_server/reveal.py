@@ -159,4 +159,7 @@ def _bracket(run: JSON, seen: Set[str], hidden: Set[str]) -> JSON:
                 "games": [m for m in played if not {m["A"], m["B"]} & hidden],
             }
         )
-    return {"series": public, "champion": public[-1]["winner"]}
+    return {
+        "series": public,
+        "champion": public[-1]["winner"] if public[-1]["round"] == "final" else None,
+    }

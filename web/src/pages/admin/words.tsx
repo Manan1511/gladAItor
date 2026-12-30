@@ -4,6 +4,8 @@ export const JOB_NAMES: Record<Job["kind"], string> = {
   checkpoint: "Run checkpoint",
   lock: "Lock submissions",
   round_one: "Play round 1",
+  round_two: "Start Round 2",
+  round_three: "Start Round 3",
   bracket: "Play rounds 2 and 3",
   backup: "Back up",
   clear_lock: "Clear the lock",
