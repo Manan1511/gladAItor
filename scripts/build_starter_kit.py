@@ -56,13 +56,13 @@ def main() -> None:
     offline_html = online_html.replace('href="/handbook.css"', 'href="handbook.css"')
     offline_html = offline_html.replace('href="/favicon.svg"', 'href="favicon.svg"')
     offline_html = re.sub(
-        r'href="/downloads/gladaitor-starter-kit\.zip"\s+download\s*>.*?</a\s*>',
+        r'href="downloads/gladaitor-starter-kit\.zip"\s+download\s*>.*?</a\s*>',
         'href="README.md">Open the setup guide</a>',
         offline_html,
         flags=re.DOTALL,
     )
     offline_html = offline_html.replace(
-        'href="/downloads/gladaitor-starter-bot.zip"',
+        'href="downloads/gladaitor-starter-bot.zip"',
         'href="examples/starter-bot.zip"',
     ).encode("utf-8")
     files = {

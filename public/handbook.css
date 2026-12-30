@@ -240,25 +240,17 @@ li::marker {
 }
 .specimen {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30%;
-  align-items: end;
+  place-items: center;
   background: #edd2a6;
   border: 1px solid #bda179;
   aspect-ratio: 1.62;
   padding: 0.6rem;
   margin-bottom: 0.85rem;
 }
-.artifact {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  object-fit: contain;
-}
 .sprite {
-  width: 100%;
-  max-height: 115px;
+  width: 78%;
+  max-height: clamp(88px, 13vw, 170px);
   object-fit: contain;
-  align-self: end;
   image-rendering: pixelated;
 }
 .stats {
@@ -384,8 +376,8 @@ footer ul {
     margin-bottom: 0.75rem;
     max-height: 215px;
   }
-  .artifact {
-    max-height: 190px;
+  .sprite {
+    max-height: 130px;
   }
   .loot {
     gap: 0.45rem;
