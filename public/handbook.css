@@ -171,8 +171,7 @@ nav a {
   padding: 0.2rem 0.35rem;
   font-weight: 750;
 }
-section,
-footer {
+section {
   padding: clamp(1.6rem, 5vw, 4.4rem);
   border-bottom: 1px solid var(--line);
 }
@@ -323,15 +322,8 @@ details p {
 .packing dt {
   font-weight: 750;
 }
-footer {
-  font-size: 0.87rem;
-  background: #f1dbb7;
-}
 footer h2 {
   font-size: 1.3rem;
-}
-footer ul {
-  padding-left: 1.3rem;
 }
 
 @media (max-width: 760px) {
@@ -397,8 +389,7 @@ footer ul {
   }
   .book,
   section,
-  section:nth-of-type(even),
-  footer {
+  section:nth-of-type(even) {
     background: white;
   }
   .cover {
@@ -409,8 +400,7 @@ footer ul {
   .downloads {
     display: none;
   }
-  section,
-  footer {
+  section {
     padding: 1.2rem 0;
   }
   h2,
