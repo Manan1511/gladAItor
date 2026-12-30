@@ -409,26 +409,7 @@ class Director:
         Others must not learn how a match ends, nor from ``next`` whether a series goes on.
         """
         if self.live is not None:
-            live = self.live
-            phase = live["phase"]
-            scene = {"ruling": "intro", "start": "match", "turn": "match"}.get(phase, phase)
-            live_page: JSON = {
-                "scene": scene,
-                "match": live["match"],
-                "live": True,
-                "turns": 0,
-                "turn": 0,
-                "match_seconds": 0,
-                "playing": False,
-                "speed": 1,
-                "ends_in": None,
-                "next": None,
-                "streamed": True,
-                "waiting_for_ruling": phase == "ruling",
-            }
-            if viewer.role == "admin" and phase == "ruling" and live["verdict"] is None:
-                live_page["ruling"] = {"offered": live["offered"], "failures": live["failures"]}
-            return live_page
+            return self.live_page(self.live, viewer)
         stage, elapsed = self._stage, self._elapsed()
         match, playing, speed, left = stage.match, stage.playing, stage.speed, self._left()
         if stage.scene == "idle":
@@ -462,6 +443,29 @@ class Director:
             page["auto"] = stage.auto is not None
             page["round"] = self._round()
         return page
+
+    @staticmethod
+    def live_page(live: JSON, viewer: Viewer) -> JSON:
+        """Format a published fight for the requesting spectator or organiser."""
+        phase = live["phase"]
+        scene = {"ruling": "intro", "start": "match", "turn": "match"}.get(phase, phase)
+        live_page: JSON = {
+            "scene": scene,
+            "match": live["match"],
+            "live": True,
+            "turns": 0,
+            "turn": 0,
+            "match_seconds": 0,
+            "playing": False,
+            "speed": 1,
+            "ends_in": None,
+            "next": None,
+            "streamed": True,
+            "waiting_for_ruling": phase == "ruling",
+        }
+        if viewer.role == "admin" and phase == "ruling" and live["verdict"] is None:
+            live_page["ruling"] = {"offered": live["offered"], "failures": live["failures"]}
+        return live_page
 
     def turns(self, match_id: str, after: int) -> JSON:
         """The turns of the match on stage that have been played, from ``after`` on.

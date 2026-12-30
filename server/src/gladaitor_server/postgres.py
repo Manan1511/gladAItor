@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import json
 import secrets
-import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -168,10 +166,6 @@ class PostgresStore:
     def __init__(self, database_url: str) -> None:
         """Store the connection string without opening a connection."""
         self._database_url = database_url
-        self._live_lock = threading.Lock()
-        self._live_cache: dict[
-            tuple[str, int], tuple[float, tuple[str, Any, list[Any]] | None]
-        ] = {}
 
     def initialize(self) -> None:
         """Create missing storage tables without altering existing data."""
@@ -182,31 +176,12 @@ class PostgresStore:
         """Create a session store using the same database."""
         return PostgresSessions(self._database_url, event_id)
 
-    def live_turns(self, event_id: str, after: int) -> tuple[str, Any, list[Any]] | None:
-        """Read only published turns of an active live fight, without loading the whole event."""
-        key = (event_id, after)
-        # Public spectators often ask for the same turn at once. Coalesce these requests
-        # briefly per function instance; the cached value contains only published data.
-        with self._live_lock:
-            cached = self._live_cache.get(key)
-            if cached is not None and cached[0] > time.monotonic():
-                return cached[1]
-            result = self._read_live_turns(event_id, after)
-            if len(self._live_cache) >= 256:
-                self._live_cache.clear()
-            self._live_cache[key] = (time.monotonic() + 0.25, result)
-            return result
-
-    def _read_live_turns(self, event_id: str, after: int) -> tuple[str, Any, list[Any]] | None:
-        """Fetch the current published live-turn range from PostgreSQL."""
+    def public_live(self, event_id: str) -> dict[str, Any] | None:
+        """Fetch only the currently published fight, without organiser ruling details."""
         with psycopg.connect(self._database_url) as connection:
             row = connection.execute(
                 """
-                SELECT live->'match'->>'id', live->'start',
-                       COALESCE((SELECT jsonb_agg(t.value ORDER BY t.ordinality)
-                                 FROM jsonb_array_elements(live->'turns')
-                                 WITH ORDINALITY AS t(value, ordinality)
-                                 WHERE t.ordinality > %s), '[]'::jsonb)
+                SELECT live - 'offered' - 'failures' - 'verdict'
                 FROM gladaitor_events AS e
                 CROSS JOIN LATERAL (SELECT e.state #> '{documents,live-stage.json}' AS live) AS s
                 WHERE e.event_id = %s AND live IS NOT NULL
@@ -218,11 +193,9 @@ class PostgresStore:
                       AND job->'live' = 'true'::jsonb
                   )
                 """,
-                (after, event_id),
+                (event_id,),
             ).fetchone()
-        if row is None:
-            return None
-        return str(row[0]), row[1], list(row[2])
+        return row[0] if row is not None else None
 
     @contextmanager
     def transaction(self, event_id: str) -> Iterator[EventTransaction]:

@@ -128,6 +128,7 @@ test.each([true, false])(
 );
 
 test("live fights animate new turns without showing a final turn count", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.999);
   const ask = vi
     .spyOn(api, "stageTurns")
     .mockResolvedValueOnce({ start: sample, turns: sample.turns.slice(0, 2) })
@@ -137,7 +138,7 @@ test("live fights animate new turns without showing a final turn count", async (
   expect(text()).toContain("Turn 2.");
   await wait(0.5);
   expect(text()).toContain("Turn 2.");
-  await wait(1);
+  await wait(3);
   expect(text()).toContain("Turn 3.");
   expect(ask).toHaveBeenLastCalledWith("m", 3);
 });

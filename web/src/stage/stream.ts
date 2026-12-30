@@ -3,6 +3,8 @@ import { api } from "../api";
 import type { Replay, Viewer } from "../viewer";
 
 const ASK_MS = 1500;
+const LIVE_ASK_MS = 500;
+const LIVE_JITTER_MS = 200;
 
 export interface Streamed {
   load: () => Promise<Replay>;
@@ -20,7 +22,10 @@ export function streamMatch(id: string, total: number, followLive = false): Stre
   const later = () =>
     new Promise<void>((resolve) => {
       wake = resolve;
-      timer = setTimeout(resolve, followLive ? 300 : ASK_MS);
+      // A live turn is published about every 600 ms. Spread polls from
+      // spectators who joined together across that interval.
+      const delay = followLive ? LIVE_ASK_MS + Math.random() * LIVE_JITTER_MS : ASK_MS;
+      timer = setTimeout(resolve, delay);
     });
 
   return {

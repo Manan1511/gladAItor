@@ -297,6 +297,8 @@ def test_live_turns_and_result_are_visible_only_when_published(tmp_path):
         assert second.get("/api/stage").json()["match"]["result"] is None
         assert publish(1, "start", replay).status_code == 200
         assert publish(2, "turn", replay["turns"][0]).status_code == 200
+        # The other app instance can briefly hold its previous public snapshot.
+        time.sleep(0.26)
         with ThreadPoolExecutor() as reader, store.transaction(event):
             # A spectator should get the last committed state even while a writer owns
             # the event lock. The old route would wait for this transaction to end.
@@ -311,6 +313,7 @@ def test_live_turns_and_result_are_visible_only_when_published(tmp_path):
             second.get("/api/stage/turns", params={"match": "wrong", "after": 0}).status_code == 404
         )
         assert publish(3, "result", {"result": replay["result"]}).status_code == 200
+        time.sleep(0.26)
         assert second.get("/api/stage").json()["match"]["result"] == replay["result"]
     finally:
         with psycopg.connect(DATABASE_URL) as connection:
@@ -319,7 +322,7 @@ def test_live_turns_and_result_are_visible_only_when_published(tmp_path):
 
 
 @pytest.mark.skipif(os.environ.get("GLADAITOR_LOAD_TEST") != "1", reason="explicit load test only")
-def test_live_turn_reads_for_100_concurrent_spectators(tmp_path):
+def test_live_reads_for_120_concurrent_spectators(tmp_path, monkeypatch):
     store = PostgresStore(DATABASE_URL)
     store.initialize()
     event, fight = "test-" + uuid.uuid4().hex, uuid.uuid4().hex
@@ -341,26 +344,40 @@ def test_live_turn_reads_for_100_concurrent_spectators(tmp_path):
             director.live_update("livejob", fight, 2, "turn", replay["turns"][0])
             files.flush()
 
+        snapshot_reads = 0
+        read_snapshot = store.public_live
+
+        def counted_read(event_id):
+            nonlocal snapshot_reads
+            snapshot_reads += 1
+            time.sleep(0.05)  # Overlap spectators while the database read is in flight.
+            return read_snapshot(event_id)
+
+        monkeypatch.setattr(store, "public_live", counted_read)
+
         async def load():
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
 
-                async def watch():
+                async def watch(spectator):
                     started = time.monotonic()
-                    response = await client.get(
-                        "/api/stage/turns", params={"match": fight, "after": 0}
+                    after = spectator % 2
+                    status, response = await asyncio.gather(
+                        client.get("/api/stage"),
+                        client.get("/api/stage/turns", params={"match": fight, "after": after}),
                     )
+                    assert status.status_code == 200
+                    assert status.json()["match"]["result"] is None
                     assert response.status_code == 200
-                    assert len(response.json()["turns"]) == 1
+                    assert response.json()["turns"] == replay["turns"][after:1]
                     return time.monotonic() - started
 
-                return await asyncio.gather(*(watch() for _ in range(100)))
+                return await asyncio.gather(*(watch(n) for n in range(120)))
 
         durations = sorted(asyncio.run(load()))
-        print(
-            f"100 concurrent live-turn reads: median {durations[49]:.2f}s, p95 {durations[94]:.2f}s"
-        )
+        assert snapshot_reads == 1
+        print(f"120 concurrent spectators: p95 {durations[113]:.2f}s")
     finally:
         with psycopg.connect(DATABASE_URL) as connection:
             connection.execute("DELETE FROM gladaitor_objects WHERE event_id = %s", (event,))

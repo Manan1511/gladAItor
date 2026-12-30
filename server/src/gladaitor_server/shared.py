@@ -13,7 +13,7 @@ from urllib.parse import parse_qs
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .access import Limiter
+from .access import PUBLIC, Limiter
 from .arena import Arena, HostStatus
 from .live import Hub
 from .postgres import PostgresEventFiles, PostgresStore
@@ -60,6 +60,29 @@ class SharedEventMiddleware:
         """Configure the database and event identity."""
         self.app, self.store, self.event_id = app, store, event_id
         self.root, self.upload_interval = root, upload_interval
+        self._live_snapshot: dict[str, Any] | None = None
+        self._live_pending: asyncio.Task[dict[str, Any] | None] | None = None
+        self._live_until = 0.0
+
+    async def _refresh_live(self) -> dict[str, Any] | None:
+        snapshot = await asyncio.to_thread(self.store.public_live, self.event_id)
+        self._live_snapshot = snapshot
+        self._live_until = time.monotonic() + 0.25
+        return snapshot
+
+    async def _public_live(self) -> dict[str, Any] | None:
+        """Share one snapshot across status and turn polls without occupying worker threads."""
+        if time.monotonic() < self._live_until:
+            return self._live_snapshot
+        pending = self._live_pending
+        if (
+            pending is None
+            or pending.done()
+            or pending.get_loop() is not asyncio.get_running_loop()
+        ):
+            pending = self._live_pending = asyncio.create_task(self._refresh_live())
+        # A disconnected spectator cannot cancel the refresh for everyone else.
+        return await asyncio.shield(pending)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Commit each operation before sending its response."""
@@ -74,8 +97,8 @@ class SharedEventMiddleware:
                 scope, receive, send
             )
             return
-        if path == "/api/stage/turns" and scope["method"] == "GET":
-            response = await self._live_turns(scope)
+        if scope["method"] == "GET":
+            response = await self._spectator_response(scope, path)
             if response is not None:
                 await response(scope, receive, send)
                 return
@@ -107,6 +130,19 @@ class SharedEventMiddleware:
         for message in messages:
             await send(message)
 
+    async def _spectator_response(self, scope: Scope, path: str) -> Response | None:
+        """Use the shared snapshot unless organiser ruling details may be needed."""
+        if path == "/api/stage/turns":
+            return await self._live_turns(scope)
+        if path == "/api/stage":
+            live = await self._public_live()
+            if live is not None and (
+                live["phase"] != "ruling"
+                or not any(name == b"cookie" for name, _ in scope.get("headers", ()))
+            ):
+                return JSONResponse(Director.live_page(live, PUBLIC))
+        return None
+
     async def _live_turns(self, scope: Scope) -> Response | None:
         """Serve live turns without fetching all past tournament results."""
         query = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="replace"))
@@ -117,13 +153,13 @@ class SharedEventMiddleware:
             return None  # The ordinary route produces its validation error.
         if len(match) > 40 or after < 0:
             return None
-        live = await asyncio.to_thread(self.store.live_turns, self.event_id, after)
+        live = await self._public_live()
         if live is None:
             return None
-        live_match, start, turns = live
-        if live_match != match or start is None:
+        start = live["start"]
+        if live["match"]["id"] != match or start is None:
             return JSONResponse({"error": "this fight is not on stage"}, 404)
-        answer: dict[str, Any] = {"turns": turns}
+        answer: dict[str, Any] = {"turns": live["turns"][after:]}
         if after == 0:
             answer["start"] = start
         return JSONResponse(answer)
