@@ -274,32 +274,55 @@
           <code>act(observation)</code>. Your function receives a Python
           dictionary and returns one action dictionary.
         </p>
+        <h3>Match walkthrough: Spacing Spear vs. Pressure Axe</h3>
+        <p>
+          Two trained hybrid bots played a local match with seed 42. They traded
+          hits on turn 13, and the spear pushed the axe out to two tiles. Here
+          is the next turn, from the spear bot’s perspective.
+        </p>
         <div class="spread code-spread">
           <div>
             <h3>What the engine sends</h3>
             <p>
-              Sample JSON excerpt. The full observation includes fire bounds,
-              gifts, cooldowns, effects and the enemy’s last action.
+              This is an excerpt from the actual turn 14 observation. The axe’s
+              <code>attack_ready_in</code> is 1 because it swung on turn 13.
             </p>
             <pre aria-label="Observation JSON excerpt"><code>{
-  "turn": 23,
-  "you": {"pos": [6, 6], "hp": 92},
-  "enemy": {"pos": [6, 8], "hp": 74},
+  "turn": 14,
+  "you": {"pos": [10, 6], "hp": 76, "weapon": "spear"},
+  "enemy": {
+    "pos": [10, 8], "hp": 122, "weapon": "axe",
+    "attack_ready_in": 1
+  },
   "legal_moves": [
+    {"type": "move", "dir": "N"},
     {"type": "move", "dir": "E"},
+    {"type": "move", "dir": "S"},
+    {"type": "move", "dir": "W"},
     {"type": "attack"},
+    {"type": "guard"},
+    {"type": "special"},
     {"type": "wait"}
   ]
 }</code></pre>
           </div>
           <div>
-            <h3>What your bot returns</h3>
+            <h3>What both bots returned</h3>
             <p>
-              With a spear, the enemy is two tiles away in the same column, so
-              this attack can hit. Attack can be legal even when a target is out
-              of range.
+              The spear chose <code>attack</code>. The axe chose to move west
+              while its attack recovered. These are the two action dictionaries
+              as recorded under <code>moves</code> in the replay.
             </p>
-            <pre aria-label="Action JSON"><code>{"type": "attack"}</code></pre>
+            <pre aria-label="Both recorded actions"><code>{
+  "A": {"type": "attack"},
+  "B": {"type": "move", "dir": "W"}
+}</code></pre>
+            <p>
+              The axe moved to <code>[9, 8]</code>. The spear still hit for 8
+              damage because the axe started the turn at <code>[10, 8]</code>,
+              in spear reach. The push then moved the axe south from its new
+              tile to <code>[9, 9]</code>. It ended the turn at 114 HP.
+            </p>
             <p>
               Movement uses <code>N</code>, <code>E</code>, <code>S</code> or
               <code>W</code>. The other actions are <code>attack</code>,
@@ -309,6 +332,21 @@
             </p>
           </div>
         </div>
+        <p class="note">
+          <strong>Final result.</strong> The axe closed the gap again and won by
+          knockout on turn 32 with 74 HP. Download the
+          <a href="handbook-media/example-match.json.gz" download
+            >full match replay</a
+          >
+          or the
+          <a href="handbook-media/example-turn-14.json" download
+            >full turn 14 JSON</a
+          >
+          with both observations, both actions, and the resulting events.
+        </p>
+        <pre
+          aria-label="Inspect turn 14 locally"
+        ><code>gladaitor show example-match.json.gz --turn 14 --board</code></pre>
         <details>
           <summary>See a small spear policy</summary>
           <p>

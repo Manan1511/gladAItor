@@ -1,0 +1,318 @@
+{
+  "observations": {
+    "A": {
+      "schema_version": 1,
+      "rules_hash": "75ec00f2caa70330",
+      "turn": 14,
+      "max_turns": 200,
+      "board": {
+        "size": 13,
+        "burning_rings": 0,
+        "safe_min": 0,
+        "safe_max": 12
+      },
+      "you": {
+        "side": "A",
+        "pos": [
+          10,
+          6
+        ],
+        "hp": 76,
+        "max_hp": 100,
+        "weapon": "spear",
+        "shield": "scutum",
+        "special_ready_in": 0,
+        "attack_ready_in": 0,
+        "guard_streak": 0,
+        "damage_dealt": 8,
+        "effects": {
+          "helmet": {
+            "absorb": 0,
+            "turns_left": 0
+          },
+          "laurel": {
+            "turns_left": 0
+          }
+        },
+        "last_action": {
+          "type": "attack"
+        }
+      },
+      "enemy": {
+        "side": "B",
+        "pos": [
+          10,
+          8
+        ],
+        "hp": 122,
+        "max_hp": 130,
+        "weapon": "axe",
+        "shield": null,
+        "special_ready_in": 0,
+        "attack_ready_in": 1,
+        "guard_streak": 0,
+        "damage_dealt": 24,
+        "effects": {
+          "helmet": {
+            "absorb": 0,
+            "turns_left": 0
+          },
+          "laurel": {
+            "turns_left": 0
+          }
+        },
+        "last_action": {
+          "type": "attack"
+        }
+      },
+      "gift": {
+        "floor": {
+          "kind": "laurel",
+          "pos": [
+            4,
+            7
+          ]
+        },
+        "incoming": null
+      },
+      "legal_moves": [
+        {
+          "type": "move",
+          "dir": "N"
+        },
+        {
+          "type": "move",
+          "dir": "E"
+        },
+        {
+          "type": "move",
+          "dir": "S"
+        },
+        {
+          "type": "move",
+          "dir": "W"
+        },
+        {
+          "type": "attack"
+        },
+        {
+          "type": "guard"
+        },
+        {
+          "type": "special"
+        },
+        {
+          "type": "wait"
+        }
+      ]
+    },
+    "B": {
+      "schema_version": 1,
+      "rules_hash": "75ec00f2caa70330",
+      "turn": 14,
+      "max_turns": 200,
+      "board": {
+        "size": 13,
+        "burning_rings": 0,
+        "safe_min": 0,
+        "safe_max": 12
+      },
+      "you": {
+        "side": "B",
+        "pos": [
+          10,
+          8
+        ],
+        "hp": 122,
+        "max_hp": 130,
+        "weapon": "axe",
+        "shield": null,
+        "special_ready_in": 0,
+        "attack_ready_in": 1,
+        "guard_streak": 0,
+        "damage_dealt": 24,
+        "effects": {
+          "helmet": {
+            "absorb": 0,
+            "turns_left": 0
+          },
+          "laurel": {
+            "turns_left": 0
+          }
+        },
+        "last_action": {
+          "type": "attack"
+        }
+      },
+      "enemy": {
+        "side": "A",
+        "pos": [
+          10,
+          6
+        ],
+        "hp": 76,
+        "max_hp": 100,
+        "weapon": "spear",
+        "shield": "scutum",
+        "special_ready_in": 0,
+        "attack_ready_in": 0,
+        "guard_streak": 0,
+        "damage_dealt": 8,
+        "effects": {
+          "helmet": {
+            "absorb": 0,
+            "turns_left": 0
+          },
+          "laurel": {
+            "turns_left": 0
+          }
+        },
+        "last_action": {
+          "type": "attack"
+        }
+      },
+      "gift": {
+        "floor": {
+          "kind": "laurel",
+          "pos": [
+            4,
+            7
+          ]
+        },
+        "incoming": null
+      },
+      "legal_moves": [
+        {
+          "type": "move",
+          "dir": "N"
+        },
+        {
+          "type": "move",
+          "dir": "E"
+        },
+        {
+          "type": "move",
+          "dir": "S"
+        },
+        {
+          "type": "move",
+          "dir": "W"
+        },
+        {
+          "type": "wait"
+        }
+      ]
+    }
+  },
+  "moves": {
+    "A": {
+      "type": "attack"
+    },
+    "B": {
+      "type": "move",
+      "dir": "W"
+    }
+  },
+  "events": [
+    {
+      "kind": "moved",
+      "turn": 14,
+      "side": "B",
+      "origin": [
+        10,
+        8
+      ],
+      "dest": [
+        9,
+        8
+      ]
+    },
+    {
+      "kind": "attack_hit",
+      "turn": 14,
+      "side": "A",
+      "strike": "attack",
+      "target": "B",
+      "damage": 8
+    },
+    {
+      "kind": "pushed",
+      "turn": 14,
+      "side": "B",
+      "direction": "S",
+      "origin": [
+        9,
+        8
+      ],
+      "dest": [
+        9,
+        9
+      ]
+    }
+  ],
+  "state": {
+    "seed": 42,
+    "turn": 14,
+    "gladiators": [
+      {
+        "side": "A",
+        "loadout": {
+          "weapon": "spear",
+          "shield": "scutum"
+        },
+        "pos": [
+          10,
+          6
+        ],
+        "hp": 76,
+        "max_hp": 100,
+        "guard_streak": 0,
+        "special_ready_turn": 1,
+        "attack_ready_turn": 1,
+        "helmet_absorb": 0,
+        "helmet_until": 0,
+        "laurel_until": 0,
+        "damage_dealt": 16,
+        "last_action": {
+          "type": "attack"
+        }
+      },
+      {
+        "side": "B",
+        "loadout": {
+          "weapon": "axe"
+        },
+        "pos": [
+          9,
+          9
+        ],
+        "hp": 114,
+        "max_hp": 130,
+        "guard_streak": 0,
+        "special_ready_turn": 1,
+        "attack_ready_turn": 15,
+        "helmet_absorb": 0,
+        "helmet_until": 0,
+        "laurel_until": 0,
+        "damage_dealt": 24,
+        "last_action": {
+          "type": "move",
+          "dir": "W"
+        }
+      }
+    ],
+    "rng": {
+      "state": "697ab3eb74bc0eed",
+      "inc": "51dfc66764cde207"
+    },
+    "floor_gift": {
+      "kind": "laurel",
+      "pos": [
+        4,
+        7
+      ]
+    },
+    "incoming_gift": null,
+    "outcome": null
+  }
+}
