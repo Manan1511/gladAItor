@@ -51,7 +51,8 @@
     0 3px var(--world-shadow);
 }
 .world .hud :is(a, button).plate {
-  font: 700 1em / var(--control-leading) var(--body);
+  font: 900 1em / var(--control-leading) var(--display);
+  text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
 }
