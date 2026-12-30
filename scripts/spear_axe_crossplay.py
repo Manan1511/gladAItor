@@ -20,18 +20,10 @@ from gladaitor_kit.house import HouseBot
 from gladaitor_kit.tactical_hybrid import TacticalHybrid
 
 SPEARS = {
-    "careful-parma": lambda seed: CarefulBot(
-        {"weapon": "spear", "shield": "parma"}, salt=seed
-    ),
-    "careful-scutum": lambda seed: CarefulBot(
-        {"weapon": "spear", "shield": "scutum"}, salt=seed
-    ),
-    "hybrid-parma": lambda seed: HybridBot(
-        {"weapon": "spear", "shield": "parma"}
-    ),
-    "hybrid-scutum": lambda seed: HybridBot(
-        {"weapon": "spear", "shield": "scutum"}
-    ),
+    "careful-parma": lambda seed: CarefulBot({"weapon": "spear", "shield": "parma"}, salt=seed),
+    "careful-scutum": lambda seed: CarefulBot({"weapon": "spear", "shield": "scutum"}, salt=seed),
+    "hybrid-parma": lambda seed: HybridBot({"weapon": "spear", "shield": "parma"}),
+    "hybrid-scutum": lambda seed: HybridBot({"weapon": "spear", "shield": "scutum"}),
     "house-pikeman": lambda seed: HouseBot("pikeman"),
     "house-hoplite": lambda seed: HouseBot("hoplite"),
     "house-kiter": lambda seed: HouseBot("kiter"),
@@ -58,9 +50,7 @@ PAIRS = (
 )
 
 
-def play(
-    spear_name: str, axe_name: str, seed: int, spear_is_a: bool
-) -> tuple[float, int]:
+def play(spear_name: str, axe_name: str, seed: int, spear_is_a: bool) -> tuple[float, int]:
     """Play a match and return the spear's score plus its length."""
     spear = SPEARS[spear_name](seed + 31)
     axe = AXES[axe_name](seed + 79)
@@ -78,10 +68,7 @@ def play(
         state = ge.step(state, move_a, move_b).state
 
     winner = state.outcome.winner
-    if winner is None:
-        score = 0.5
-    else:
-        score = float((winner is ge.Side.A) == spear_is_a)
+    score = 0.5 if winner is None else float((winner is ge.Side.A) == spear_is_a)
     return score, state.outcome.turn
 
 

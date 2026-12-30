@@ -6,9 +6,9 @@ Usage: python scripts/build_starter_kit.py
 from __future__ import annotations
 
 import io
-from pathlib import Path
 import re
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
@@ -18,9 +18,7 @@ MODEL = ROOT / "kit" / "src" / "gladaitor_kit" / "data" / "oppmodel.json"
 def archive_bytes(files: dict[str, bytes]) -> bytes:
     """Write a small deterministic classic ZIP archive in memory."""
     output = io.BytesIO()
-    with zipfile.ZipFile(
-        output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
-    ) as archive:
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for name, contents in sorted(files.items()):
             entry = zipfile.ZipInfo(name, date_time=(2026, 12, 30, 0, 0, 0))
             entry.compress_type = zipfile.ZIP_DEFLATED

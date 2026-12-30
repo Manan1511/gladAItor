@@ -364,7 +364,9 @@ export function World({
           <button
             class="plate"
             type="button"
-            onClick={(event) => openHandbook(event.currentTarget)}
+            onClick={(event) => {
+              openHandbook(event.currentTarget);
+            }}
           >
             Field handbook
           </button>
@@ -473,7 +475,13 @@ export function World({
           )}
         </Dialog>
       )}
-      {handbookOpen && <HandbookReader onClose={() => setHandbookOpen(false)} />}
+      {handbookOpen && (
+        <HandbookReader
+          onClose={() => {
+            setHandbookOpen(false);
+          }}
+        />
+      )}
     </main>
   );
 }

@@ -55,7 +55,9 @@ export function HandbookReader({ onClose }: { onClose: () => void }) {
     }
 
     void open();
-    return () => request.abort();
+    return () => {
+      request.abort();
+    };
   }, [attempt]);
 
   return (

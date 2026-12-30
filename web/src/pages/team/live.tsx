@@ -323,7 +323,9 @@ export function LiveArmoury({
             <button
               class="button"
               type="button"
-              onClick={(event) => onHandbook(event.currentTarget)}
+              onClick={(event) => {
+                onHandbook(event.currentTarget);
+              }}
             >
               Read the participant handbook
             </button>
