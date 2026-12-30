@@ -1,4 +1,8 @@
-# Prompt: GladAItor web app (Part 2 of the frontend)
+# GladAItor web app: original implementation brief
+
+> **Archived brief:** this prompt describes the initial build request. The current product and
+> its routes are documented in [`web/README.md`](../../web/README.md), and deployment details
+> are in [`docs/vercel-neon-deployment.md`](../vercel-neon-deployment.md).
 
 > Run this **after** Part 1 (`frontend-visuals-prompt.md`) is built and you are happy with the
 > viewer. Paste everything below the line into a fresh Claude Code session at the repo root.

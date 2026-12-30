@@ -3,13 +3,13 @@
 A bot-vs-bot gladiator arena for the DevSpace track: two Python bots fight on a 13 × 13 sand
 grid, and the crowd throws gifts.
 
-- Track proposal: [`glad-ai-tor-devspace.md`](glad-ai-tor-devspace.md)
 - Rules: [`docs/rules.md`](docs/rules.md)
 - Engine API: [`docs/api.md`](docs/api.md)
 - Your first bot: [`docs/kit-walkthrough.md`](docs/kit-walkthrough.md)
+- Participant handbook: [`public/handbook.html`](public/handbook.html)
+- Starter kit: [`public/downloads/gladaitor-starter-kit.zip`](public/downloads/gladaitor-starter-kit.zip)
 - Match runner, events and the sandbox: [`runner/README.md`](runner/README.md)
 - Latest balance report: [`docs/balance/`](docs/balance/)
-- Person 1 plan (engine and rules): [`docs/plans/person-1-engine-and-rules.md`](docs/plans/person-1-engine-and-rules.md)
 
 ## Repository layout
 
@@ -22,9 +22,11 @@ grid, and the crowd throws gifts.
 | `runner/` | Person 3 | `gladaitor-runner`: bot protocol, clock, Docker sandbox, ZIP admission, events, Elo, backups |
 | `docs/` | All | Rules, API, walkthrough, balance reports, ADRs, plans |
 | `tests/` | All | `engine/`, `kit/`, `bots/` and `runner/` suites |
+| `web/` | All | Team, standings, match, organiser, TV, and live match screens |
+| `starter-kit/` | Participants | Copyable scripted and hybrid bot examples |
 
-The website includes participant submissions, organiser controls and a TV viewer for live
-matches. For Vercel, Neon and a separate match machine, see
+The website includes participant submissions, organiser controls and live match viewing. For
+Vercel, Neon and a separate match machine, see
 [`docs/vercel-neon-deployment.md`](docs/vercel-neon-deployment.md).
 
 ## The whole path on one machine

@@ -1,13 +1,10 @@
 # GladAItor website
 
-The team, standings, match, organiser and TV pages, and the replay viewer they share.
-
-- Who builds what, and the contracts between the parts:
-  [webapp-split.md](../docs/plans/webapp-split.md)
-- The replay viewer and its art: [frontend-handoff.md](../docs/plans/frontend-handoff.md)
-
-`/admin` and `/tv` use the animated replay viewer. `/`, `/standings` and `/match` are placeholders.
-`npm run dev -- --mode b1` shows the design preview at `/`.
+The production frontend serves the team Colosseum at `/`, standings at `/standings`, match
+details at `/match`, organiser controls at `/admin`, and the live spectator screen at `/tv`.
+The animated arena viewer is shared by the organiser and spectator screens. `dev.html` is a
+local viewer harness; it is excluded from production. `npm run dev -- --mode b1` opens the
+local team-room design preview.
 
 ## Run it
 
@@ -59,7 +56,9 @@ uv run --no-project --with pillow python scripts/build_sprites.py --gladiators-o
 
 For the arena, fire or gifts, use the same command without `--gladiators-only`. The full build
 also refreshes the review sheets. Edit `art/sprites/fire.txt` and `art/sprites/gifts.txt` for
-those effects. Generated files live under `public/atlas/`. The viewer ignores `old/`.
+those effects. Generated files live under `public/atlas/`. Legacy text sprites under
+`art/sprites/old/` remain available to the generated review sheets; legacy atlases are not
+shipped.
 
 ### Embed a replay
 

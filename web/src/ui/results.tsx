@@ -1,4 +1,4 @@
-/** Plain first versions. Person B restyles them; keep the props (docs/plans/webapp-split.md). */
+/** Shared standings and result components. Keep their public props stable for page callers. */
 import type { Bracket, BracketRound, Match, OwnMatch, Series, StandingRow } from "../api";
 import { Empty, Table, type Column } from "./basics";
 import { Confetti, Laurel } from "./game";

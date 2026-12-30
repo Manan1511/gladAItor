@@ -1,4 +1,9 @@
-# Replay viewer: handover
+# Replay viewer: original handover
+
+> **Archived snapshot:** this handover describes the project state on 2026-12-28, before the
+> production viewer and art pipeline were completed. Its progress table and branch instructions
+> are historical. Current frontend entry points are in [`web/README.md`](../../web/README.md);
+> remaining art work stays in [`replay-art-todo.md`](replay-art-todo.md).
 
 State on 2026-12-28, for whoever takes over **Part 1 of the frontend**, the pixel-art replay
 viewer. Work from the branch `feat/replay-viewer`.

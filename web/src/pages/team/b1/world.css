@@ -469,6 +469,10 @@
 .world .compass button:hover {
   border-color: #a77242;
 }
+.world .compass button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
 .world .compass [aria-current] {
   background: #702c20;
   border-color: #d29856;
@@ -486,6 +490,9 @@
 @media (max-height: 700px), (hover: none) {
   .compass .hint {
     display: none;
+  }
+  .compass .hint.loading {
+    display: inline-flex;
   }
 }
 @media (max-height: 700px) {

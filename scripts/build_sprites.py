@@ -152,8 +152,11 @@ def build_atlases() -> dict[str, dict[str, Image.Image]]:
     # The original layered fighters still appear in the legacy review sheets.
     source = ART / "sprites"
     for path in sorted(source.glob("*.txt")) + sorted((source / "old").glob("*.txt")):
-        output = ATLAS / path.parent.relative_to(source)
-        output.mkdir(parents=True, exist_ok=True)
+        # Legacy layers still feed the review contact sheet, but the viewer does not use
+        # their generated PNG/JSON atlases. Keep those outputs out of public/atlas.
+        output = None if path.parent == source / "old" else ATLAS
+        if output is not None:
+            output.mkdir(parents=True, exist_ok=True)
         (width, height), anchor, frames = parse_sprites(path, palette)
         team = any(markers & set("".join(rows)) for rows in frames.values())
         for suffix, extra in (
@@ -169,12 +172,13 @@ def build_atlases() -> dict[str, dict[str, Image.Image]]:
                 x, y = index % COLUMNS * width, index // COLUMNS * height
                 sheet.paste(image, (x, y))
                 boxes[frame] = [x, y, width, height]
-            sheet.save(output / f"{name}.png")
-            (output / f"{name}.json").write_text(
-                json.dumps({"anchor": anchor, "frames": boxes}, indent=1) + "\n",
-                encoding="utf-8",
-                newline="\n",
-            )
+            if output is not None:
+                sheet.save(output / f"{name}.png")
+                (output / f"{name}.json").write_text(
+                    json.dumps({"anchor": anchor, "frames": boxes}, indent=1) + "\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
     return images
 
 

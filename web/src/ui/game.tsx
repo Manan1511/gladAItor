@@ -1,4 +1,4 @@
-/** Plain first versions. Person B restyles them; keep the props (docs/plans/webapp-split.md). */
+/** Shared match and replay components. Keep their public props stable for page callers. */
 import type { Loadout, Side } from "../api";
 
 /** Side A is red and side B is blue, everywhere. */

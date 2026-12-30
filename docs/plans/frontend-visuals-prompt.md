@@ -1,4 +1,8 @@
-# Prompt: GladAItor pixel-art replay viewer (Part 1 of the frontend)
+# GladAItor pixel-art viewer: original design brief
+
+> **Archived brief:** this prompt predates the built viewer. Its constraints and art direction
+> are retained for reference; current routes and build instructions are in
+> [`web/README.md`](../../web/README.md).
 
 > Paste everything below the line into a fresh Claude Code session opened at the repo root.
 > Part 2 (submission page, leaderboard, admin panel, TV screen) is a separate prompt, written

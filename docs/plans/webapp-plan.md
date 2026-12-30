@@ -1,7 +1,10 @@
-# Web app plan (step 1 of [webapp-prompt.md](webapp-prompt.md))
+# Web app plan (historical implementation record)
 
-Status: **approved 2026-12-28; step 1 (server and host agent) built, waiting for review.** The prompt is the
-requirement; this file records how to meet it and where the code differs from what it assumes.
+> **Archived snapshot:** this plan records the early server and host-agent implementation. The
+> project has moved on since then; use [`web/README.md`](../../web/README.md),
+> [`docs/vercel-neon-deployment.md`](../vercel-neon-deployment.md), and
+> [`docs/organiser-runbook.md`](../organiser-runbook.md) for current entry points. The API notes
+> below remain useful as historical design context.
 
 The remaining work is divided between two people in [webapp-split.md](webapp-split.md).
 

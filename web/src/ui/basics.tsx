@@ -1,4 +1,4 @@
-/** Plain first versions. Person B restyles them; keep the props (docs/plans/webapp-split.md). */
+/** Shared Roman UI primitives. Keep their public props stable for page callers. */
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 

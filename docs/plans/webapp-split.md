@@ -1,10 +1,9 @@
-# Web app: work split for two people
+# Web app: original work split
 
-Status: **updated 2026-12-29.** The organiser, TV and team pages are connected to the server;
-the animated viewer, production deployment, backup reconciliation and event-day verification
-remain open. The team pages need full browser and real-device coverage. [webapp-prompt.md](webapp-prompt.md) says what to
-build and [webapp-plan.md](webapp-plan.md) says how the server works. This file says who builds
-which part, what they agree on first, and how the parts are joined.
+> **Archived snapshot:** the status and ownership split below describe the 2026-12-29 build
+> phase, not the current completion state. The production frontend is described in
+> [`web/README.md`](../../web/README.md). This file preserves the original interface notes for
+> reference.
 
 ## The split in one table
 

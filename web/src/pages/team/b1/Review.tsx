@@ -109,9 +109,11 @@ export function World({
   const showGate = !inside && (!live || !session || !signedIn || animateEntrance);
   const ready = artStatus[entrance] === "ready" && artStatus[armoury] === "ready";
   const failed = artStatus[entrance] === "failed" || artStatus[armoury] === "failed";
+  const roomArtPending = rooms.some(({ art }) => artStatus[art] === undefined);
+  const roomArtFailed = rooms.some(({ art }) => artStatus[art] === "failed");
   const canTurn = rooms.every(({ art }) => artStatus[art] === "ready");
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (team && inside)
       saveRoomContext(team, { room, roomOpen: panel === "room", hall, arena: arenaTab });
   }, [team, inside, room, panel, hall, arenaTab]);
@@ -302,12 +304,17 @@ export function World({
             </button>
           </div>
           <div class="compass">
-            <nav aria-label="Colosseum destinations" class="plate" aria-busy={!!direction}>
+            <nav
+              aria-label="Colosseum destinations"
+              class="plate"
+              aria-busy={roomArtPending || !!direction}
+            >
               {rooms.map((r, i) => (
                 <button
                   key={r.name}
                   aria-current={i === room ? "location" : undefined}
-                  aria-disabled={!!direction}
+                  aria-disabled={artStatus[r.art] !== "ready" || !!direction}
+                  disabled={artStatus[r.art] !== "ready" || !!direction}
                   onClick={() => {
                     if (!direction && room !== i) setDirection(wrap(room + 1) === i ? 1 : -1);
                   }}
@@ -317,8 +324,16 @@ export function World({
                 </button>
               ))}
             </nav>
-            <div class="plate hint">
-              <span>{room * 120}°</span> Scroll or use ← → to turn
+            <div
+              class={`plate hint ${roomArtPending || roomArtFailed ? "loading" : ""}`}
+              role={roomArtPending || roomArtFailed ? "status" : undefined}
+            >
+              <span>{room * 120}°</span>
+              {canTurn
+                ? "Scroll or use ← → to turn"
+                : roomArtFailed
+                  ? "Some rooms did not load."
+                  : "Preparing the rooms…"}
             </div>
           </div>
         </>
