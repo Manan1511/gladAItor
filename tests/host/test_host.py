@@ -419,7 +419,7 @@ def test_live_turn_read_timeout_retries_the_same_update(tmp_path, monkeypatch):
 
     asyncio.run(scenario())
     assert requests[1].content == requests[2].content
-    assert requests[1].extensions["timeout"]["read"] == 8.0
+    assert requests[1].extensions["timeout"]["read"] == 4.0
     assert [json.loads(r.content)["index"] for r in requests] == [0, 1, 1, 2]
 
 

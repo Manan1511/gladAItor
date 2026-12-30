@@ -28,8 +28,8 @@ PROGRESS_EVERY: Final = 10.0
 BACKUP_EVERY: Final = 3600.0
 LIVE_DELAYS: Final = {"intro": 3.0, "start": 0.6, "turn": 0.6, "result": 5.0}
 LIVE_FINAL_TURN: Final = 1.5
-LIVE_REQUEST_TIMEOUT: Final = httpx.Timeout(8.0, connect=5.0)
-LIVE_RETRY_DELAY: Final = 1.0
+LIVE_REQUEST_TIMEOUT: Final = httpx.Timeout(4.0, connect=5.0)
+LIVE_RETRY_DELAY: Final = 0.5
 
 
 class AgentStoppedError(Exception):

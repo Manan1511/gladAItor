@@ -26,8 +26,14 @@ export class ApiError extends Error {
   }
 }
 
-async function ask<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function ask<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const init: RequestInit = { method };
+  if (signal) init.signal = signal;
   if (body instanceof Blob) {
     init.body = body;
   } else if (body !== undefined) {
@@ -56,6 +62,16 @@ function reason(answer: unknown): string | null {
 }
 
 const part = encodeURIComponent;
+
+function watchStage<T>(path: string): Promise<T> {
+  const request = new AbortController();
+  const timer = setTimeout(() => {
+    request.abort();
+  }, 3500);
+  return ask<T>("GET", path, undefined, request.signal).finally(() => {
+    clearTimeout(timer);
+  });
+}
 
 /** Large ZIPs are sent in small requests so the hosting platform can accept them. */
 async function uploadBot(zip: Blob): Promise<{ id: string; received: string }> {
@@ -105,9 +121,9 @@ export const api = {
   team: () => ask<TeamPage>("GET", "/api/team"),
   upload: uploadBot,
 
-  stage: () => ask<Stage>("GET", "/api/stage"),
+  stage: () => watchStage<Stage>("/api/stage"),
   stageTurns: (match: string, after: number) =>
-    ask<StageTurns>("GET", `/api/stage/turns?match=${part(match)}&after=${after}`),
+    watchStage<StageTurns>(`/api/stage/turns?match=${part(match)}&after=${after}`),
   orderStage: (order: StageOrder) => ask<Stage>("POST", "/api/admin/stage", order),
 
   admin: () => ask<AdminPage>("GET", "/api/admin"),
