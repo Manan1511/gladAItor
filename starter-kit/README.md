@@ -11,19 +11,32 @@ match ties, tournament points, and the Armoury upload flow.
 - `examples/hybrid/main.py` and `examples/hybrid/model.json`: a look-ahead bot with a
   trained opponent-move model. It loads the weights from the same folder.
 - `handbook.html` and `handbook.css`: the illustrated handbook, ready to open or print.
+- `wheels/`: the engine and kit wheels for offline installation.
 - `references/`: the complete API and rules for details beyond the handbook.
 - `examples/starter-bot.zip`: the hybrid bot packaged with `main.py` at the ZIP root.
 
 ## Run the examples locally
 
-Use Python 3.11 or newer. The engine and kit wheels are supplied separately by the
-organisers; install them into a virtual environment:
+Use Python 3.11 or newer. Extract this ZIP and open a terminal in the extracted folder
+alongside `wheels/`. Install both bundled wheels into a virtual environment.
+
+On Windows PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --no-index --find-links wheels gladaitor-engine gladaitor-kit
+```
+
+If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of
+`python` and run `gladaitor.exe` and `gladaitor-kit.exe` from `.venv\Scripts\`.
+
+On macOS or Linux:
 
 ```sh
-python -m venv .venv
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-# macOS or Linux:     source .venv/bin/activate
-pip install gladaitor_engine-*.whl gladaitor_kit-*.whl
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --no-index --find-links wheels gladaitor-engine gladaitor-kit
 ```
 
 Then play and inspect a match:
@@ -60,6 +73,7 @@ Zip the **contents** of that folder so `main.py` is at the archive root. The web
 accepts a single ZIP up to 5,000,000 uncompressed bytes. It rejects hidden files, links,
 encrypted archives, and `__pycache__`. The match worker has no network access, one CPU
 core, 512 MB of memory, 100 ms per action, and a 10-second time bank per match.
+Keep `.venv/` and `wheels/` outside your submission ZIP.
 
 For a local archive, run this from the kit folder in Windows PowerShell:
 

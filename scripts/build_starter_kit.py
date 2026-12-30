@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import io
 import re
+import subprocess
+import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -41,6 +44,33 @@ def write_atomic(path: Path, contents: bytes) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_bytes(contents)
     temporary.replace(path)
+
+
+def participant_wheels() -> dict[str, bytes]:
+    """Build both wheels from this checkout in a fresh directory."""
+    with tempfile.TemporaryDirectory(prefix="gladaitor-wheels-") as folder:
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "wheel",
+                "--no-deps",
+                "--wheel-dir",
+                folder,
+                str(ROOT / "engine"),
+                str(ROOT / "kit"),
+            ],
+            check=True,
+        )
+        files = {}
+        for package in ("gladaitor_engine", "gladaitor_kit"):
+            wheels = list(Path(folder).glob(f"{package}-*-py3-none-any.whl"))
+            if len(wheels) != 1:
+                raise RuntimeError(f"Expected one portable wheel for {package}, got {wheels}")
+            wheel = wheels[0]
+            files[f"wheels/{wheel.name}"] = read(wheel)
+        return files
 
 
 def main() -> None:
@@ -86,6 +116,7 @@ def main() -> None:
             if asset.is_file()
         }
     )
+    files.update(participant_wheels())
     ready_bot = PUBLIC / "downloads" / "gladaitor-starter-bot.zip"
     full_kit = PUBLIC / "downloads" / "gladaitor-starter-kit.zip"
     write_atomic(ready_bot, bot_zip)

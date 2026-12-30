@@ -338,13 +338,41 @@ def act(observation):
           predicts the opponent’s next action. The hybrid bot uses that
           prediction to choose its own move.
         </p>
+        <h3>Install the two included wheels</h3>
+        <p>
+          Install Python 3.11 or newer, then extract the full starter kit. Open
+          a terminal in the extracted folder, next to
+          <code>handbook.html</code> and <code>wheels/</code>. Both packages
+          install offline from that folder.
+        </p>
+        <div class="spread">
+          <div>
+            <p><strong>Windows PowerShell</strong></p>
+            <pre><code>py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --no-index --find-links wheels gladaitor-engine gladaitor-kit</code></pre>
+          </div>
+          <div>
+            <p><strong>macOS or Linux</strong></p>
+            <pre><code>python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --no-index --find-links wheels gladaitor-engine gladaitor-kit</code></pre>
+          </div>
+        </div>
+        <p class="note">
+          If PowerShell blocks activation, run the install command with
+          <code>.\.venv\Scripts\python.exe</code> in place of
+          <code>python</code>. The <code>gladaitor.exe</code> and
+          <code>gladaitor-kit.exe</code> commands are in
+          <code>.venv\Scripts\</code>. Keep the wheels on your computer when you
+          package your bot for upload.
+        </p>
         <div class="spread">
           <div>
             <h3>Run it as shipped</h3>
             <p>
-              Extract the starter kit and install the engine and kit as
-              described in its <code>README.md</code>. From the extracted
-              folder, run a match with the hybrid bot. Its <code>main.py</code>
+              From the extracted folder with your environment active, run a
+              match with the hybrid bot. Its <code>main.py</code>
               loads the weights beside it automatically.
             </p>
             <pre><code>gladaitor play examples/hybrid random --seed 2 --out hybrid.json</code></pre>
