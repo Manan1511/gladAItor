@@ -56,6 +56,7 @@
         <a href="#arena">The arena</a>
         <a href="#weapons">Weapons</a>
         <a href="#code">Bot code</a>
+        <a href="#pretrained">Pretrained model</a>
         <a href="#submit">Enter the tournament</a>
         <a href="#ties">Scoring &amp; ties</a>
       </nav>
@@ -314,8 +315,7 @@
           <summary>See a small spear policy</summary>
           <p>
             This example attacks in straight-line range and waits otherwise. The
-            scripted example in the starter kit also moves. The hybrid example
-            reads bundled weights.
+            scripted example in the starter kit also moves.
           </p>
           <pre><code>LOADOUT = {"weapon": "spear", "shield": "scutum"}
 
@@ -329,6 +329,56 @@ def act(observation):
             return attack
     return {"type": "wait"}</code></pre>
         </details>
+      </section>
+
+      <section id="pretrained">
+        <h2>Use the included pretrained model</h2>
+        <p class="lede">
+          The starter kit includes <code>examples/hybrid/model.json</code>. It
+          predicts the opponent’s next action. The hybrid bot uses that
+          prediction to choose its own move.
+        </p>
+        <div class="spread">
+          <div>
+            <h3>Run it as shipped</h3>
+            <p>
+              Extract the starter kit and install the engine and kit as
+              described in its <code>README.md</code>. From the extracted
+              folder, run a match with the hybrid bot. Its <code>main.py</code>
+              loads the weights beside it automatically.
+            </p>
+            <pre><code>gladaitor play examples/hybrid random --seed 2 --out hybrid.json</code></pre>
+            <p>
+              To submit immediately, upload the sample bot ZIP from the top of
+              this handbook. For a custom submission, keep
+              <code>main.py</code> and <code>model.json</code> at the ZIP root.
+            </p>
+          </div>
+          <div>
+            <h3>Fine-tune it with more matches</h3>
+            <p>
+              Record league games, then use <code>--from</code> to start with
+              the included weights. Save the candidate separately so you can
+              compare it with the original.
+            </p>
+            <pre><code>gladaitor-kit record games --games 300 --seed 42
+gladaitor-kit train games --from examples/hybrid/model.json --out candidate-model.json</code></pre>
+            <p>
+              You can also pass your own replay files or folders to
+              <code>train</code>. Keep some match seeds and opponents out of
+              training so you can compare both models on the same fresh
+              matchups.
+            </p>
+          </div>
+        </div>
+        <p class="note">
+          <strong>Try the candidate.</strong> Copy the hybrid folder, replace
+          its <code>model.json</code> with
+          <code>candidate-model.json</code> renamed to <code>model.json</code>,
+          and run that folder in local matches. If you prefer the results, ZIP
+          the modified bot for upload. To train from scratch, omit
+          <code>--from</code>.
+        </p>
       </section>
 
       <section id="submit">

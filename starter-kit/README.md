@@ -43,12 +43,17 @@ gladaitor-kit new my_bot --template scripted
 gladaitor-kit new hybrid_bot --template hybrid
 ```
 
-Record matches and train a replacement opponent model with:
+Record matches and fine-tune the included opponent model with:
 
 ```sh
-gladaitor-kit record games --games 300
-gladaitor-kit train games --out examples/hybrid/model.json
+gladaitor-kit record games --games 300 --seed 42
+gladaitor-kit train games --from examples/hybrid/model.json --out candidate-model.json
 ```
+
+You can also pass your own replay files or folders to `train`. To train from scratch,
+omit `--from`. To try the candidate, copy the hybrid folder and replace its
+`model.json` with the candidate, keeping the name `model.json`. Compare both versions
+on the same fresh seeds and opponents before choosing which to submit.
 
 Keep `main.py`, any helper modules, and any weights the bot loads in the same folder.
 Zip the **contents** of that folder so `main.py` is at the archive root. The website
