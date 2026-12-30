@@ -161,11 +161,11 @@ export interface Team {
   disqualified: boolean;
 }
 
-export type ControlKind = "checkpoint" | "lock" | "round_one" | "bracket" | "backup" | "clear_lock";
+export type ControlKind = "lock" | "round_one" | "bracket" | "backup" | "clear_lock";
 
 export interface Job {
   id: string;
-  kind: ControlKind | "submit" | "practice" | "ruling";
+  kind: ControlKind | "submit" | "practice" | "checkpoint" | "ruling";
   created: string;
   state: JobState;
   team: string | null;

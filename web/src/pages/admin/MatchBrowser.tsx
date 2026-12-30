@@ -5,8 +5,6 @@ import { Button, Empty, Field, Table, Tabs, WeaponIcon, outcome, seriesTitle } f
 const PAGE = 25;
 const KINDS = [
   { name: "all", title: "All" },
-  { name: "practice", title: "Practice" },
-  { name: "checkpoint", title: "Checkpoint" },
   { name: "round_one", title: "Round 1" },
   { name: "bracket", title: "Rounds 2 and 3" },
 ];
@@ -27,6 +25,7 @@ export function MatchBrowser(props: {
   const wanted = team.trim().toLowerCase();
   const found = props.matches.filter(
     (match) =>
+      (match.kind === "round_one" || match.kind === "bracket") &&
       (kind === "all" || match.kind === kind) &&
       `${match.A} ${match.B}`.toLowerCase().includes(wanted),
   );

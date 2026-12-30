@@ -8,7 +8,7 @@ import {
   watchLiveHref,
 } from "./navigation";
 
-const context = { room: 2, roomOpen: true, hall: "checkpoint", arena: "bracket" } as const;
+const context = { room: 2, roomOpen: true, hall: "round_one", arena: "bracket" } as const;
 const signedIn = { role: "team", team: "Maximus" } as const;
 
 afterEach(() => {
@@ -22,7 +22,7 @@ test("the matching team restores its room, dialog and independent tabs", () => {
   expect(restoreRoomContext("Crixus")).toEqual({
     room: 0,
     roomOpen: false,
-    hall: "practice",
+    hall: "round_one",
     arena: "own",
   });
 });

@@ -23,10 +23,10 @@ def test_an_open_event_has_uploads_in_every_state(arena):
     uploads = arena.state.uploads.values()
     assert {u.status for u in uploads} == {"received", "accepted", "rejected"}
     practice = {j.state for j in arena.state.jobs if j.kind == "practice"}
-    assert practice == {"waiting", "running", "done"}
+    assert not practice
     page = arena.standings_page()
-    assert page["checkpoint"] and page["round_one"] is page["bracket"] is None
-    assert any(not m["has_replay"] for m in arena.team_page("Maximus")["matches"])
+    assert page["checkpoint"] is page["round_one"] is page["bracket"] is None
+    assert arena.team_page("Maximus")["matches"] == []
     # Loading it again must give the same event, as after a server restart.
     assert Arena(arena.root, Hub()).standings_page() == page
 

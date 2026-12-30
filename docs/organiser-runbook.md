@@ -1,7 +1,7 @@
 # Organiser runbook
 
-This guide covers the current server and match machine. The match viewer is still a turn-counter
-stand-in; do not promise an animated fight until the viewer is integrated and tested.
+This guide covers the current server and match machine. For Vercel and Neon, start with the
+[deployment guide](vercel-neon-deployment.md).
 
 ## Before event day
 
@@ -31,8 +31,8 @@ stand-in; do not promise an animated fight until the viewer is integrated and te
    uses temporary test data and exercises the server, agent and runner; it is not a rehearsal of
    your live event, proxy, projector, network or devices. `--local` runs trusted test bots without
    Docker and cannot verify the sandbox.
-7. Before accepting real entries, rehearse with real devices: team sign-in and upload, queue and
-   practice, a checkpoint, lock, round one, bracket, each reveal and a champion. Test the hall
+7. Before accepting real entries, rehearse with real devices: team sign-in and upload, archive
+   validation, lock, round one, bracket, each reveal and a champion. Test the hall
    display, audience phones, network capacity, accessibility and the final viewer when available.
    Confirm backups and document who can recover the machines.
 
@@ -40,7 +40,7 @@ stand-in; do not promise an animated fight until the viewer is integrated and te
 
 - At `/admin`, create teams and distribute join codes. Monitor the match machine, failed jobs and
   the backup time. Teams sign in at `/` and submit ZIPs at the Armoury.
-- Run checkpoints as needed. When ready, lock submissions and open the projector view. Start
+- When ready, lock submissions and open the projector view. Start
   round one from **Tournament**, then start rounds two and three after round one finishes.
   Each fight plays live on `/tv`. The organisers, projector and spectators see the result on
   the same stage. Standings and saved replays are published when the round is recorded.

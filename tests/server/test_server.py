@@ -80,6 +80,10 @@ class Site:
         self.finish(job, {"status": "accepted", "version": version, "weapon": "axe"})
 
     def run_games(self, kind, *games, **extra):
+        if kind in ("practice", "checkpoint"):
+            # Model a legacy run already claimed before this version retired it.
+            label = "checkpoint-01" if kind == "checkpoint" else None
+            self.arena._queue(kind, label=label).state = "running"
         job = self.next_job()
         assert job["kind"] == kind
         matches = []
@@ -322,14 +326,15 @@ def test_uploads_are_rate_limited_and_capped(tmp_path):
     assert [u["steps"]["submit"]["ahead"] for u in page["uploads"]] == [4, 3, 2, 1, 0]
 
 
-def test_a_newer_version_replaces_waiting_practice_but_not_unchecked_uploads(site):
+def test_each_upload_is_validated_without_queueing_practice(site):
     red = site.team("red")
     site.upload(red, "one")
     site.upload(red, "two")
     site.run_submit(1)
     site.run_submit(2)
     practice = [j for j in site.arena.state.jobs if j.kind == "practice"]
-    assert [j.state for j in practice] == ["cancelled", "waiting"]
+    assert practice == []
+    assert site.next_job() is None
 
 
 def test_a_rejected_bot_shows_its_reason_as_plain_text(site):
@@ -344,18 +349,16 @@ def test_a_rejected_bot_shows_its_reason_as_plain_text(site):
 # ---------------------------------------------------------------- queue
 
 
-def test_uploads_during_a_checkpoint_wait_their_turn(site):
-    red, blue = site.team("red"), site.team("blue")
-    for browser in (red, blue):
-        site.upload(browser, str(id(browser)))
-        site.run_submit()
-    assert site.control("checkpoint").status_code == 201
-    running = site.next_job()
-    assert running["kind"] == "checkpoint"  # ahead of both practice jobs
-    assert site.upload(red, "new").status_code == 201
-    assert red.get("/api/team").json()["uploads"][0]["steps"]["submit"]["ahead"] == 1
-    site.finish(running, {"matches": [], "ratings": [], "standings": table("red", "blue")})
-    assert site.next_job()["kind"] == "submit"
+def test_old_practice_and_checkpoint_jobs_are_cancelled_before_lock(site):
+    red = site.team("red")
+    site.upload(red)
+    site.run_submit()
+    practice = site.arena._queue("practice", team="red")
+    checkpoint = site.arena._queue("checkpoint")
+    assert site.control("checkpoint").status_code == 422
+    assert site.control("lock").status_code == 201
+    assert site.next_job()["kind"] == "lock"
+    assert practice.state == checkpoint.state == "cancelled"
 
 
 def test_the_lock_waits_for_uploads_that_beat_it(site):
@@ -381,7 +384,7 @@ def test_dropping_the_lock_opens_submissions_again(site):
 
 
 def test_tournament_steps_only_run_in_order(site):
-    for kind in ("checkpoint", "round_one", "bracket", "clear_lock"):
+    for kind in ("round_one", "bracket", "clear_lock"):
         assert site.control(kind).status_code == 409, kind
     assert site.control("nonsense").status_code == 422
     assert site.control("lock").status_code == 201
@@ -390,7 +393,6 @@ def test_tournament_steps_only_run_in_order(site):
 
 def test_organisers_see_how_long_the_running_job_needs(site):
     site.upload(site.team("red"))
-    site.run_submit()
     job = site.next_job()
 
     def seconds_left():
@@ -414,7 +416,7 @@ def test_restarts_and_repeated_reports_lose_nothing(site):
     result = {"status": "accepted", "version": 1, "weapon": "axe"}
     assert site.finish(job, result).is_success
     assert site.finish(job, result).is_success  # sent twice
-    assert [j.kind for j in site.arena.state.jobs] == ["submit", "practice"]
+    assert [j.kind for j in site.arena.state.jobs] == ["submit"]
 
 
 def test_a_leftover_lock_holds_the_queue_until_an_organiser_clears_it(site):
@@ -822,7 +824,6 @@ def test_a_match_page_shows_bot_health_only_to_its_own_team(site):
     for browser, name in ((red, "red"), (blue, "blue")):
         site.upload(browser, name)
         site.run_submit()
-    site.control("checkpoint")
     site.run_games("checkpoint", ("red", "blue"), standings=table("red", "blue"))
     match = site.public.get("/api/runs/checkpoint/matches").json()[0]
     url = f"/api/matches/{match['id']}"
@@ -868,7 +869,6 @@ def test_disqualified_teams_leave_public_pages(site):
     for browser, name in ((red, "red"), (blue, "blue")):
         site.upload(browser, name)
         site.run_submit()
-    site.control("checkpoint")
     elo = [{"name": "red", "elo": 1510}, {"name": "blue", "elo": 1490}]
     site.run_games("checkpoint", ("red", "blue"), standings=table("red", "blue"), ratings=elo)
     match = site.public.get("/api/runs/checkpoint/matches").json()[0]

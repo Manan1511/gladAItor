@@ -1,6 +1,6 @@
 const ROOM_KEY = "gladaitor.room";
-const HALL_TABS = ["practice", "checkpoint", "round_one", "bracket"] as const;
-const ARENA_TABS = ["own", "checkpoint", "round_one", "bracket"] as const;
+const HALL_TABS = ["round_one", "bracket"] as const;
+const ARENA_TABS = ["own", "round_one", "bracket"] as const;
 export type HallTab = (typeof HALL_TABS)[number];
 export type ArenaTab = (typeof ARENA_TABS)[number];
 
@@ -12,7 +12,7 @@ type RoomContext = {
 };
 
 export function hallTab(value: unknown): HallTab {
-  return HALL_TABS.find((tab) => tab === value) ?? "practice";
+  return HALL_TABS.find((tab) => tab === value) ?? "round_one";
 }
 
 function arenaTab(value: unknown): ArenaTab {
@@ -28,7 +28,7 @@ export function clearRoomContext() {
 }
 
 export function restoreRoomContext(team: string): RoomContext {
-  const initial: RoomContext = { room: 0, roomOpen: false, hall: "practice", arena: "own" };
+  const initial: RoomContext = { room: 0, roomOpen: false, hall: "round_one", arena: "own" };
   try {
     const value = sessionStorage.getItem(ROOM_KEY);
     if (value === null) return initial;

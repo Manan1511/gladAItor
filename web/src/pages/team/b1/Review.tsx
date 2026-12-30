@@ -94,7 +94,7 @@ export function World({
   const [stage, setStage] = useState<"gate" | "walking" | "inside">("gate");
   const [restored] = useState(() => (team ? restoreRoomContext(team) : null));
   const [room, setRoom] = useState(restored?.room ?? 0);
-  const [hall, setHall] = useState<HallTab>(restored?.hall ?? "practice");
+  const [hall, setHall] = useState<HallTab>(restored?.hall ?? "round_one");
   const [arenaTab, setArenaTab] = useState<ArenaTab>(restored?.arena ?? "own");
   const [direction, setDirection] = useState(0);
   const [handbookOpen, setHandbookOpen] = useState(false);

@@ -21,7 +21,8 @@ There are no seeds. All teams start equal.
 | 3. Playoffs | Semi-finals and final, best of 3 | 10 to 15 minutes |
 
 - **Level on points in round 1:** more health left at the end of all matches together ranks
-  higher. A bot that forfeits keeps none. After that, the practice rating decides.
+  higher. A bot that forfeits keeps none. An exact tie is settled by a reproducible draw
+  using the event seed and team names.
 - **A bot that does not start** (or cannot start again after a crash) loses the match, and its
   opponent keeps full health. This never happens by itself: an organiser first confirms the win,
   has the match played again, or gives neither team points. Until every unfinished match of a
@@ -32,7 +33,8 @@ There are no seeds. All teams start equal.
 - **Disqualified teams:** before the bracket is played, the next team moves up. Afterwards the
   bracket is played again: the opponent goes through, and only the series that change are
   replayed.
-- **Checkpoints** during the hackathon are practice standings and do not count.
+- Teams practise locally. The server queues upload validation in Docker, then hosts only
+  tournament matches.
 - With 7 teams or fewer, everyone plays everyone. With fewer than 8, the bracket uses the
   largest round that fits.
 

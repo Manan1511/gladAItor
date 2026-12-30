@@ -108,7 +108,7 @@ class Disqualify(BaseModel):
 class NewJob(BaseModel):
     """An organiser's job."""
 
-    kind: Literal["checkpoint", "lock", "round_one", "bracket", "backup", "clear_lock"]
+    kind: Literal["lock", "round_one", "bracket", "backup", "clear_lock"]
     live: bool = False
 
 

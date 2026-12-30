@@ -48,6 +48,25 @@ def _config(**changes: object) -> EventConfig:
 # ---------------------------------------------------------------- ratings
 
 
+def test_round_one_exact_tie_uses_the_seed_instead_of_practice_rating(tmp_path):
+    event = Event.create(tmp_path / "event", _config())
+    event.ratings.record("blue", "red", 1.0)
+    assert event.ratings.rating("blue") > event.ratings.rating("red")
+    teams = {"red": "red", "blue": "blue"}
+    counts = ("wins", "losses", "draws", "failed", "double_forfeits")
+    standings = [{"bot": name} | dict.fromkeys(counts, 0) for name in ("blue", "red")]
+    matches = [
+        {"A": "red", "B": "blue", "awarded": "A", "health_left": (100, 0)},
+        {"A": "blue", "B": "red", "awarded": "A", "health_left": (100, 0)},
+    ]
+    results = {"standings": standings, "matches": matches}
+    forward = event._standings(event.root, results, teams)["standings"]
+    results["standings"] = standings[::-1]
+    reversed_input = event._standings(event.root, results, teams)["standings"]
+    assert [row["team"] for row in forward] == ["red", "blue"]
+    assert forward == reversed_input
+
+
 def test_elo_is_zero_sum_and_favours_the_winner():
     ratings = Ratings()
     ratings.record("a", "b", 1.0)

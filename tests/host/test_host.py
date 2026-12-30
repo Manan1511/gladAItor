@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import gzip
 import io
 import json
 import os
@@ -95,7 +94,10 @@ class Setup:
         """Run the agent until nothing is waiting."""
 
         async def stop_when_idle():
-            while any(j.state in ("waiting", "running") for j in self.arena.state.jobs):
+            outbox = self.root.with_name("event.outbox")
+            while any(j.state in ("waiting", "running") for j in self.arena.state.jobs) or any(
+                outbox.glob("*.json")
+            ):
                 await asyncio.sleep(0.01)
             self.agent.stop()
 
@@ -114,7 +116,7 @@ async def play_event(setup):
     for name, bot in TEAMS.items():
         setup.enter(name, bot)
     await setup.work()
-    for kind in ("checkpoint", "lock", "round_one", "bracket", "backup"):
+    for kind in ("lock", "round_one", "bracket", "backup"):
         setup.arena.request(kind)
         await setup.work()
 
@@ -135,9 +137,9 @@ def test_large_result_is_sent_as_chunks(tmp_path):
 
 def check_event(setup):
     assert {state for _, state, _ in setup.states()} == {"done"}, setup.states()
-    assert setup.arena.state.steps == ["checkpoint", "lock", "round_one", "bracket"]
+    assert setup.arena.state.steps == ["lock", "round_one", "bracket"]
     runs = list(setup.arena.runs.values())
-    assert [r["kind"] for r in runs] == ["practice"] * 4 + ["checkpoint", "round_one", "bracket"]
+    assert [r["kind"] for r in runs] == ["round_one", "bracket"]
     names = {*TEAMS, "house:idle"}
     for run in runs:
         for match in run["matches"]:
@@ -146,8 +148,8 @@ def check_event(setup):
                 replay = setup.arena.root / "replays" / run["job"] / match["replay"]
                 assert ge.verify_replay(ge.load_replay(replay)).to_json() == match["result"]
     event = Event.open(setup.root)
-    checkpoint, first, bracket = runs[-3:]
-    assert len(checkpoint["matches"]) == len(first["matches"]) == 6
+    first, bracket = runs
+    assert len(first["matches"]) == 6
     assert "bot" not in first["standings"][0]
     # The server counts the matches shown so far by itself: at the end both must agree.
     setup.arena.state.revealed = 6
@@ -157,7 +159,7 @@ def check_event(setup):
     ]
     assert bracket["bracket"]["champion"] == event.state.bracket["champion"]
     assert (setup.backups / "state.json").exists()
-    assert setup.arena.state.elo and all("name" in row for row in setup.arena.state.elo)
+    assert not setup.arena.state.elo
 
 
 def test_a_whole_event_runs_through_the_server(tmp_path):
@@ -352,7 +354,7 @@ def test_a_whole_event_runs_in_docker(tmp_path):
         ),
     ],
 )
-def test_team_upload_through_http_to_practice_replay(tmp_path, backend):
+def test_team_upload_through_http_to_validation(tmp_path, backend):
     setup = Setup(tmp_path, backend)
 
     async def scenario():
@@ -372,11 +374,8 @@ def test_team_upload_through_http_to_practice_replay(tmp_path, backend):
             await setup.work()
             page = (await browser.get("/api/team")).json()
             assert page["uploads"][0]["status"] == "accepted"
-            match = next(m for m in page["matches"] if m["has_replay"])
-            details = await browser.get(f"/api/matches/{match['id']}")
-            replay = await browser.get(f"/api/matches/{match['id']}/replay")
-            assert details.status_code == replay.status_code == 200
-            assert json.loads(gzip.decompress(replay.content))["turns"]
+            assert page["matches"] == []
+            assert await setup.agent._next_job() is None
 
     asyncio.run(scenario())
 
@@ -387,12 +386,12 @@ def test_lost_connections_never_repeat_or_lose_a_submission(tmp_path):
     async def scenario():
         setup.enter("red", "charger")
         setup.network.down = 3
-        setup.network.lost = {"/jobs/next", "/result", "/replays/match-0001.json.gz"}
+        setup.network.lost = {"/jobs/next", "/result"}
         await setup.work()
 
     asyncio.run(scenario())
     assert not setup.network.lost and not setup.network.down
-    assert [s[:2] for s in setup.states()] == [("submit", "done"), ("practice", "done")]
+    assert [s[:2] for s in setup.states()] == [("submit", "done")]
     assert len(Event.open(setup.root).state.teams["red"].submissions) == 1
     assert list(setup.root.with_name("event.outbox").iterdir()) == []
 
@@ -415,7 +414,7 @@ def test_a_restart_before_reporting_sends_the_saved_result(tmp_path):
         await setup.work()
 
     asyncio.run(scenario())
-    assert [s[1] for s in setup.states()] == ["done", "done"]
+    assert [s[1] for s in setup.states()] == ["done"]
     assert len(Event.open(setup.root).state.teams["red"].submissions) == 1
 
 
@@ -428,17 +427,16 @@ def test_a_job_that_finished_unrecorded_is_not_run_twice(tmp_path):
             setup.enter(name, TEAMS[name])
         await setup.work()
         event = Event.open(setup.root)
-        await event.checkpoint("checkpoint-01")
         event.lock()
         await event.round_one()
         await event.bracket()
-        for kind in ("checkpoint", "lock", "round_one", "bracket"):
+        for kind in ("lock", "round_one", "bracket"):
             setup.arena.request(kind)
             await setup.work()
 
     asyncio.run(scenario())
     assert {s[1] for s in setup.states()} == {"done"}, setup.states()
-    assert Event.open(setup.root).state.checkpoints == ["checkpoint-01"]
+    assert Event.open(setup.root).state.checkpoints == []
 
 
 def test_a_copied_or_broken_zip_is_rejected_without_naming_the_other_team(tmp_path):

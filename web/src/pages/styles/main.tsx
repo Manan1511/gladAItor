@@ -58,7 +58,7 @@ function Showcase() {
   async function demoReplay() {
     setProblem("");
     try {
-      const match = (await api.runMatches("checkpoint")).find((game) => game.has_replay);
+      const match = (await api.runRoundOneMatches()).find((game) => game.has_replay);
       if (match) setReplay(match);
       else
         setProblem(

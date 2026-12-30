@@ -245,16 +245,7 @@ def test_shared_api_keeps_teams_jobs_and_uploads_across_instances(tmp_path):
             == 200
         )
         assert team.get("/api/team").json()["uploads"][0]["status"] == "accepted"
-        practice = first.post("/api/host/jobs/next", json={}, headers=host).json()["job"]
-        assert practice["kind"] == "practice"
-        assert (
-            first.post(
-                f"/api/host/jobs/{practice['id']}/result",
-                json={"ok": True, "result": {"matches": [], "ratings": []}},
-                headers=host,
-            ).status_code
-            == 200
-        )
+        assert first.post("/api/host/jobs/next", json={}, headers=host).json()["job"] is None
         assert second.post("/api/admin/jobs", json={"kind": "backup"}).status_code == 201
         response = first.post(
             "/api/host/jobs/next", json={}, headers={"Authorization": "Bearer " + "t" * 40}

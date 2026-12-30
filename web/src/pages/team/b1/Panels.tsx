@@ -5,7 +5,6 @@ import {
   Button,
   Empty,
   Field,
-  Laurel,
   Loading,
   Notice,
   Panel,
@@ -18,7 +17,7 @@ import {
 } from "../../../ui";
 import sampleUrl from "../../../../../tests/engine/golden/gladius-v-axe.json.gz?url";
 import { loadReplay, mountViewer } from "../../../viewer";
-import { checkpoint, games, practice, releases, type ExampleMatch } from "./examples";
+import { games, releases, type ExampleMatch } from "./examples";
 import { World } from "./Review";
 import "./preview.css";
 import example from "./example-bot.zip?url";
@@ -51,7 +50,7 @@ function SignIn() {
   );
 }
 
-const stages = ["Received", "Checked", "Queued", "Practising", "Done"];
+const stages = ["Received", "Queued", "Validating", "Accepted"];
 const versions = [
   { id: "v3", time: "14:32", state: "Queued", detail: "Position 3", tone: "waiting" },
   {
@@ -61,8 +60,8 @@ const versions = [
     detail: "Move main.py to the ZIP root.",
     tone: "bad",
   },
-  { id: "v2", time: "13:55", state: "Done", detail: "Practice complete", tone: "good" },
-  { id: "v1", time: "12:09", state: "Done", detail: "Practice complete", tone: "good" },
+  { id: "v2", time: "13:55", state: "Done", detail: "Validation complete", tone: "good" },
+  { id: "v1", time: "12:09", state: "Done", detail: "Validation complete", tone: "good" },
 ] as const;
 
 function Armoury() {
@@ -154,7 +153,7 @@ function Armoury() {
         ))}
       </ol>
       <div class="center" role="status">
-        {offline ? "Waiting for the match machine" : "Practice queue · 2 jobs ahead"}
+        {offline ? "Waiting for the match machine" : "Validation queue · 2 jobs ahead"}
       </div>
       <Table
         caption="Version history"
@@ -199,14 +198,10 @@ function Release({ release, setRelease }: ReviewProps) {
     </label>
   );
 }
-const tabs = [
-  { name: "practice", title: "Practice" },
-  { name: "checkpoint", title: "Checkpoint" },
-  { name: "round_one", title: "Round 1" },
-];
+const tabs = [{ name: "round_one", title: "Round 1" }];
 
 function Hall(props: ReviewProps) {
-  const [tab, setTab] = useState("practice");
+  const [tab, setTab] = useState("round_one");
   const snapshot = releases[props.release];
   return (
     <div class="stack">
@@ -216,20 +211,6 @@ function Hall(props: ReviewProps) {
         current={tab}
         onChange={setTab}
       />
-      {tab === "practice" && (
-        <Table
-          caption="Practice Elo"
-          rows={practice}
-          rowKey={(r) => r.name}
-          columns={[
-            { title: "Rank", cell: (r) => <Laurel rank={r.rank} /> },
-            { title: "Team", cell: (r) => r.name },
-            { title: "Games", cell: (r) => r.games, number: true },
-            { title: "Elo", cell: (r) => <strong>{r.elo}</strong>, number: true },
-          ]}
-        />
-      )}
-      {tab === "checkpoint" && <StandingsTable caption="Latest checkpoint" rows={checkpoint} />}
       {tab === "round_one" &&
         (snapshot?.round_one ? (
           <StandingsTable
@@ -274,7 +255,7 @@ function ReplayPreview({ match }: { match: ExampleMatch }) {
   return <div ref={target} />;
 }
 function Arena(props: ReviewProps) {
-  const [tab, setTab] = useState("practice");
+  const [tab, setTab] = useState("round_one");
   const [selected, setSelected] = useState<ExampleMatch | null>(null);
   const list = tab === "round_one" && !releases[props.release]?.round_one ? [] : (games[tab] ?? []);
   return (
@@ -345,10 +326,10 @@ function Sheet() {
           <div class="pair">
             <Status tone="good">Done</Status>
             <Status tone="waiting">Queued</Status>
-            <Status tone="busy">Practising</Status>
+            <Status tone="busy">Validating</Status>
             <Status tone="bad">Rejected</Status>
           </div>
-          <Progress label="Practice" done={3} total={8} />
+          <Progress label="Validation" done={3} total={8} />
           <Notice tone="error">Place main.py at the root of your ZIP.</Notice>
           <Loading />
           <Empty>No released matches yet.</Empty>

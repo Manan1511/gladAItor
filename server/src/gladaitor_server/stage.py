@@ -515,12 +515,7 @@ class Director:
 
     def _featured(self) -> tuple[str | None, float]:
         """The public match an idle stage loops now, and how far into it the loop is."""
-        arena, released = self._arena, self._arena.released()
-        matches = list(released[-_FEATURED:])
-        if not matches and (checkpoint := arena.latest("checkpoint")) is not None:
-            playable = (m["id"] for m in checkpoint["matches"] if m.get("replay"))
-            visible = (m for m in playable if not arena.has_hidden_team(m))
-            matches = [m for m, _ in zip(visible, range(_FEATURED), strict=False)]
+        matches = self._arena.released()[-_FEATURED:]
         if not matches:
             return None, 0.0
         lengths = [self._match_seconds(m) for m in matches]

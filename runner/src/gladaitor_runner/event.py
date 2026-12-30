@@ -29,6 +29,7 @@ event replays exactly. Only one command may change an event at a time (``.lock``
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -544,9 +545,14 @@ class Event:
                 rows[game[side]][column] += 1
                 rows[game[side]]["health"] += health
         table = [{**row, "points": _points(row)} for row in rows.values()]
-        table.sort(
-            key=lambda r: (-r["points"], -r["health"], -self.ratings.rating(r["team"]), r["team"])
-        )
+
+        def rank_key(row: dict[str, Any]) -> tuple[float, int, bytes, str]:
+            name = row["team"]
+            # A separate draw keeps the order independent of submission order and bot ratings.
+            ticket = hashlib.sha256(f"{self.config.seed}:round-one-tie:{name}".encode()).digest()
+            return -row["points"], -row["health"], ticket, name
+
+        table.sort(key=rank_key)
         for rank, row in enumerate(table, 1):
             row["rank"] = rank
         summary = {"finished": _now(), "standings": table, "ratings": self.ratings.table()}

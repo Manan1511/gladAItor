@@ -219,16 +219,15 @@ function Leaders(props: { caption: string; rows: StandingRow[] }) {
 }
 
 function Beside({ standings }: { standings: Standings | null }) {
-  const table = standings?.round_one ?? standings?.checkpoint;
+  const table = standings?.round_one;
   if (!table) return <Tables standings={standings} />;
-  const caption = standings?.round_one ? "Round 1" : "Latest checkpoint";
-  return <Leaders caption={caption} rows={table.standings.slice(0, ROWS)} />;
+  return <Leaders caption="Round 1" rows={table.standings.slice(0, ROWS)} />;
 }
 
 /** Every team in round one, or else the best of the newest table there is. */
 function Tables({ standings }: { standings: Standings | null }) {
   if (!standings) return null;
-  const { round_one: first, checkpoint } = standings;
+  const { round_one: first } = standings;
   if (first && first.standings.length > COLUMN) {
     const starts = [0, COLUMN, 2 * COLUMN].filter((start) => start < first.standings.length);
     return (
@@ -258,33 +257,7 @@ function Tables({ standings }: { standings: Standings | null }) {
       </>
     );
   }
-  if (checkpoint) {
-    return (
-      <Panel>
-        <StandingsTable
-          caption="Latest checkpoint"
-          rows={checkpoint.standings.slice(0, ROWS)}
-          large
-        />
-      </Panel>
-    );
-  }
-  if (standings.elo.length === 0) return <Title>The games begin soon</Title>;
-  return (
-    <Panel>
-      <Table
-        caption="Practice ratings"
-        rows={standings.elo.slice(0, ROWS)}
-        rowKey={(row) => row.name}
-        columns={[
-          { title: "Place", cell: (row) => <Laurel rank={row.rank} />, number: true },
-          { title: "Team", cell: (row) => row.name },
-          { title: "Rating", cell: (row) => Math.round(row.elo), number: true },
-        ]}
-        large
-      />
-    </Panel>
-  );
+  return <Title>The games begin soon</Title>;
 }
 
 start(TvPage);

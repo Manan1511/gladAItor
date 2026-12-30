@@ -47,7 +47,7 @@ standings; tap or move the pointer to reveal screen controls.
 
 ## Before an event
 
-- Exercise sign-in, a real ZIP upload, practice, a live round, a failure ruling and the TV
+- Exercise sign-in, a real ZIP upload and validation, a live round, a failure ruling and the TV
   viewer using the actual Vercel domain and Docker worker. Verify that results appear only
   after each fight and that interrupted connections recover.
 - Test the expected number of simultaneous spectators on the deployed setup. A local burst

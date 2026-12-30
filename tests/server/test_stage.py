@@ -375,22 +375,13 @@ def test_anyone_can_follow_a_match_turn_by_turn_but_not_ahead(hall, finale):
     assert hall.replays(match)[0] is True
 
 
-def test_an_idle_stage_loops_the_checkpoint(hall):
+def test_an_idle_stage_does_not_loop_a_legacy_checkpoint(hall):
     assert hall.stage()["match"] is None
     for name in ("red", "blue"):
         hall.upload(hall.team(name), name)
         hall.run_submit()
-    hall.control("checkpoint")
     hall.run_games("checkpoint", ("red", "blue"), ("blue", "red"), standings=table("red", "blue"))
-    first, second = (m["id"] for m in hall.run_of("checkpoint"))
-    hall.arena.state.stage.since = hall.now
-    assert hall.stage()["match"]["id"] == first
-    hall.wait(LENGTH + BEAT)
-    page = hall.stage()
-    assert (page["match"]["id"], page["turn"]) == (second, pytest.approx(1))
-    assert page["ends_in"] == pytest.approx(LENGTH - BEAT)
-    hall.wait(LENGTH)
-    assert hall.stage()["match"]["id"] == first
+    assert hall.stage()["match"] is None
 
 
 def test_the_show_moves_on_with_nobody_watching_and_survives_an_error(hall, practice, caplog):

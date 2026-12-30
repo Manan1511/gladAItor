@@ -36,11 +36,10 @@ uv sync --all-groups
 uv run gladaitor-kit house replays/house --style champion --style plain
 uv run python -m gladaitor_runner event replays/dry-run init --name dry-run \
   --backend local --development --house replays/house/champion replays/house/plain
-uv run python -m gladaitor_runner event replays/dry-run submit hybrid bots/hybrid
-uv run python -m gladaitor_runner event replays/dry-run submit careful bots/careful
-uv run python -m gladaitor_runner event replays/dry-run submit simple bots/simple
-uv run python -m gladaitor_runner event replays/dry-run submit random bots/random_bot
-uv run python -m gladaitor_runner event replays/dry-run checkpoint
+uv run python -m gladaitor_runner event replays/dry-run submit hybrid bots/hybrid --no-practice
+uv run python -m gladaitor_runner event replays/dry-run submit careful bots/careful --no-practice
+uv run python -m gladaitor_runner event replays/dry-run submit simple bots/simple --no-practice
+uv run python -m gladaitor_runner event replays/dry-run submit random bots/random_bot --no-practice
 uv run python -m gladaitor_runner event replays/dry-run lock
 uv run python -m gladaitor_runner event replays/dry-run round-one
 uv run python -m gladaitor_runner event replays/dry-run bracket

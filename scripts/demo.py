@@ -1,6 +1,6 @@
 """Serve the web app's API with made-up data, for building the pages.
 
-    uv run python scripts/demo.py               # uploads open, one checkpoint played
+    uv run python scripts/demo.py               # uploads open before Round 1
     uv run python scripts/demo.py --reveal 0    # everything is played, nothing is shown yet
     uv run python scripts/demo.py --no-show     # round one is played, but a bot did not start
     uv run python scripts/demo.py --reveal 24   # round one has been shown: next is the draw
@@ -20,7 +20,6 @@ import math
 import random
 import tempfile
 import zipfile
-from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -136,14 +135,6 @@ class Demo:
         self.upload(team, version)
         self.run(status="accepted", version=version, weapon=TEAMS[team])
 
-    def practice(self, team: str) -> None:
-        ready = {u.team for u in self.arena.state.uploads.values() if u.status == "accepted"}
-        others = [*HOUSE, *(t for t in TEAMS if t != team and t in ready)]
-        games = [self.game(*pair) for o in others for pair in ((team, o), (o, team))]
-        failure = {"side": "A", "kind": "startup_timeout", "turn": None}  # so no replay
-        games.append({"A": team, "B": others[0], "result": None, "failures": [failure]})
-        self.run(games)
-
     def no_show(self, game: JSON) -> JSON:
         """The same match, had the second bot not started."""
         failure = {"side": "B", "phase": "startup", "kind": "WorkerExitedError", "turn": None}
@@ -158,9 +149,7 @@ class Demo:
     def round_robin(self, kind: str, *, no_shows: int = 0) -> list[str]:
         teams = sorted({u.team for u in self.arena.state.uploads.values() if u.version})
         self.arena.request(kind)
-        pairs = list(combinations(range(len(teams)), 2)) * 2
-        if kind == "round_one":
-            pairs = draw_pairings(len(teams), 6, seed=5)
+        pairs = draw_pairings(len(teams), 6, seed=5)
         games = [self.game(teams[a], teams[b]) for a, b in pairs]
         games[1] = self.tied(games[1]["A"], games[1]["B"])
         games[2 : 2 + no_shows] = map(self.no_show, games[2 : 2 + no_shows])
@@ -212,9 +201,6 @@ class Demo:
         early = list(TEAMS)[:-1]
         for team in early:
             self.submit(team, 1)
-        for team in early:
-            self.practice(team)
-        self.round_robin("checkpoint")
         self.upload("Crixus", 2)
         self.run(
             status="rejected",
@@ -232,10 +218,9 @@ class Demo:
             self.arena.state.revealed = reveal or 0
             return
         for team, version in (("Maximus", 2), ("Spartacus", 2)):
-            self.submit(team, version)
-        practising = self.arena.next_job(None, None)  # Maximus runs, Spartacus waits
-        assert practising is not None
-        self.arena.progress(practising.id, 11, 32)
+            self.upload(team, version)
+        validating = self.arena.next_job(None, None)
+        assert validating is not None
         self.upload("Late-Comers", 1)  # received, not checked
 
 

@@ -44,11 +44,12 @@ JobKind = Literal[
     "ruling",
 ]
 Verdict = Literal["win", "again", "nobody"]
-STAGES: Final = ("checkpoint", "lock", "round_one", "bracket")
+STAGES: Final = ("lock", "round_one", "bracket")
 """Tournament steps, in event order."""
 ADMIN_KINDS: Final = (*STAGES, "backup", "clear_lock")
 _RANK: Final = {"clear_lock": 0, "submit": 1, "ruling": 2, **dict.fromkeys(STAGES, 2), "backup": 3}
 _PUBLIC_RUNS: Final = ("checkpoint",)
+_RETIRED_JOBS: Final = ("practice", "checkpoint")
 _DECIDED: Final = ("round_one", "bracket")
 """Runs whose unfinished matches an organiser decides about."""
 
@@ -335,12 +336,11 @@ class Arena:
             return None
         if any(j.kind in (*STAGES, "ruling") for j in pending):
             return "another tournament step is queued"
-        if kind in steps and kind != "checkpoint" and not (kind == "bracket" and self.stale()):
+        if kind in steps and not (kind == "bracket" and self.stale()):
             return "already done"
         accepted = {u.team for u in self.state.uploads.values() if u.status == "accepted"}
         ready = {team for team in accepted if not self.hidden(team)}
         reasons = {
-            "checkpoint": "submissions are closed" if self.state.closed else None,
             "round_one": None if "lock" in steps else "lock submissions first",
             "bracket": self._open_refusal("round_one")
             if "round_one" in steps
@@ -359,19 +359,13 @@ class Arena:
             raise ArenaError(422, "unknown job")
         if (reason := self.refusal(kind)) is not None:
             raise ArenaError(409, reason)
-        label = None
-        if kind == "checkpoint":
-            label = f"checkpoint-{sum(j.kind == kind for j in self.state.jobs) + 1:02}"
         if live and kind not in _DECIDED:
             raise ArenaError(422, "only tournament rounds use the live stage")
         if live and kind == "bracket" and self.coming() and not self.stale():
             raise ArenaError(409, "finish showing the current tournament rounds first")
-        job = self._queue(kind, label=label, live=live)  # type: ignore[arg-type]
+        job = self._queue(kind, live=live)  # type: ignore[arg-type]
         if kind == "lock":
             self.state.closed = True
-            for practice in self._waiting():
-                if practice.kind == "practice":
-                    practice.state = "cancelled"
         self.save("public", *self._team_audiences())
         return job
 
@@ -395,6 +389,8 @@ class Arena:
     def retry(self, job_id: str) -> Job:
         """Queue a failed job again."""
         job = self.job(job_id)
+        if job.kind in _RETIRED_JOBS:
+            raise ArenaError(409, "hosted practice and checkpoints have ended")
         if job.state != "failed":
             raise ArenaError(409, f"this job is {job.state}")
         reason = self.refusal(job.kind) if job.kind in STAGES else None
@@ -472,6 +468,11 @@ class Arena:
         self.host = HostStatus(time.time(), problem, last_backup)
         if was != (True, problem, last_backup):
             self.hub.publish({"admin", *self._team_audiences()})
+        retired = [j for j in self._waiting() if j.kind in _RETIRED_JOBS]
+        if retired:
+            for old_job in retired:
+                old_job.state = "cancelled"
+            self.save("public", *self._team_audiences())
         waiting = self._waiting()
         if problem:
             job = next((j for j in waiting if j.kind == "clear_lock"), None)
@@ -551,12 +552,6 @@ class Arena:
             return
         upload.status, upload.version = "accepted", int(result["version"])
         upload.weapon = str(result["weapon"])
-        if self.state.closed:
-            return
-        for older in self._waiting():
-            if older.kind == "practice" and older.team == job.team:
-                older.state = "cancelled"
-        self._queue("practice", team=job.team, upload=upload.id)
 
     def _finish_run(self, job: Job, kind: str, result: dict[str, Any]) -> None:
         # Random IDs: counting them must not reveal how many games a series took. A round that

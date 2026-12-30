@@ -30,7 +30,7 @@ vi.mock("../../api", async (original) => {
       mocks.loaded(load);
       return {
         data:
-          load === actual.api.runCheckpointMatches
+          load === actual.api.runRoundOneMatches
             ? []
             : load === actual.api.team
               ? mocks.teamData
@@ -67,12 +67,12 @@ afterEach(() => {
 test("standings show server data and unrevealed rounds stay empty", async () => {
   await act(() => {
     function Hall() {
-      const [tab, setTab] = useState<HallTab>("practice");
+      const [tab, setTab] = useState<HallTab>("round_one");
       return <LiveHall tab={tab} onTabChange={setTab} />;
     }
     render(<Hall />, root);
   });
-  expect(root.textContent).toContain("Real Team");
+  expect(root.textContent).toContain("Round 1 has not started.");
   await act(() => {
     [...root.querySelectorAll("button")].find((b) => b.textContent === "Bracket")?.click();
   });
@@ -155,11 +155,11 @@ test("Arena mounts only the selected dataset and discards the previous tab's vie
   mocks.loaded.mockClear();
   await act(() => {
     [...root.querySelectorAll("button")]
-      .find((button) => button.textContent === "Checkpoint")
+      .find((button) => button.textContent === "Round 1")
       ?.click();
   });
   expect(new Set(mocks.loaded.mock.calls.map(([load]) => load))).toEqual(
-    new Set([api.runCheckpointMatches]),
+    new Set([api.runRoundOneMatches]),
   );
 });
 
@@ -214,7 +214,7 @@ test("an Arena response for a different team triggers session resolution", async
   expect(root.textContent).toContain("Sign in again to see your matches.");
 });
 
-test("archive and practice failure states stay separate from acceptance and completion", async () => {
+test("archive validation failures are shown without hosted practice", async () => {
   await act(() => {
     mocks.teamData.uploads = [
       {
@@ -235,6 +235,6 @@ test("archive and practice failure states stay separate from acceptance and comp
     render(<LiveArmoury team="Maximus" onUnauthorized={vi.fn()} />, root);
   });
   expect(root.textContent).toContain("Validation job failed");
-  expect(root.textContent).toContain("Practice cancelled");
+  expect(root.textContent).not.toContain("Practice cancelled");
   expect(root.textContent).not.toContain("accepted");
 });

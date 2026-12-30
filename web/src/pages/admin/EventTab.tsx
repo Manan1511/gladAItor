@@ -6,10 +6,6 @@ import { JOB_NAMES, When, duration } from "./words";
 
 const STEPS: { kind: ControlKind; what: string; warning?: string }[] = [
   {
-    kind: "checkpoint",
-    what: "Practice standings: every accepted bot plays every other. Does not count. Can be run again.",
-  },
-  {
     kind: "lock",
     what: "Closes submissions.",
     warning:
@@ -57,8 +53,11 @@ export function EventTab({ page, reload }: { page: AdminPage; reload: () => void
   };
 
   const running = page.jobs.find((job) => job.state === "running");
-  const waiting = page.queue.flatMap((id) => page.jobs.find((job) => job.id === id) ?? []);
-  const failed = page.jobs.filter((job) => job.state === "failed");
+  const currentJobs = page.jobs.filter(
+    (job) => job.kind !== "practice" && job.kind !== "checkpoint",
+  );
+  const waiting = page.queue.flatMap((id) => currentJobs.find((job) => job.id === id) ?? []);
+  const failed = currentJobs.filter((job) => job.state === "failed");
   const finished = page.jobs.filter((job) => ["done", "cancelled"].includes(job.state));
 
   return (

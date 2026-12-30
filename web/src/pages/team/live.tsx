@@ -120,22 +120,8 @@ const CHECK = {
   cancelled: "Validation cancelled",
 } as const;
 
-const PRACTICE = {
-  waiting: "Practice queued",
-  running: "Practising",
-  done: "Practice complete",
-  failed: "Practice failed",
-  cancelled: "Practice cancelled",
-} as const;
-
-function JobProgress({
-  step,
-  labels,
-}: {
-  step: UploadStep;
-  labels: typeof CHECK | typeof PRACTICE;
-}) {
-  const label = labels[step.state];
+function JobProgress({ step }: { step: UploadStep }) {
+  const label = CHECK[step.state];
   if (step.state === "running") {
     return (
       <>
@@ -155,11 +141,7 @@ function JobProgress({
   );
 }
 
-function SubmissionStatus({
-  upload,
-}: {
-  upload: Upload & { steps: { submit?: UploadStep; practice?: UploadStep } };
-}) {
+function SubmissionStatus({ upload }: { upload: Upload & { steps: { submit?: UploadStep } } }) {
   const { status, steps } = upload;
   return (
     <div class="submission-status">
@@ -172,12 +154,7 @@ function SubmissionStatus({
       </Status>
       {steps.submit && (status === "received" || steps.submit.state !== "done") && (
         <div>
-          <JobProgress step={steps.submit} labels={CHECK} />
-        </div>
-      )}
-      {steps.practice && (
-        <div>
-          <JobProgress step={steps.practice} labels={PRACTICE} />
+          <JobProgress step={steps.submit} />
         </div>
       )}
     </div>
@@ -315,6 +292,7 @@ export function LiveArmoury({
           <code>LOADOUT</code> and <code>act(observation)</code>. Place helpers and models beside
           it.
         </p>
+        <p>Practise locally using the starter kit. Accepted bots play on the site from Round 1.</p>
         <a href={api.exampleUrl} download>
           Download example ZIP
         </a>
@@ -402,36 +380,12 @@ export function LiveHall({
       <Tabs
         label="Standings"
         tabs={[
-          { name: "practice", title: "Practice" },
-          { name: "checkpoint", title: "Checkpoint" },
           { name: "round_one", title: "Round 1" },
           { name: "bracket", title: "Bracket" },
         ]}
         current={tab}
         onChange={onTabChange}
       />
-      {tab === "practice" &&
-        (data.elo.length ? (
-          <Table
-            caption="Practice Elo"
-            rows={data.elo}
-            rowKey={(r) => r.name}
-            columns={[
-              { title: "Rank", short: "#", cell: (r) => r.rank, number: true },
-              { title: "Team", cell: (r) => r.name },
-              { title: "Games", cell: (r) => r.games, number: true },
-              { title: "Elo", cell: (r) => r.elo, number: true },
-            ]}
-          />
-        ) : (
-          <Empty>No practice standings yet.</Empty>
-        ))}
-      {tab === "checkpoint" &&
-        (data.checkpoint ? (
-          <StandingsTable caption={data.checkpoint.label} rows={data.checkpoint.standings} />
-        ) : (
-          <Empty>No checkpoint yet.</Empty>
-        ))}
       {tab === "round_one" &&
         (data.round_one ? (
           <StandingsTable
@@ -453,7 +407,6 @@ export function LiveHall({
 
 const MATCH_TABS = [
   { name: "own", title: "Your matches" },
-  { name: "checkpoint", title: "Checkpoint" },
   { name: "round_one", title: "Round 1" },
   { name: "bracket", title: "Bracket" },
 ] as const;
@@ -480,7 +433,9 @@ async function bracketMatches() {
 function OwnMatches({ team, onUnauthorized }: { team: string; onUnauthorized: () => void }) {
   const { data, error, reload, unauthorized } = useTeamData(team, onUnauthorized);
   if (unauthorized) return <Empty>Sign in again to see your matches.</Empty>;
-  const matches = data?.matches;
+  const matches = data?.matches.filter(
+    (match) => match.kind === "round_one" || match.kind === "bracket",
+  );
   return (
     <>
       {error && (
@@ -536,13 +491,7 @@ export function LiveArena({
       ) : (
         <ArenaPublicMatches
           key={tab}
-          load={
-            tab === "checkpoint"
-              ? api.runCheckpointMatches
-              : tab === "round_one"
-                ? api.runRoundOneMatches
-                : bracketMatches
-          }
+          load={tab === "round_one" ? api.runRoundOneMatches : bracketMatches}
         />
       )}
     </div>
