@@ -50,7 +50,8 @@
     inset 0 0 0 2px var(--plate-inset),
     0 3px var(--world-shadow);
 }
-.world .hud a {
+.world .hud :is(a, button).plate {
+  font: 700 1em / var(--control-leading) var(--body);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -72,10 +73,6 @@
   margin-right: auto;
   text-transform: uppercase;
   letter-spacing: 0.13em;
-}
-.world .hud button:first-of-type {
-  color: var(--rim);
-  font-weight: bold;
 }
 .room-art,
 .world canvas,
