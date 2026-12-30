@@ -316,6 +316,8 @@ export function LiveArmoury({
         <a href={api.exampleUrl} download>
           Download example ZIP
         </a>
+        {" · "}
+        <a href="/handbook.html">Read the participant handbook</a>
         <form
           onSubmit={(event) => {
             event.preventDefault();

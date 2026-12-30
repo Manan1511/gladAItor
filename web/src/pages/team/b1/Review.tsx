@@ -340,6 +340,9 @@ export function World({
               {live ? "Team account" : "Sign In"}
             </button>
           )}
+          <a class="plate" href="/handbook.html">
+            Field handbook
+          </a>
           <a class="plate" href={watchLiveHref("/")}>
             Watch live
           </a>
