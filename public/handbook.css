@@ -264,11 +264,14 @@ li::marker {
   color: #7a311c;
   margin-bottom: 0.5rem;
 }
+.shield-heading {
+  margin-top: 1.4rem;
+}
 .shield-line {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
-  margin: 1.4rem 0 0.7rem;
+  margin: 0.85rem 0 0.7rem;
   padding: 1rem;
   background: var(--cream);
   border-block: 1px solid var(--line);
