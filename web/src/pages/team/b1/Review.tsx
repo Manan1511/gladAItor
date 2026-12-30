@@ -11,6 +11,7 @@ import arena from "./art/arena.webp";
 import { animateTurn, wrap } from "./panorama";
 import { animateWalk } from "./walk";
 import { LiveArmoury, LiveHall, LiveArena, LiveSignIn } from "../live";
+import { HandbookReader } from "../HandbookReader";
 
 import {
   restoreRoomContext,
@@ -96,6 +97,7 @@ export function World({
   const [hall, setHall] = useState<HallTab>(restored?.hall ?? "practice");
   const [arenaTab, setArenaTab] = useState<ArenaTab>(restored?.arena ?? "own");
   const [direction, setDirection] = useState(0);
+  const [handbookOpen, setHandbookOpen] = useState(false);
   const [panel, setPanel] = useState<"sign" | "room" | null>(restored?.roomOpen ? "room" : null);
   const [artStatus, setArtStatus] = useState<Record<string, "ready" | "failed">>({});
   const [reduced, setReduced] = useState(
@@ -171,7 +173,7 @@ export function World({
   }, [direction, room, reduced, canTurn]);
 
   useLayoutEffect(() => {
-    if (!inside) return;
+    if (!inside || handbookOpen) return;
     function wheel(event: WheelEvent) {
       if (event.ctrlKey || !event.deltaY) return;
       const g = gesture.current;
@@ -225,11 +227,15 @@ export function World({
       window.removeEventListener("wheel", wheel);
       window.removeEventListener("keydown", key);
     };
-  }, [inside, direction, panel]);
+  }, [inside, direction, panel, handbookOpen]);
 
   function open(button: HTMLElement, kind: "sign" | "room") {
     openerRef.current = button;
     setPanel(kind);
+  }
+  function openHandbook(button: HTMLButtonElement) {
+    button.focus({ preventScroll: true });
+    setHandbookOpen(true);
   }
   function artwork(src: string) {
     function report(status: "ready" | "failed") {
@@ -355,9 +361,13 @@ export function World({
               {live ? "Team account" : "Sign In"}
             </button>
           )}
-          <a class="plate" href="/handbook.html">
+          <button
+            class="plate"
+            type="button"
+            onClick={(event) => openHandbook(event.currentTarget)}
+          >
             Field handbook
-          </a>
+          </button>
           <a class="plate" href={watchLiveHref("/")}>
             Watch live
           </a>
@@ -447,7 +457,7 @@ export function World({
             )
           ) : account && team ? (
             room === 0 ? (
-              <LiveArmoury team={team} onUnauthorized={account.reload} />
+              <LiveArmoury team={team} onUnauthorized={account.reload} onHandbook={openHandbook} />
             ) : room === 1 ? (
               <LiveHall tab={hall} onTabChange={setHall} />
             ) : (
@@ -463,6 +473,7 @@ export function World({
           )}
         </Dialog>
       )}
+      {handbookOpen && <HandbookReader onClose={() => setHandbookOpen(false)} />}
     </main>
   );
 }

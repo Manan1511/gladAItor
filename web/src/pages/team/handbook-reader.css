@@ -1,0 +1,51 @@
+.handbook-reader {
+  width: min(76rem, calc(100% - 2rem));
+  height: min(54rem, calc(100dvh - 2rem));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 2px solid #bd8d53;
+  background: #fff2d6;
+  color: #301d15;
+  overflow: hidden;
+}
+.handbook-reader[open] {
+  display: flex;
+  flex-direction: column;
+}
+.handbook-reader::backdrop {
+  background: #170b0bc9;
+}
+.handbook-reader-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem clamp(0.75rem, 3vw, 1.5rem);
+  background: #33201a;
+  color: #fff1d3;
+  border-bottom: 2px solid #bd8d53;
+}
+.handbook-reader-bar h2 {
+  margin: 0;
+  font: 700 clamp(1rem, 3.5vw, 1.35rem) / 1.2 var(--display);
+}
+.handbook-reader-bar button {
+  flex: none;
+}
+.handbook-reader-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.handbook-reader-scroll > p,
+.handbook-reader-error {
+  margin: 1.25rem;
+}
+@media (max-width: 600px) {
+  .handbook-reader {
+    width: 100%;
+    height: 100dvh;
+    border-inline: 0;
+  }
+}

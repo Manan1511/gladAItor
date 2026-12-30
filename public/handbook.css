@@ -5,7 +5,8 @@
   font-weight: 700;
 }
 
-:root {
+:root,
+:host {
   color: #301d15;
   background: #2d2023;
   font:
@@ -92,10 +93,16 @@ h3 {
   line-height: 1.12;
   margin: 0;
 }
+.cover-copy {
+  container-type: inline-size;
+}
 h1 {
-  font-size: clamp(2.7rem, 6vw, 6rem);
+  font-size: min(15cqi, 5.5rem);
   margin: 1rem 0;
   letter-spacing: -0.05em;
+}
+h1 span {
+  display: block;
 }
 h2 {
   font-size: clamp(1.95rem, 4.5vw, 3.65rem);
@@ -330,9 +337,6 @@ footer h2 {
   .cover,
   .spread {
     grid-template-columns: 1fr;
-  }
-  .cover h1 br {
-    display: none;
   }
   .downloads {
     flex-direction: row;

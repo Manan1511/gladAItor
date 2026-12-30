@@ -187,9 +187,11 @@ function SubmissionStatus({
 export function LiveArmoury({
   team,
   onUnauthorized,
+  onHandbook,
 }: {
   team: string;
   onUnauthorized: () => void;
+  onHandbook?: (trigger: HTMLButtonElement) => void;
 }) {
   const { data, error, reload, unauthorized } = useTeamData(team, onUnauthorized);
   const [file, setFile] = useState<File | null>(null);
@@ -316,8 +318,17 @@ export function LiveArmoury({
         <a href={api.exampleUrl} download>
           Download example ZIP
         </a>
-        {" · "}
-        <a href="/handbook.html">Read the participant handbook</a>
+        {onHandbook && (
+          <div>
+            <button
+              class="button"
+              type="button"
+              onClick={(event) => onHandbook(event.currentTarget)}
+            >
+              Read the participant handbook
+            </button>
+          </div>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
