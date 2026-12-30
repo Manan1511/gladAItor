@@ -609,11 +609,13 @@ class Arena:
         """The newest run of a kind."""
         return next((r for r in reversed(self.runs.values()) if r["kind"] == kind), None)
 
-    def _revealed(self) -> Revealed:
+    def _revealed(self, *, tournament_only: bool = False) -> Revealed:
         hidden = {name for name in self.state.teams if self.hidden(name)}
         shown = reveal(
             self.latest("round_one"), self.latest("bracket"), self.state.revealed, hidden
         )
+        if tournament_only:
+            return shown
         on_stage = [i for i in self.state.stage.shown if not self.has_hidden_team(i)]
         return replace(shown, matches=(*on_stage, *shown.matches))
 
@@ -692,9 +694,9 @@ class Arena:
             return "a disqualified team is in the bracket: play the bracket again first"
         return self._open_refusal("round_one" if coming[0].round == ROUND_ONE else "bracket")
 
-    def released(self) -> tuple[str, ...]:
+    def released(self, *, tournament_only: bool = False) -> tuple[str, ...]:
         """Tournament and stage matches that anyone may watch, in the order they were shown."""
-        return self._revealed().matches
+        return self._revealed(tournament_only=tournament_only).matches
 
     def bracket_page(self) -> JSON | None:
         """The revealed part of the bracket."""

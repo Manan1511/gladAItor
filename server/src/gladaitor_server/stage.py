@@ -515,7 +515,7 @@ class Director:
 
     def _featured(self) -> tuple[str | None, float]:
         """The public match an idle stage loops now, and how far into it the loop is."""
-        matches = self._arena.released()[-_FEATURED:]
+        matches = self._arena.released(tournament_only=True)[-_FEATURED:]
         if not matches:
             return None, 0.0
         lengths = [self._match_seconds(m) for m in matches]

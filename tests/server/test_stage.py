@@ -103,9 +103,10 @@ def test_a_match_runs_by_itself_and_is_public_only_once_it_ended(hall, practice)
     assert hall.replays(match) == [True, True]
     hall.wait(RESULT)
     page = hall.stage()
-    assert (page["scene"], page["match"]["id"]) == ("idle", match)  # now it loops
+    assert (page["scene"], page["match"]) == ("idle", None)
     hall.wait(LENGTH * 3 + 10 * BEAT)
-    assert hall.stage()["turn"] == pytest.approx(10)
+    assert hall.stage()["match"] is None
+    assert hall.replays(match) == [True, True]
 
 
 def test_pause_speed_and_restart_keep_the_right_turn(hall, practice):
